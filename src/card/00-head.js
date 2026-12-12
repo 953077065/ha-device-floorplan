@@ -18,7 +18,7 @@
  * (card_id + overlay, every screen) or a link with ?overlay=<name>[&card=<card_id>].
  */
 
-const CARD_VERSION = "0.15.2";
+const CARD_VERSION = "0.16.0";
 // 0.13.2: one tip per version for admins, closed per Home Assistant user (follows them across devices).
 // A version without a tip: set it to null. "go" opens the Floorplan Editor.
 const RELEASE_TIP = { v: "0.15", get text() { return dfT("tip.text"); }, get go() { return dfT("tip.go"); } };
@@ -361,6 +361,12 @@ const devOffline = (hass, item, mainOnly = false) => {
   const sts = (item.entities || []).map((e) => hass.states[e]).filter(Boolean);
   return sts.length ? sts.every(off) : off(main);
 };
+/** GN-1 (John 12 Dec 14:38): a device Home Assistant no longer provides: every entity is gone or only restored (its
+ *  integration was removed or isn't loading). Not in Replay (states there come from history). */
+const devGone = (hass, item) => {
+  const es = [item.main_entity, ...(item.entities || [])].filter(Boolean);
+  return es.length > 0 && es.every((e) => !hass.states[e] || (hass.states[e].attributes || {}).restored === true);
+};
 /** 0.13.1: the slot name of a camera's live video player. */
 const vidSlot = (eid) => `dfcv-${String(eid).replace(/[^a-z0-9_]/gi, "_")}`;
 /** Re-render a shadow root but keep what other cards put in it (card-mod's <card-mod> style). */
@@ -373,6 +379,7 @@ function setShadow(el, html) {
   const ni = el.shadowRoot.querySelector("img.plan");
   if (oldImg && ni && oldImg.getAttribute("src") === ni.getAttribute("src")) ni.replaceWith(oldImg);
   alignAnims(el.shadowRoot);
+  if (el._zoomEdgesSoon) el._zoomEdgesSoon(); // 35: names and values of markers at the edge of a zoomed view turn inward
 }
 /** 0.13.9.1: a redraw makes new elements, and their animations would start again from 0 (a spinning fan jumps).
  *  Every endless animation is set to the page's clock instead: a redrawn element carries on exactly where the old

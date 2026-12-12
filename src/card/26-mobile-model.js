@@ -11,7 +11,7 @@ const DFM_GICON = { lights: "mdi:lightbulb-group-outline", comfort: "mdi:thermom
 const DFM_GOV = { lights: "lights", comfort: "comfort", security: "security", appl: "live", media: "live", other: "live" };
 const DFM_TOGGLE = new Set(["light", "switch", "fan", "input_boolean", "humidifier", "media_player", "cover", "siren"]);
 // Settings of a Floorplan card that the mobile card takes over (how things look and who the people are), never its layout.
-const DFM_COPY = ["plans", "plan", "property", "default_floor", "card_id", "people", "people_in", "rooms", "look", "live", "lights", "comfort", "security", "network", "health", "energy", "cleaning", "night", "custom_overlays", "overlays", "overlay_names", "devices", "markers", "overlay_actions"];
+const DFM_COPY = ["plans", "plan", "property", "default_floor", "card_id", "people", "people_in", "people_live", "rooms", "look", "live", "lights", "comfort", "security", "network", "health", "energy", "cleaning", "night", "custom_overlays", "overlays", "overlay_names", "devices", "markers", "overlay_actions"];
 // The overlays' colours on the mobile card (tiles, badges).
 const DFM_OVC = { security: "#e5534b", lights: "#e8b923", comfort: "#3b9ad9", energy: "#f0a030", network: "#7e8ea3", health: "#d08a2c", cleaning: "#26a69a", people: "#8e7cc3", live: "#5c9ded" };
 // #51: air quality: one rating per reading (good / moderate / poor), the worst wins.

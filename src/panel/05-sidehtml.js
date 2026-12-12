@@ -7,6 +7,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     let det = "";
     if (this.s.tool === "rooms") inner = this._roomsSideHtml();
     else if (this.s.tool === "measure" && this._imageType() !== "angled") inner = this._measureSideHtml();
+    else if (this.s.tool === "doors") {
+      // 0.15.12: step 3. A door or window opens its card; a device its usual card
+      inner = this._dwSideHtml();
+      det = this.s.dwNew ? this._dwNewCardHtml() : String(this.s.sel || "").startsWith("op:") ? this._dwCardHtml(this.s.sel.slice(3)) : "";
+    }
     else {
       inner = this._devicesSideHtml();
       det = this._detailsHtml();
@@ -29,15 +34,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       : '<svg viewBox="0 0 44 32" class="mmini"><rect x="8" y="5" width="28" height="22" rx="3"/><path d="M22 1v30"/><circle cx="22" cy="2.6" r="2.4"/><circle cx="22" cy="29.4" r="2.4"/></svg>';
     const row = (dir, label) => {
       const i = refs.findIndex((r) => r.dir === dir);
-      if (i < 0) return `<div class="mcard unset"><span class="mic">${mini(dir)}</span><span class="mtx"><small>${label}</small><span class="mnot">Not set · draw one on the plan</span></span></div>`;
+      if (i < 0) return `<div class="mcard unset"><span class="mic">${mini(dir)}</span><span class="mtx"><small>${label}</small><span class="mnot">Not set</span></span></div>`;
       return `<div class="mcard" data-refrow="${i}"><span class="mic">${mini(dir)}</span><span class="mtx"><small>${label}</small><b>${refs[i].length.toFixed(2)} m</b></span>
         <button class="small" data-act="refedit" data-i="${i}" title="Change length" aria-label="Change ${label.toLowerCase()} length">${SVG.edit}</button>
         <button class="small" data-act="refdel" data-i="${i}" title="Delete" aria-label="Delete ${label.toLowerCase()} measurement">${SVG.trash}</button></div>`;
     };
-    let warn = "";
+    // 0.15.7: how far the two scales are apart is data, shown whenever both directions are measured
+    let diffRow = "";
     if (sc.h && sc.v) {
-      const diff = Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2);
-      if (diff > 0.05) warn = "";  // 0.14.9.14: said once, by the status under the header (Fix proportions in the toolbar)
+      const pc = Math.round((Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2)) * 100);
+      diffRow = `<div class="mdiff ${pc > 5 ? "over" : ""}"><span>Scale difference</span><b>${pc}%</b>${this._tip("scalediff", ["Scale difference", pc ? `Your horizontal and vertical scales differ by ${pc}%. DF already accounts for this in its calculations.` : "Your horizontal and vertical scales agree."])}</div>`;
     }
     const plan = this._plan();
     const src = this._imgSrc(plan);
@@ -47,8 +53,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const done = refs.length === 2;
     return `<aside class="side" aria-label="Measurements"><div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:ruler"></ha-icon></span><h2>Measurements</h2>${this._tip("measure")}<span style="flex:1"></span><span class="mcount ${done ? "ok" : ""}">${refs.length}/2</span></div>
-        <div class="shstat">${this._scaleStat()}</div></div>
-      <div class="mlist">${row("h", "Horizontal")}${row("v", "Vertical")}${warn}${dims}</div></aside>`;
+        ${this._scaleStat() ? `<div class="shstat">${this._scaleStat()}</div>` : ""}</div>
+      <div class="mlist">${row("h", "Horizontal")}${row("v", "Vertical")}${diffRow}${dims}</div></aside>`;
   },
 
   /** 0.14.9.8 (sidebar handover p. 10, the user's image 4): rooms on this floor as two-line rows in the room's own
@@ -80,30 +86,45 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       rc.set(d.area_id, c);
     }
     const devOn = s.layers.roomdev === true;
+    // 0.15.8: drawing by hand starts after Auto-Shape. A room has "Draw shape" only once Shape found nothing for
+    // it; a room with a shape has the button that opens it; a name just placed has neither.
+    const unsure = (this.work.reader || {}).unsure || {};
+    const isNone = (r) => !!r.pos && !shapes[r.area_id] && ((this.work.reader || {}).none || []).includes(r.area_id);
+    const isUnsure = (r) => !!r.pos && !!shapes[r.area_id] && !!unsure[r.area_id] && this._rdAsRead(r.area_id);
     const roomRow = (r) => {
       const on = !!r.pos;
       const active = s.placingRoom === r.area_id;
       const shp = !!shapes[r.area_id];
       const m2 = shp ? this._roomM2(r.area_id) : ""; // 0.15.2: its size, once the plan is measured
-      const state = on ? `On plan${m2 ? ` · ${m2}` : ""}` : active ? "Click on the plan" : r.mate ? `On ${esc(r.mate)}` : "Drag to the plan";
+      // 0.15.5: Not placed → Pin placed → On plan (· Auto-Shape while the shape is still as Auto-Shape gave it);
+      // No shape found = Auto-Shape tried and the picture gave none for this name.
+      const none = isNone(r);
+      // 0.15.8: a shape the reader itself marked as a guess: "Check the shape", with the reason under it
+      const uns = isUnsure(r) ? unsure[r.area_id] : null;
+      const why = !uns ? "" : uns[0] === "outside" ? "Mostly outside the walls, so its border is a guess." : `One open space with ${esc(uns.slice(1).map((k) => this._areaName(k)).join(", "))}: the border between them is a guess.`;
+      const state = on ? (shp ? `${uns ? "Check the shape" : "On plan"}${m2 ? ` · ${m2}` : ""}${!uns && this._rdAsRead(r.area_id) ? " · Auto-Shape" : ""}` : none ? "No shape found" : "✓ Pin placed") : active ? "Click on the plan" : r.mate ? `On ${esc(r.mate)}` : "Not placed";
       const c = rc.get(r.area_id);
-      // The device counts only with "Show devices" on.
-      const cnt = !devOn ? "" : c && (c.left || c.placed || c.skipped) ? ` · ${this._cntHtml(c.left, c.placed, c.skipped, true)}` : r.count ? "" : " · no devices yet";
+      // The device counts only with "Show devices" on. Each part after the first carries its own dot, which is cut
+      // off when the part wraps to a new line (no dot left hanging at a line's end).
+      const cnt = !devOn ? "" : c && (c.left || c.placed || c.skipped) ? `<span class="rdot">${this._cntHtml(c.left, c.placed, c.skipped, true)}</span>` : r.count ? "" : `<span class="rdot">no devices yet</span>`;
       const hl = s.roomHl === r.area_id;
       const menu = s.rmenu === r.area_id ? `<div class="lmenu" role="menu">
-          ${on ? `<button role="menuitem" data-act="unpin" data-id="${esc(r.area_id)}"><ha-icon icon="mdi:map-marker-remove-outline"></ha-icon>Take the pin off the plan…</button>` : ""}
-          ${shp ? `<button role="menuitem" data-act="rshapedel" data-id="${esc(r.area_id)}"><ha-icon icon="mdi:vector-polygon"></ha-icon>Remove the shape…</button>` : ""}</div>` : "";
+          ${on ? `<button role="menuitem" data-act="unpin" data-id="${esc(r.area_id)}"><ha-icon icon="mdi:map-marker-remove-outline"></ha-icon>Remove ${esc(r.name)} from the plan</button>` : ""}
+          ${shp ? `<button role="menuitem" data-act="rshapedel" data-id="${esc(r.area_id)}"><ha-icon icon="mdi:vector-polygon"></ha-icon>Remove the shape</button>` : ""}</div>` : "";
       return `<div class="row rroom ${on ? "done" : "todo"} ${active || hl ? "sel" : ""}" draggable="true" data-room="${esc(r.area_id)}">
         <span class="grip" aria-hidden="true"><ha-icon icon="mdi:drag-vertical"></ha-icon></span>
         <button class="main" data-act="${on ? "roomhl" : "pickroom"}" data-id="${esc(r.area_id)}" title="${esc(on ? `${r.name}: show it on the plan` : r.name)}" ${on ? `aria-pressed="${hl}"` : ""}>${tile(r)}
-          <span class="rtxt"><span class="rname wrap">${esc(r.name)}</span><span class="rmeta">${r.away ? `On ${esc(r.away)} in Home Assistant · ` : ""}<span class="${on ? "okt" : ""}">${state}</span>${cnt}</span></span></button>
-        ${on ? `<button class="shchip ${shp ? "done" : ""} ${s.shapeEdit === r.area_id ? "act" : ""}" data-act="shapeedit" data-id="${esc(r.area_id)}" title="${shp ? "Edit the room's shape" : "Draw the room's shape: its lights stay inside"}" aria-label="${shp ? "Edit" : "Draw"} the shape of ${esc(r.name)}"><ha-icon icon="mdi:vector-polygon"></ha-icon>${shp ? "✓" : ""}</button>` : ""}
+          <span class="rtxt"><span class="rname wrap">${esc(r.name)}</span><span class="rmeta rmw">${r.away ? `<span>On ${esc(r.away)} in Home Assistant</span>` : ""}<span class="${r.away ? "rdot " : ""}${on ? (shp ? (uns ? "chkt" : "okt") : none ? "nonet" : "okt") : ""}">${state}</span>${cnt}</span>${why ? `<span class="rwhy">${why}</span>` : ""}</span></button>
+        ${on && (shp || none) ? `<button class="shchip ${shp ? "done" : "todo"} ${s.shapeEdit === r.area_id ? "act" : ""}" data-act="shapeedit" data-id="${esc(r.area_id)}" title="${shp ? "Edit the room's shape" : "Draw the room's shape: its lights stay inside"}" aria-label="${shp ? "Edit" : "Draw"} the shape of ${esc(r.name)}"><ha-icon icon="mdi:vector-polygon"></ha-icon>${shp ? "✓" : "Draw shape"}</button>` : ""}
         <button class="small eyeon" data-act="ignore" data-id="${esc(r.area_id)}" title="Hide: not on this plan" aria-label="Hide ${esc(r.name)}: not on this plan">${SVG.eye}</button>
         ${on || shp ? `<span class="lmwrap"><button class="small" data-act="rmenu" data-id="${esc(r.area_id)}" aria-label="More for ${esc(r.name)}" aria-expanded="${s.rmenu === r.area_id}">⋮</button>${menu}</span>` : `<span class="lmwrap nomenu" aria-hidden="true"></span>`}</div>`;
     };
     const hiddenRow = (r) => `<div class="row rroom done faded"><span class="grip"></span><span class="main" style="cursor:default">${tile(r)}<span class="rtxt"><span class="rname wrap">${esc(r.name)}</span><span class="rmeta">hidden · its ${r.count} device${r.count === 1 ? "" : "s"} are out of the list</span></span></span>
         <button class="small rtxtbtn" data-act="unignore" data-id="${esc(r.area_id)}" title="Show it on this plan again">Show</button></div>`;
-    const sorted = rooms.slice().sort((a, b) => (a.pos || a.mate ? 1 : 0) - (b.pos || b.mate ? 1 : 0) || a.name.localeCompare(b.name));
+    // still to place first; then, after Auto-Shape, what needs a look (no shape, then a guessed shape); then the rest
+    // 0.15.10 (agreed 9 Dec): what to check first: Check the shape, No shape found, Not placed, then the rest
+    const rank = (r) => (!(r.pos || r.mate) ? 2 : isNone(r) ? 1 : isUnsure(r) ? 0 : 3);
+    const sorted = rooms.slice().sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
     const grp = (key, icon, name, sub, rowsHtml) => {
       const open = s.collapsed[key] === false;
       return `<div class="grp sec">${this._gheadHtml(key, open, { icon: `<span class="gico"><ha-icon icon="${icon}"></ha-icon></span>`, name, sub })}${open ? rowsHtml() : ""}</div>`;
@@ -117,18 +138,22 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     let glue = "";
     if (s.glued && s.glueLog) glue = `<div class="gluebox"><b>Glued</b>${s.glueLog.map((x) => `<span>· ${howTxt(x)}</span>`).join("")}<span>Gaps (walls) stayed as they were. Check the plan, then Looks good or Undo (top).</span></div>`;
     else if (gs.moved) glue = `<div class="gluebox"><b>Glue Rooms ${this._tip("glue")}</b>${gs.pairs.map((x) => `<button class="link gluepair" data-act="gluefocus" data-k="${esc(`${x.a}|${x.b}`)}">· ${howTxt(x)}</button>`).join("")}</div>`;
-    else if (nShapes > 1) glue = `<div class="shstat">${this._stat("ok", "All overlapping rooms are glued")}</div>`;
+    else if (nShapes > 1 && this._ownShapes()) glue = `<div class="shstat">${this._stat("ok", "All overlapping rooms are glued")}</div>`;
     const mates = this._levelMates(this._plan());
     const lvl = scope === "with devices" && (this.floors || []).length && this._plan().kind === "floor" ? `<p class="lvlhint">Showing all rooms. Link this plan to a Home Assistant floor (⋮ → Floor) to see only its rooms.</p>` : "";
+    // 0.15.5: one bar like the Device Explorer's: shaped rooms solid, rooms with only their pin lighter
+    const placedN = allRooms.filter((r) => r.pos).length, shapedN = allRooms.filter((r) => r.pos && shapes[r.area_id]).length;
+    const pcR = (v) => (placedN + left ? (v / (placedN + left)) * 100 : 0);
     const head = `<div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:view-grid-outline"></ha-icon></span><h2>Rooms ${scope}</h2>${this._tip("rooms", mates.length ? ["Rooms", `${TIP_TEXT.rooms[1]} Rooms already on ${mates.map((p) => p.name).join(", ")} are marked; drag one here too if it is on both.`] : null)}</div>
-        <div class="prog"><span class="${left ? "rem" : "ok"}">${left ? `${left} to place` : "✓ All placed"}</span><span class="cnt2">${allRooms.length} room${allRooms.length === 1 ? "" : "s"}</span></div>${glue}${lvl}
-        <label class="incsw roomdevsw" title="Devices show faded here, so the rooms stay in front and markers can't be moved by mistake. Place devices in step 3."><ha-icon icon="mdi:map-marker-outline"></ha-icon><span class="ist"><b>Show devices</b><small>Markers and placement counts</small></span><input type="checkbox" role="switch" data-act="roomdev" ${devOn ? "checked" : ""}><span class="swt" aria-hidden="true"></span></label></div>`;
+        <div class="prog" title="Rooms on the plan, and how many of them have a shape"><span><span class="ok">${placedN} placed</span><span class="cnt2"> · ${shapedN} shaped</span></span><span class="${left ? "rem" : "ok"}">${left ? `${left} to place` : "✓ All placed"}</span></div>
+        <div class="pbar" role="progressbar" aria-valuenow="${Math.round(pcR(placedN))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pcR(shapedN)}%"></i><i class="ppin" style="width:${pcR(placedN - shapedN)}%"></i></div>${glue}${lvl}
+        <label class="incsw roomdevsw" title="Devices show faded here, so the rooms stay in front and markers can't be moved by mistake. Place them in Place devices."><ha-icon icon="mdi:map-marker-outline"></ha-icon><span class="ist"><b>Show devices</b><small>Markers and placement counts</small></span><input type="checkbox" role="switch" data-act="roomdev" ${devOn ? "checked" : ""}><span class="swt" aria-hidden="true"></span></label></div>`;
     const list = sorted.map(roomRow).join("")
       + (hidden.length ? grp("rooms:hidden", "mdi:eye-off-outline", "Hidden rooms", `${hidden.length} · not on this plan`, () => hidden.map(hiddenRow).join("")) : "")
       + (empty.length ? grp("rooms:empty", "mdi:view-grid-outline", "Empty rooms", `${empty.length} · no devices assigned yet`, () => empty.slice().sort((a, b) => a.name.localeCompare(b.name)).map(roomRow).join("")) : "");
-    return `<aside class="side" aria-label="Rooms" data-droptext="Drop to take the pin off the plan"><div class="stick">${head}</div>
-      <div class="list">${list || `<p style="padding:14px;margin:0;font-size:13px;color:var(--df-sec)">No rooms yet${this._scopeFloor() ? " on this floor" : ""}. Rooms come from HA areas. <a href="/config/areas/dashboard" target="_self">Create areas</a> · <a href="https://www.home-assistant.io/docs/organizing/areas/" target="_blank" rel="noopener">How areas work ↗</a></p>`}</div></aside>`;
+    return `<aside class="side" aria-label="Rooms" data-droptext="Drop to remove from the plan"><div class="stick">${head}</div>
+      <div class="list">${list || `<p style="padding:14px;margin:0;font-size:13px;color:var(--df-sec)">No rooms yet${this._scopeFloor() ? " on this floor" : ""}. Rooms come from HA areas. <a href="/config/areas/dashboard" target="_blank" rel="noopener" data-ha>Create areas ↗</a> · <a href="https://www.home-assistant.io/docs/organizing/areas/" target="_blank" rel="noopener">How areas work ↗</a></p>`}</div></aside>`;
   },
 
   /** 0.14.9.6 (sidebar handover, the user's images): Devices to place. A sticky top (title, progress, new devices,
@@ -176,6 +201,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const chips = [];
     // 0.15 #11: a chip only for a filter no button shows (Type / Connection have their badge).
     if (s.newOnly) chips.push(`<button class="achip" data-act="newx">New only ×</button>`);
+    if (s.goneOnly) chips.push(`<button class="achip" data-act="gonex">No longer in Home Assistant ×</button>`);
     if (s.roomOnly) chips.push(`<button class="achip" data-act="gonlyx">Only ${esc((this.areaById.get(s.roomOnly) || {}).name || "this room")} ×</button>`);
     const filtering = chips.length > 0 || s.type.length > 0 || s.conn.length > 0;
     const achips = filtering && !searching ? `<div class="achips">${chips.join("")}<span class="fres">${shown.length} device${shown.length === 1 ? "" : "s"}</span><button class="link" data-act="clearf">Clear all</button></div>` : "";
@@ -186,7 +212,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         <button role="menuitem" data-act="whatplan"><ha-icon icon="mdi:filter-outline"></ha-icon>Device inclusion…<span class="vn">${this._inclCounts().inc} of ${this._inclCounts().all}</span></button>
         ${this._identAll().length ? `<button role="menuitem" data-act="idreview"><ha-icon icon="mdi:line-scan"></ha-icon>Device suggestions<span class="vn">${this._identAll().length}</span></button>` : ""}
         ${s.optsHidden ? `<button role="menuitem" data-act="optsshow"><ha-icon icon="mdi:flash"></ha-icon>Show overlay points</button>` : ""}</div>` : "";
-    const newBar = newCount && !s.newOnly ? `<button class="newbar" data-act="shownew"><span class="newdot" aria-hidden="true"></span><span class="nb"><b>${newCount} new device${newCount > 1 ? "s" : ""}</b><small>Since your last visit</small></span><span class="nbgo">Review ›</span></button>` : "";
+    // 0.15.8: a notice can be closed for this visit (×); it is back the next time the Editor opens while it
+    // still applies. A device is new until it is placed, opened or skipped.
+    const newBar = newCount && !s.newOnly && !s.nbOff.new ? this._noticeHtml({ act: "shownew", lead: `<span class="newdot" aria-hidden="true"></span>`, title: `${newCount} new device${newCount > 1 ? "s" : ""}`, sub: "Not placed or opened yet", go: "Review ›", xv: "new", xt: "Close for now. It is back the next time you open the Editor." }) : "";
+    // GN-1 (John 12 Dec 14:38): devices on the plan that Home Assistant no longer provides (an integration removed)
+    const goneN = s.goneOnly || s.nbOff.gone ? 0 : this.devices.filter((d) => this.work.positions[d.id] && this._inScope(d) && this._isGone(d)).length;
+    const goneBar = goneN ? this._noticeHtml({ act: "showgone", lead: `<span class="nbi"><ha-icon icon="mdi:alert-circle-outline"></ha-icon></span>`, title: `${goneN} device${goneN > 1 ? "s" : ""} no longer in Home Assistant`, sub: "Their integration was removed or isn't loading. If they are gone, remove them from the plan.", go: "Review ›", xv: "gone", xt: "Close for now. It is back the next time you open the Editor." }) : "";
+    // UI-1 (John 12 Dec 17:04): What's New comes first; after it, a user with bars to upgrade is invited here (Explore
+    // opens the upgrade dialog). It never opens by itself; × closes it for this visit, like the other notices
+    const upgBar = !s.wn && !s.nbOff.upg && this._dwBarGroups().length ? this._noticeHtml({ act: "dwupghelp", lead: `<span class="nbi"><ha-icon icon="mdi:door"></ha-icon></span>`, title: "Your doors and windows are ready for an upgrade", sub: "Discover the new opening experience while keeping your existing dashboard style.", go: "Explore ›", xv: "upg", xt: "Close for now. It is back the next time you open the Editor." }) : "";
     const grp = `<label class="gby">Group by <select data-act="groupby"><option value="room" ${s.groupBy === "room" ? "selected" : ""}>Room</option><option value="type" ${s.groupBy === "type" ? "selected" : ""}>Type</option><option value="conn" ${s.groupBy === "conn" ? "selected" : ""}>Connection</option></select></label>${plan.kind === "floor" && plan.floor_id ? `<label class="afl"><input type="checkbox" data-act="allfloors" ${s.allFloors ? "checked" : ""}> All floors</label>` : ""}`;
     // With search & filters hidden, what is still active shows as removable chips.
     const hidChips = s.toolsOpen ? "" : this._hiddenChipsHtml(plan);
@@ -210,8 +244,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const ov = this._overlayPts(searching);
     // 0.15 #7: Skipped (with the devices of hidden rooms) is a shortcut to its view, shown in the All view.
     const skippedDevs = searching || s.status.length || s.roomOnly ? [] : scoped.filter((d) => ["skipped", "hiddenroom"].includes(statuses.get(d.id)) && (!d.loose || d.physical));
-    return `<aside class="side" aria-label="Device Explorer" data-droptext="Drop to remove from plan">
-      <div class="stick">${head}${hidChips}${newBar}${this._identBarHtml()}${ov.need}${controls}</div>
+    return `<aside class="side" aria-label="Device Explorer" data-droptext="Drop to remove from the plan">
+      <div class="stick">${head}${hidChips}${upgBar}${goneBar}${newBar}${this._identBarHtml()}${ov.need}${controls}</div>
       <div class="list">${this._listHtml(shown, statuses)}${this._doneCard || skippedDevs.length || ov.group ? `<div class="scuts">${this._doneCard || ""}${this._skippedGroupHtml(skippedDevs)}${ov.group}</div>` : ""}</div></aside>`;
   },
 
@@ -219,6 +253,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
    * time; Type and Connection filter inside the chosen view. Children: Approximate inside Placed, devices of hidden
    * rooms inside Skipped. */
   /** 0.15 #5: a room's icon: Home Assistant's, else one from its name (the rule the cards use), else the generic. */
+  /** 0.15.9: the notice card of a list, one piece for every notice (rule 7): what it is, a second line, what a tap
+   *  does, and an × whose text says where the thing is found later. o: { act, lead, title, sub, go, xact, xv, xt, exp }. */
+  /** A notice. One that opens in place (exp given): closed "<action> ›", open a chevron that minimises it here; the ×
+   *  puts it away (its tooltip says where it is found again). John 10 Dec: a chevron minimises, Hide / × put away. */
+  _noticeHtml(o) {
+    const go = o.exp ? `<ha-icon class="nbchev" icon="mdi:chevron-up" title="Minimise" aria-label="Minimise"></ha-icon>` : o.go;
+    return `<div class="newbar"><button class="nbmain" data-act="${o.act}"${o.exp == null ? "" : ` aria-expanded="${o.exp}"`}>${o.lead}<span class="nb"><b>${o.title}</b><small>${dfTerms(o.sub)}</small></span><span class="nbgo">${go}</span></button><button class="small nbx" data-act="${o.xact || "nboff"}"${o.xv ? ` data-v="${o.xv}"` : ""} title="${o.xt}" aria-label="${o.xt}">✕</button></div>`;
+  },
+
+  /** 0.15.9: the count and the bulk links of a list (rule 3). Only above one row: a single row is ticked on the row. */
+  _selTools(on, total, all, none, attrs = "") {
+    return total > 1 ? `<span class="incn">${on} of ${total} selected</span><button class="link" data-act="${all}" ${attrs}>Select all</button><button class="link" data-act="${none}" ${attrs}>Clear</button>` : "";
+  },
+
   _roomIco(areaId, name) {
     const a = this._hass && this._hass.areas && this._hass.areas[areaId];
     return (a && a.icon) || dfRoomIcon(name || (this.areaById.get(areaId) || {}).name);
@@ -276,6 +324,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (s.conn.length) chip("connx", `Connection: ${few(s.conn, (x) => (CONN[x] || {}).label || x) || "none"}`);
     if (s.allFloors && plan && plan.kind === "floor" && plan.floor_id) chip("allflx", "All floors");
     if (s.newOnly) chip("newx", "New only");
+    if (s.goneOnly) chip("gonex", "No longer in Home Assistant");
     if (s.roomOnly) chip("gonlyx", `Only ${(this.areaById.get(s.roomOnly) || {}).name || "this room"}`);
     if (!c.length) return "";
     return `<div class="achips hidchips">${c.join("")}${c.length > 1 ? `<button class="link" data-act="clearall">Clear all</button>` : ""}</div>`;
@@ -318,7 +367,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const all = opts.map((o) => o[0]).join("|");
     return `<div class="pop fmenu" role="menu" data-all="${esc(all)}"><div class="fmh"><ha-icon icon="${icon}"></ha-icon><b>${title}</b></div>
       ${key === "type" ? `<input class="search" id="ftq" type="search" placeholder="Find type…" value="${esc(s.ftq || "")}" aria-label="Find type">` : ""}
-      <div class="fsel"><span class="incn">${opts.filter((o) => isOn(o[0])).length} of ${opts.length} selected</span><span style="flex:1"></span><button class="link" data-act="popall">Select all</button><button class="link" data-act="popnone">Clear</button></div>
+      ${opts.length > 1 ? `<div class="fsel">${this._selTools(opts.filter((o) => isOn(o[0])).length, opts.length, "popall", "popnone")}</div>` : ""}
       <div class="fopts">${rows || `<p class="fnone">Nothing to choose.</p>`}</div>
       <button class="btn primary fdone" data-act="closepop">Done</button></div>`;
   },
@@ -397,7 +446,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const s = this.s;
     const q = s.q.trim().toLowerCase();
     const hidden = s.optsHidden && !todo.length && !(searching && /energy|panel|solar|battery|meter|overlay/.test(q));
-    const needHtml = need.length && !searching ? `<button class="newbar ovneed" data-act="optsopen"><ha-icon icon="mdi:flash"></ha-icon><span class="nb"><b>Energy overlay needs: ${esc(need.join(" · "))}</b><small>Where its flow lines start</small></span><span class="nbgo">Place ›</span></button>` : "";
+    // 0.15.8: a switch: the first tap opens Overlay points and brings it into view, the second closes it
+    const shownO = !this.s.optsHidden && this.s.collapsed["opts:all"] === false;
+    const needHtml = need.length && !searching && !this.s.nbOff.need ? this._noticeHtml({ act: "optsopen", exp: shownO, lead: `<ha-icon icon="mdi:flash"></ha-icon>`, title: `Energy overlay needs: ${esc(need.join(" · "))}`, sub: "Where its flow lines start", go: "Place ›", xv: "need", xt: "Close for now. You find Overlay points at the bottom of the Device Explorer." }) : "";
     if (hidden) return { need: needHtml, group: "" };
     const key = "opts:all";
     const open = searching || s.collapsed[key] === false;
@@ -424,7 +475,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       parts.push(html);
       tip.push(`${n} ${word}`);
     };
-    add(left, `<span class="cl">${left} left</span>`, "to place");
+    add(left, `<span class="cl">${left} to place</span>`, "to place");
     add(placed, `<span class="cp">✓ ${placed}</span>`, "placed");
     add(skipped, `<span class="cs"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${skipped}</span>`, "skipped");
     if (!parts.length) return "";
@@ -432,6 +483,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   /** A collapsible group header: icon tile, name, a count ("N left" / ✓), chevron; extra buttons when open. */
+  /** 0.15.19 (rule 27, R-1): a room's tile in a list: its icon in its own colour. One component for every room list. */
+  _roomTile(k, name) {
+    const c = this._roomCol(k);
+    return `<span class="gico" style="color:${c};background:color-mix(in srgb, ${c} 16%, transparent)"><ha-icon icon="${esc(this._roomIco(k, name))}"></ha-icon></span>`;
+  },
+
   _gheadHtml(key, open, { icon = "", name, count = "", sub = "", extra = "", cls = "", room = "", gk = "" }) {
     return `<div class="ghead ${open ? "open" : ""} ${cls}"${room ? ` data-room="${esc(room)}"` : ""}${gk ? ` data-gk="${esc(gk)}"` : ""}><button class="gtog" data-act="group" data-key="${esc(key)}" data-open="${open ? 1 : 0}" aria-expanded="${open}">${icon}<span class="gname"><b>${esc(name)}</b>${sub ? `<small>${sub}</small>` : ""}</span>${count}</button>${extra}<button class="gchev" data-act="group" data-key="${esc(key)}" data-open="${open ? 1 : 0}" aria-expanded="${open}" aria-label="${open ? "Close" : "Open"} ${esc(name)}">${SVG.chev}</button></div>`;
   },
@@ -444,7 +501,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   /** 0.15 #7: all skipped devices (and those of hidden rooms) in one place: a shortcut to the Skipped view. */
   _skippedGroupHtml(devs) {
     if (!devs.length) return "";
-    return this._scutHtml("view", "skipped", "mdi:eye-off-outline", "Skipped devices", `${devs.length} excluded from placement · nothing changes in Home Assistant`);
+    return this._scutHtml("view", "skipped", "mdi:eye-off-outline", "Skipped devices", `${devs.length} skipped · nothing changes in Home Assistant`);
   },
 
   _listHtml(shown, statuses) {
@@ -499,12 +556,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         nSk ? `<span class="cs lk" role="link" tabindex="0" data-act="skipview" data-id="${esc(g.k)}" title="${nSk} skipped · show them"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${nSk}</span>` : "",
         nHid ? `<span class="cs" title="${nHid} in a hidden room">${nHid} in a hidden room</span>` : "",
       ].filter(Boolean).join("");
-      const right = g.todo ? `<span class="lpill">${g.todo} left</span>` : g.items.some((d) => ["placed", "approx"].includes(stOf(d))) ? `<span class="allok">All placed</span>` : "";
+      const right = g.todo ? `<span class="lpill">${g.todo} to place</span>` : g.items.some((d) => ["placed", "approx"].includes(stOf(d))) ? `<span class="allok">All placed</span>` : "";
       let icon = "";
-      if (room) {
-        const c = this._roomCol(g.k);
-        icon = `<span class="gico" style="color:${c};background:color-mix(in srgb, ${c} 16%, transparent)"><ha-icon icon="${esc(this._roomIco(g.k, g.name))}"></ha-icon></span>`;
-      } else if (s.groupBy === "type" && !g.k.startsWith("__")) icon = `<span class="gico"><ha-icon icon="${WHAT_HEAD_ICON[g.k] || "mdi:shape-outline"}"></ha-icon></span>`;
+      if (room) icon = this._roomTile(g.k, g.name); else if (s.groupBy === "type" && !g.k.startsWith("__")) icon = `<span class="gico"><ha-icon icon="${WHAT_HEAD_ICON[g.k] || "mdi:shape-outline"}"></ha-icon></span>`;
       else if (s.groupBy === "conn" && !g.k.startsWith("__")) icon = `<span class="gico"><span class="dot" style="background:${(CONN[g.k] || CONN.other).color}"></span></span>`;
       else icon = `<span class="gico"><ha-icon icon="${g.k === "__loose" ? "mdi:code-braces" : "mdi:help-circle-outline"}"></ha-icon></span>`;
       let extra = "";
@@ -538,8 +592,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       return `<div class="grp ${room ? "room" : ""}">${this._gheadHtml(key, open, { icon, name: g.name, sub: line ? `<span class="cline">${line}</span>` : "", count: right, extra, room: room ? g.k : "", gk: g.k })}${rows}</div>`;
     };
-    // Groups with work to do first; finished groups wait in "Completed groups" (All view only, not while searching).
-    const fold = !searching && !s.status.length && !one;
+    // Groups with work to do first; finished groups wait in "Completed groups" (All view only, not while searching or
+    // filtering: GN-1, a filter's results are never folded away)
+    const fold = !searching && !this._filtering() && !s.status.length && !one;
     const doneG = fold ? arr.filter((g) => !g.todo && !g.k.startsWith("__")) : [];
     const todoG = arr.filter((g) => !doneG.includes(g));
     const out = todoG.map(groupHtml).join("");

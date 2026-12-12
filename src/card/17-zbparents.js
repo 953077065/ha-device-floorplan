@@ -100,6 +100,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
       return `<div class="pop"><div class="popin"><h3>${cesc(es.name)}${close}</h3><div class="list">${es.elist.map((x) => `<button data-mi="${cesc(x.ent)}">${cesc(x.name)}<small>${cesc(f(x.v))}</small></button>`).join("")}</div><div class="rbhint">${dfT("phantom.place_hint")}</div></div></div>`;
     }
     if (p.type === "robot") return this._robotPop(p);
+    if (p.type === "opening") return this._opPopHtml(p, close); // 0.15.20 (build B)
     if (p.type === "room") return this._roomPop(p);
     if (p.type === "appl") {
       const list = (this._appls || []).filter((o) => p.keys.includes(o.ap.item.id));
@@ -122,16 +123,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
       }).join("")}</div></div></div>`;
     }
     if (p.type === "covers") {
-      const row = (e) => {
-        const st = this._hass.states[e];
-        if (!st) return "";
-        const f = Number(st.attributes.supported_features || 0);
-        const pos = st.attributes.current_position;
-        const slider = f & 4 && pos != null ? `<input type="range" min="0" max="100" step="5" value="${Number(pos)}" data-covpos="${cesc(e)}" aria-label="${dfT("cover.position")}">` : "";
-        return `<div class="cov"><span class="nm">${cesc(entName(this._hass, e))}<small>${cesc(this._fmt(e))}${pos != null && Number.isFinite(Number(pos)) ? ` · ${Number(pos)}%` : ""}</small></span>${slider}<button data-cov="${cesc(e)}" data-cmd="open" aria-label="${dfT("cover.open")}"><ha-icon icon="mdi:arrow-up"></ha-icon></button><button data-cov="${cesc(e)}" data-cmd="stop" aria-label="${dfT("cover.stop")}"><ha-icon icon="mdi:stop"></ha-icon></button><button data-cov="${cesc(e)}" data-cmd="close" aria-label="${dfT("cover.close")}"><ha-icon icon="mdi:arrow-down"></ha-icon></button></div>`;
-      };
       const cents = p.ents || s.ents.filter((e) => domainOf(e) === "cover");
-      return `<div class="pop"><div class="popin" role="dialog" aria-label="${cesc(s.name)}"><h3>${cesc(s.name)}${close}</h3><div>${cents.map(row).join("")}</div>${cents.length > 1 ? `<div class="covall">${dfT("cover.all")}<button data-cov="__all" data-cmd="open" aria-label="${dfT("cover.open_all")}"><ha-icon icon="mdi:arrow-up"></ha-icon></button><button data-cov="__all" data-cmd="stop" aria-label="${dfT("cover.stop_all")}"><ha-icon icon="mdi:stop"></ha-icon></button><button data-cov="__all" data-cmd="close" aria-label="${dfT("cover.close_all")}"><ha-icon icon="mdi:arrow-down"></ha-icon></button></div>` : ""}</div></div>`;
+      return `<div class="pop"><div class="popin" role="dialog" aria-label="${cesc(s.name)}"><h3>${cesc(s.name)}${close}</h3><div>${cents.map((e) => this._covRow(e)).join("")}</div>${cents.length > 1 ? this._covAll() : ""}</div></div>`;
     }
     if (p.type === "net") {
       const rows = [[dfT("net.connection"), s.conns.map((cn) => CONNS[cn].label).join(" + ")], [dfT("net.role"), (ROLES[s.role] || ROLES.device).label]];

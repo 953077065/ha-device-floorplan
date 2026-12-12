@@ -5,7 +5,7 @@ class DeviceFloorplanCard extends HTMLElement {
 
   static getStubConfig(hass) {
     const first = planSensors(hass)[0];
-    return { plan: first ? first.attributes.plan_id : "" };
+    return { plan: first ? first.attributes.plan_id : "", live: { openings_as: "realistic" } }; // ST-1: new cards Realistic
   }
 
   setConfig(config) {
@@ -102,7 +102,7 @@ class DeviceFloorplanCard extends HTMLElement {
       root.addEventListener("click", (e) => this._onClick(e));
       root.addEventListener("input", (e) => this._onInput(e));
       root.addEventListener("contextmenu", (e) => {
-        const t = e.target.closest && e.target.closest("[data-k],[data-appl],[data-airent],[data-bh],[data-touch]");
+        const t = e.target.closest && e.target.closest("[data-k],[data-appl],[data-airent],[data-bh],[data-touch],[data-oplk],[data-op]");
         if (!t) return;
         e.preventDefault();
         if (this._held || this._xOn) return; // a touch long press already did it
@@ -209,7 +209,7 @@ class DeviceFloorplanCard extends HTMLElement {
         const inBox = e.target.closest && e.target.closest(".box");
         this._pd = { x: e.clientX, y: e.clientY };
         if (inBox && e.pointerType !== "mouse" && !(this._zm && this._zm.z > 1.001)) this._armT = setTimeout(() => (this._xArm = true), 300); // zoomed: one finger pans
-        const t = e.target.closest && e.target.closest("[data-k],[data-appl],[data-airent],[data-bh],[data-touch]");
+        const t = e.target.closest && e.target.closest("[data-k],[data-appl],[data-airent],[data-bh],[data-touch],[data-oplk],[data-op]");
         if (!t) return;
         // A long press counts when the finger is lifted without having moved (moving = explore).
         this._pd.t = t;
@@ -526,6 +526,7 @@ class DeviceFloorplanCard extends HTMLElement {
     if (ov === "security" && name === "all") return this._ov("security").show_quiet === true;
     if (ov === "energy") return { fill: true, flow: this._ov("energy").flow !== false }[name] ?? true;
     if ((ov === "live" || ov === "security") && name === "cams") return false;
+    if (ov === "security" && name === "opleg") return false; // LG-1: the doors and windows legend, off until turned on
     if (name === "replay") return false; // 0.11.1 Home Replay (cards without a rail): off until a viewer turns it on
     if (ov === "network" && name === "pall") return false; // 0.13.9.4: only the nearest proxy's ring by default
     return true;

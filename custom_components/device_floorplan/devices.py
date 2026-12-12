@@ -404,14 +404,27 @@ def migrate_replaced(hass: HomeAssistant, data: FloorplanData) -> None:
         data._save()
 
 
+def _dropped(hass: HomeAssistant, eid: str) -> bool:
+    """GN-1: Home Assistant keeps the entity only from before ("restored"): its integration no longer provides it."""
+    st = hass.states.get(eid)
+    return st is None or bool(st.attributes.get("restored"))
+
+
 def default_main_entity(hass: HomeAssistant, data: FloorplanData, device_id: str) -> str | None:
     """The user's choice, else the best-ranked entity of the device."""
     chosen = data.main_entity.get(device_id)
     ent_reg = er.async_get(hass)
     entities = [e for e in er.async_entries_for_device(ent_reg, device_id) if e.disabled_by is None]
-    if chosen and (chosen in {e.entity_id for e in entities} or hass.states.get(chosen) is not None):
+
+    # GN-1 (John 12 Dec 16:27): an entity its integration no longer provides (Home Assistant keeps it as "restored")
+    # leads a device only when nothing else of it is still provided; a choice of the user's comes back by itself
+    def dropped(eid: str) -> bool:
+        return _dropped(hass, eid)
+
+    live = [e for e in entities if not dropped(e.entity_id)]
+    if chosen and (chosen in {e.entity_id for e in entities} or hass.states.get(chosen) is not None) and not (dropped(chosen) and live):
         return chosen  # also an entity of another device or a helper ("Other entity…")
-    ranked = sorted(entities, key=_entity_rank)
+    ranked = sorted(live or entities, key=_entity_rank)
     return ranked[0].entity_id if ranked else None
 
 
@@ -1004,10 +1017,13 @@ def list_devices(hass: HomeAssistant, data: FloorplanData) -> dict[str, Any]:
 
         part_ids = [c for c, r in part_of.items() if r == device.id]
         part_entities = [e for c in part_ids for e in ents_by_device.get(c, [])]
-        ranked = sorted(entities, key=_entity_rank)
+        # GN-1: an entity its integration no longer provides goes last; it leads only when nothing else works
+        ranked = sorted(entities, key=lambda e: (_dropped(hass, e.entity_id), _entity_rank(e)))
         main = data.main_entity.get(device.id)
         other_main = False
-        if main not in {e.entity_id for e in entities}:
+        if main and ranked and _dropped(hass, main) and not _dropped(hass, ranked[0].entity_id):
+            main = ranked[0].entity_id
+        elif main not in {e.entity_id for e in entities}:
             if main and hass.states.get(main) is not None:
                 other_main = True  # "Other entity…": a helper or another device's entity
             else:
@@ -1464,6 +1480,11 @@ def build_plan_payload(
             item["zha_group"] = True  # 0.8.2: no radio of its own, never on the Network map
         if split:
             item["split"] = split
+            # 0.15.11 (John 9 Dec): a controller (parts on the plan, its type not chosen by hand) lights only what is
+            # chosen for it by hand, from its own main entity; its parts light only where they are placed.
+            dop = data.device_opts.get(device.id, {})
+            if not (dop.get("category") or dop.get("appliance") or dop.get("kind")):
+                item["controller"] = True
         if part_ids:
             item["parts"] = [entries[c].name_by_user or entries[c].name or c for c in part_ids]
         if only_main:
@@ -1659,7 +1680,19 @@ def build_plan_payload(
         "zigbee_devices": zigbee,
         "aps": aps,
         "areas": areas,
+        # 0.15.9: what the picture's reading found: the connections between read rooms, and the walls (for the light
+        # of a lamp in a room without a shape)
+        "links": (plan.get("reader") or {}).get("links") or [],
+        "walls": {k: v for k, v in ((plan.get("reader") or {}).get("walls") or {}).items() if k != "of"} or None,
         "energy_points": energy_points,
+        # build B (0.15.20): the doors and windows the card draws: those with a device whose kind the user chose
+        # (decisions 12, M-3), with what the Editor worked out for drawing them; and how the plan's own drawing of them
+        # is covered (op_mask)
+        "openings": _card_openings(plan),
+        # LI-1 (John 12 Dec 10:33): the doors and windows the user set up without a device still let light through
+        # (a window, a glass door): where they are and what they are, nothing drawn
+        "light_ops": _card_light_ops(plan),
+        "op_mask": plan.get("op_mask", "auto"),
         "robots": _robots(hass, plan),
         # A copy: the plan's dict changes in place, and HA only writes a state whose attributes changed.
         "cleaned": {k: dict(v) for k, v in (plan.get("cleaned") or {}).items()},
@@ -1672,6 +1705,44 @@ def build_plan_payload(
         # Rooms due for cleaning, for automations ("clean what is due").
         "due": due_rooms(plan),
     }
+
+
+def _card_openings(plan: dict[str, Any]) -> dict[str, Any]:
+    """Build B: the openings the dashboard card draws, with only what it needs."""
+    out: dict[str, Any] = {}
+    for oid, o in (plan.get("openings") or {}).items():
+        dr = o.get("dr") or {}
+        # NS-1 (John 12 Dec 10:35-10:38): every door and window the user set up is drawn, with or without a device
+        if not dr.get("dw"):
+            continue
+        out[oid] = {
+            **{k: o[k] for k in ("k", "x1", "y1", "x2", "y2", "mo", "pn", "mt", "sh", "cv", "sd", "fo") if k in o},
+            "h": (o.get("sw") or {}).get("h", 1),
+            "c": [[c[0], c[1]] for c in (o.get("c") or []) if isinstance(c, list) and len(c) >= 2],
+            "dr": dr,
+        }
+    return out
+
+
+def _card_light_ops(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """LI-1: windows and glass doors the card does not draw (no device), for the light only."""
+    out: list[dict[str, Any]] = []
+    for o in (plan.get("openings") or {}).values():
+        dr = o.get("dr") or {}
+        if dr.get("dw"):
+            continue  # drawn: the card has it in "openings"
+        k = o.get("k")
+        if not (k == "window" or (k == "door" and o.get("mt") == "glass")):
+            continue
+        try:
+            item = {key: float(o[key]) for key in ("x1", "y1", "x2", "y2")}
+        except (KeyError, TypeError, ValueError):
+            continue
+        item["k"] = k
+        if dr.get("wt"):
+            item["t"] = dr["wt"]
+        out.append(item)
+    return out
 
 
 def _robots(hass: HomeAssistant, plan: dict[str, Any]) -> dict[str, Any]:

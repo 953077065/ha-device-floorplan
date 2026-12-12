@@ -4,7 +4,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const menu = this._narrow ? `<button class="menu-btn" data-act="menu" aria-label="Menu"><ha-icon icon="mdi:menu"></ha-icon></button>` : `<span style="width:8px"></span>`;
     // 0.14.9.9: app-wide settings & tools behind a gear (the floors keep their own ⋮).
     const more = `<button class="iconbtn ${this.s.menu && this.s.menu.type === "app" ? "on" : ""}" data-act="appmenu" aria-label="Settings & tools" title="Settings & tools">${SVG.gear}</button>`;
-    const title = `<h1><img class="logo" src="${STATIC}/logo.png" alt="" onerror="this.remove()">Device Floorplan <small class="ver" title="Device Floorplan version">v${VERSION}</small></h1>`;
+    const title = `<h1><img class="logo" src="${STATIC}/logo.png" alt="" onerror="this.remove()"><span class="dfnv">${dfName()}<small class="ver" title="Device Floorplan version">v${VERSION}</small></span></h1>`;
     if (bare) return `<header>${menu}${title}<div class="hdr-right">${more}</div></header>`;
     // 0.15: with a property, one row: [Property (the site plan)] [House · <floor> ▾] | views.
     // The house's floors sit in the House menu, by level; without a property the tabs are as before.
@@ -94,15 +94,22 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     const editor = propRow
       + (has && this.setupDone ? item("whatplan", "mdi:filter-outline", "Device inclusion", (({ all, inc }) => `${inc} of ${all} devices included · ${all - inc} skipped`)(this._inclCounts())) : "")
-      + (has ? item("aidlg", "mdi:robot-outline", "AI assistants", "Spatial information and AI access", `${chip(this.aiShare, "Enabled", "Off")}${chev}`) : "");
+      + (has ? item("aidlg", "mdi:robot-outline", "AI assistants", "Spatial information and AI access", `${chip(this.aiShare, "Enabled", "Off")}${chev}`) : "")
+      // 0.15.11: this floor's rooms, anchors and Bluetooth proxies into Sextant (its import, 2026.12.8.1+)
+      + (has && this._sxAvailable() && (this._plan() || {}).kind === "floor" && !(this._plan() || {}).site ? item("sxopen", "mdi:map-marker-radius-outline", "Send to Sextant", `${esc((this._plan() || {}).name || "")} · rooms, anchors and Bluetooth proxies`) : "");
     const dash = has ? card("newdash", "mdi:view-dashboard-outline", "Floorplan Dashboard", "For desktops and wall panels") + card("newmob", "mdi:cellphone", "Mobile dashboard", "Portrait & landscape experience") : "";
-    const help = item("showintro", "mdi:play-circle-outline", "Show introduction", "")
+    // 0.15.7: Discover & Learn. What's New first (a dot until this release's news has been seen), then the
+    // introduction, the Quick Guide, the markers and the documentation.
+    const newsDot = lsGet("qgNews", "") !== QG_NEWS ? '<i class="asdot" aria-label="New"></i>' : "";
+    const help = (has ? item("whatsnew", "mdi:creation", "What's New", "Discover the latest improvements", `${newsDot}${chev}`) : "")
+      + item("showintro", "mdi:play-circle-outline", "Show introduction", "")
+      + (has ? item("guide", "mdi:help-circle-outline", "Quick Guide", "", `${chip(this.s.qgOpen, this.s.qgMin ? "Minimised" : "Open", "Closed")}`) : "")
       + (has ? item("mkhelp", "mdi:map-legend", "Understanding device markers", "") : "")
-      + (has ? item("guide", "mdi:map-marker-path", "Step-by-step guide", "", `${chip(this.s.guide, "On", "Off")}`) : "")
+      + (has ? item("ophelp", "mdi:door", "Understanding openings", "") : "") // 0.15.16 (D-33)
       + `<a class="asrow" href="${DOCS}" target="_blank" rel="noopener" role="menuitem"><span class="asi"><ha-icon icon="mdi:book-open-variant"></ha-icon></span><span class="ast"><b>Documentation</b></span><span class="ase"><ha-icon icon="mdi:open-in-new"></ha-icon></span></a>`;
     return `<div class="menu appset" style="${style}" role="menu" aria-label="Settings & tools">
-      <div class="ashd"><span class="asi big"><ha-icon icon="mdi:cog-outline"></ha-icon></span><span class="ast"><b>Device Floorplan</b><small>Settings & tools</small></span><button class="small" data-act="menux" aria-label="Close">✕</button></div>
-      ${sec("Editor settings", editor)}${sec("Create a dashboard", dash)}${sec("Help & guidance", help)}
+      <div class="ashd"><span class="asi big"><ha-icon icon="mdi:cog-outline"></ha-icon></span><span class="ast"><b>${dfName()}</b><small>Settings & tools</small></span><button class="small" data-act="menux" aria-label="Close">✕</button></div>
+      ${sec("Editor settings", editor)}${sec("Create a dashboard", dash)}${sec("Discover & Learn", help)}
       <div class="asft"><ha-icon icon="mdi:information-outline"></ha-icon><span>Device Floorplan v${VERSION}</span><a href="https://github.com/JohnKotrolos/ha-device-floorplan" target="_blank" rel="noopener" title="GitHub" aria-label="Device Floorplan on GitHub"><ha-icon icon="mdi:github"></ha-icon></a></div></div>`;
   },
 
@@ -191,6 +198,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const item = (act, icon, title, sub) => `<button class="asrow" data-act="${act}" role="menuitem"><span class="asi"><ha-icon icon="${icon}"></ha-icon></span><span class="ast"><b>${title}</b><small>${sub}</small></span><span class="ase">${chev}</span></button>`;
     return (p.image_url && this._rbVacuums().length ? `<button class="ascard" data-act="robotdlg" role="menuitem"><span class="asi"><ha-icon icon="mdi:robot-outline"></ha-icon></span><span class="ast"><b>Robots</b><small>Map alignment, operating areas &amp; activity</small></span><span class="ase">${chev}</span></button>` : "")
       + (p.image_url ? item("dupchoice", "mdi:content-copy", `Duplicate ${what}`, `Copy the entire ${what} or a selected region`) : "")
+      + (p.image_url ? item("restore", "mdi:backup-restore", `Restore ${what} from a backup`, `Replace this ${what} with a plan backup (.json)`) : "")
       + item("export", "mdi:download-outline", `Export ${what}`, p.site ? "Site plan or the complete property · image, JSON, CSV or AI description" : "Image, JSON, CSV or AI description");
   },
 
@@ -257,18 +265,30 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _toolbarHtml() {
     const plan = this._plan();
     if (!plan) return "";
+    this._qgAuto(); // 0.15.6: the Quick Guide opens by itself on the first visit to a step
     const [d1, d2, d3] = this._stepsDone();
     const angled = plan.image_type === "angled";
     const gluePend = this._gluePending();
-    const step = (id, n, label, done, off) =>
-      `<button class="step ${this.s.tool === id ? "on" : ""}" data-act="tool" data-tool="${id}" ${off ? `disabled title="${off === "glue" ? "Glue the Rooms first (step 2)" : "Not available for angled images"}"` : ""}><span class="num ${done && !(id === "rooms" && gluePend) ? "done" : ""}">${done && !(id === "rooms" && gluePend) ? "✓" : n}</span>${label}</button>`;
+    // 0.15.15 (H9, John 10 Dec 16:32-16:42): blue = where I am, green = what I have completed. A finished step that
+    // is not the current one: its Quick Guide icon (one source, QG) in grey with a small green ✓ badge, name in the
+    // tooltip and for screen readers. The current step: its number in the blue circle and its name (finished: the
+    // badge stays on the number). A step not finished: its number and name.
+    const badge = `<span class="stok" aria-hidden="true">${SVG.check}</span>`;
+    const step = (id, n, label, done0, off) => {
+      const done = done0 && !(id === "rooms" && gluePend), on = this.s.tool === id;
+      const offT = off ? `disabled title="${off === "glue" ? "Glue the rooms first in Mark rooms" : "Not available for angled images"}"` : "";
+      if (done && !on) return `<button class="step mini" data-act="tool" data-tool="${id}" ${offT || `title="${label}, done"`} aria-label="${label}, done"><span class="stico"><ha-icon icon="${(QG[id] || {}).icon || "mdi:check"}"></ha-icon>${badge}</span></button>`;
+      return `<button class="step ${on ? "on" : ""}" data-act="tool" data-tool="${id}" ${offT}${done ? ` aria-label="${label}, done"` : ""}><span class="num">${n}${done ? badge : ""}</span>${label}</button>`;
+    };
+    const d3w = d2 && (this._dwDone() || lsGet(`skip3_${plan.id}`, false));
     let calib = "";
     if (this.s.tool === "measure" && !angled) {
       const sc = this._scale();
       const stretched = sc.h && sc.v && Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2) > 0.05;
       // 0.14.9.14: the status lives in the Measurements panel; here only while the panel is hidden, plus the actions.
       if (this.s.sideHidden) calib = this._scaleStat();
-      if (stretched) calib += `<button class="btn primary" data-act="fixprop" title="Stretch the plan to its true shape, using both measurements. Everything placed stays in its place.">Fix proportions</button>`;
+      // 0.15.7: an optional refinement, so a quiet button (the two scales differ; DF already allows for it)
+      if (stretched) calib += `<button class="btn" data-act="fixprop" title="Reshape the picture using both measurements. Everything placed stays in its place.">Adjust proportions</button>`;
       if (plan.orig_size) calib += `<button class="btn" data-act="resetprop" title="Back to the picture's own shape">Reset proportions</button>`;
       const ref = this._laterFloor(plan);
       if (sc.x && ref) calib += `<button class="btn ${plan.align && "x" in plan.align ? "" : "primary"}" data-act="alignplan">${SVG.glue}Align with ${esc(ref.name)}</button>`;
@@ -278,17 +298,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const gs = this._glueState();
       if (this.s.glued) calib = `<span class="gluebar"><b>${this.s.glued} edge${this.s.glued > 1 ? "s" : ""} glued</b> · check the plan<button class="btn" data-act="glueundo">Undo</button><button class="btn primary" data-act="glueok">Looks good</button></span>`;
       else if (gs.moved) calib = `<button class="btn primary" data-act="glue" title="Overlapping Rooms meet on one line; gaps stay walls">${SVG.glue}Glue Rooms · ${gs.pairs.length} overlap${gs.pairs.length > 1 ? "s" : ""}</button>`;
-      else if (this.s.sideHidden && Object.values(this.work.shapes || {}).filter((sh) => Array.isArray(sh) && sh.length >= 3).length > 1) calib = this._stat("ok", "All overlapping rooms are glued");
+      else if (this.s.sideHidden && this._ownShapes() && Object.values(this.work.shapes || {}).filter((sh) => Array.isArray(sh) && sh.length >= 3).length > 1) calib = this._stat("ok", "All overlapping rooms are glued");
     }
-    let placing = "";
-    const pd = this.s.placing && this.byId.get(this.s.placing);
-    if (pd || this.s.placingRoom) {
-      const name = pd ? pd.name : (this.areaById.get(this.s.placingRoom) || {}).name || (EPTS[this.s.placingRoom] || [])[0];
-      placing = `<span class="placing">Placing <b>${esc(name)}</b> · click on the plan to place it
-        <label><input type="checkbox" data-act="queue" ${this.s.queue ? "checked" : ""}>then the next one</label>
-        ${pd && this.s.sel !== pd.id ? `<button data-act="placingdetails">Details</button>` : ""}<button data-act="stopplace">Stop (Esc)</button></span>`;
-    }
-    const guideLink = `<button class="iconbtn guidelink ${this.s.guide ? "on" : ""}" data-act="guide" aria-pressed="${!!this.s.guide}" aria-label="${this.s.guide ? "Hide" : "Show"} the step-by-step guide" title="${this.s.guide ? "Hide" : "Show"} the step-by-step guide"><ha-icon icon="mdi:help-circle-outline"></ha-icon></button>`;
+    // 0.15.6: "?" opens the Quick Guide at the current activity; a dot says there is something new in it
+    const qgOn = !!this.s.qgOpen && !this.s.qgMin;
+    const guideLink = QG[this.s.tool] ? `<button class="iconbtn guidelink ${qgOn ? "on" : ""}" data-act="guide" aria-pressed="${qgOn}" aria-label="${qgOn ? "Close" : "Open"} the Quick Guide" title="${qgOn ? "Close" : "Open"} the Quick Guide"><ha-icon icon="mdi:help-circle-outline"></ha-icon>${this.s.qgDot && !qgOn ? `<i class="qgdot" aria-hidden="true"></i>` : ""}</button>` : "";
     // 0.8.2: Auto-place belongs to step 3, right next to it (only when there is something to place).
     let auto = "";
     if (this.s.tool === "place") {
@@ -296,64 +310,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (n) auto = `<button class="btn primary autobtn" data-act="autoplace" title="Places the ${n} device${n > 1 ? "s" : ""}${this._filtering() ? " shown in the list" : ""} not yet on the plan whose room is marked (approximate: drag them to where they really are)"><ha-icon icon="mdi:auto-fix"></ha-icon>Auto-place ${n}${this._filtering() ? " shown" : ""}</button>`;
     }
     return `<div class="toolbar"><div class="steps" role="group" aria-label="Steps">
-      ${step("measure", 1, "Measure", d1, angled)}<span class="stepsep" aria-hidden="true">›</span>${step("rooms", 2, "Mark rooms", d2)}<span class="stepsep" aria-hidden="true">›</span>${step("place", 3, "Place devices", d3, gluePend ? "glue" : false)}</div>
-      ${auto}${calib}${placing}${guideLink}${this.s.sideHidden ? `<button class="iconbtn sidebtn" data-act="sidehide" aria-pressed="false" title="Show the side panel" aria-label="Show the side panel">${SVG.panel}</button>` : ""}</div>`;
-  },
-
-  _guideHtml() {
-    const plan = this._plan();
-    if (!this.s.guide || !plan) return "";
-    if (!plan.image_url) {
-      return this._guideBox("1", false, "Add your floorplan image", "Upload a picture of this floor: a plan seen from above works best, but an angled 3D view works too. PNG, JPG or WebP.", "", "");
-    }
-    const [d1, d2, d3] = this._stepsDone();
-    const t = this.s.tool;
-    if (t === "measure") {
-      const acts = d1 ? `<button class="btn ok" data-act="tool" data-tool="rooms">Next: mark rooms →</button>` : `<button class="btn" data-act="skip1">Skip this step</button>`;
-      return this._guideBox(d1 ? "✓" : "1", d1, "Step 1 of 3 · Measure (optional)", "Tell the plan how big your home really is. Click the start and the end of something you know, like a wall or a door, then type its real length.", "Best accuracy: one horizontal and one vertical measurement; the second one starts with an estimate from the first. Drag the ends of a line to adjust it, click its label to change the length or delete it. Drawing a new one in the same direction replaces the old one. Esc or ✕ cancels a line you're drawing. You can skip this step; placing devices works without it.", acts);
-    }
-    if (t === "rooms") {
-      const rooms = this._roomsForPlan();
-      const pinned = rooms.filter((r) => r.pos || r.ignored).length;
-      const anyAreas = this._roomsForPlan(true).length > 0;
-      const tip = !rooms.length
-        ? anyAreas
-          ? "Your rooms are listed, but no device is assigned to them yet: open a device in HA and choose its area, then come back. Or skip this step and place devices by hand."
-          : "None of your devices has an area yet. Assign each device to an area in its device page, then come back: rooms appear here. Or skip this step and place devices by hand."
-        : d2
-          ? `All ${rooms.length} rooms are on the plan. You can still drag a pin to adjust it.`
-          : `${pinned} of ${rooms.length} rooms on the plan. "Done" appears when all of them are placed.`;
-      const areaLinks = !rooms.length ? `<a class="btn" href="/config/areas/dashboard" target="_self">${anyAreas ? "Open areas" : "Create areas"}</a><a class="btn" href="https://www.home-assistant.io/docs/organizing/areas/" target="_blank" rel="noopener">How areas work${SVG.ext}</a>` : "";
-      const gp = this._gluePending();
-      const acts = areaLinks + (d2 || !rooms.length ? `<button class="btn ok" data-act="tool" data-tool="place" ${gp ? 'disabled title="Glue the Rooms first"' : ""}>Done, place devices →</button>` : "");
-      const tip2 = gp ? `${tip} ${this._glueState().pairs.length} overlap${this._glueState().pairs.length > 1 ? "s" : ""} to glue before placing devices.` : tip;
-      return this._guideBox(d2 && !gp ? "✓" : "2", d2 && !gp, "Step 2 of 3 · Mark rooms", "Your rooms from HA are listed on the right. Drag each one onto the plan and drop it in the middle of that room, or click a room and then click on the plan. Auto-place uses them to put each device in the right room. Rooms that are not on this plan: hide them with the eye button, their devices leave the list. Shape draws a Room's outline, roughly is enough: where two Rooms are open to each other (open plan, a corridor, a doorway) let them overlap a little, where there is a wall leave a small gap. Glue then makes overlapping Rooms meet on one line, so they are properly connected; gaps stay walls.", tip2, acts);
-    }
-    let left = 0;
-    let approx = 0;
-    let inScope = 0;
-    for (const d of this.devices) {
-      if (!this._inScope(d) || !this._counted(d)) continue;
-      const st = this._status(d);
-      if (st !== "skipped") inScope++;
-      if (st === "unplaced") left++;
-      else if (st === "approx") approx++;
-    }
-    if (!inScope) {
-      const fl = this.floors.find((f) => f.floor_id === plan.floor_id);
-      return this._guideBox("3", false, "No devices on this floor yet", `Devices show up here when their HA area is on ${fl ? fl.name : "this floor"}. To place devices from other floors here, tick “Devices from all floors” in the list.`, "", "");
-    }
-    if (d3) return this._guideBox("✓", true, "All devices are on the plan", "Everything is saved automatically. Press “I'm ready” at the top to put the plan on a dashboard. You can come back any time; new devices you add to HA show up here marked New.", "", "");
-    return this._guideBox("3", false, "Step 3 of 3 · Place devices", "Click a device in the Device Explorer, then click on the plan to place it — or press Auto-place to put them all near their room's pin at once. The tabs choose what you see: To place (still to do), Placed, All, or More (other floors, skipped); Type and Connection narrow it further. Open a room to work through its devices, or use its wand to auto-place only that room. Get the spot right; icons and looks can be changed later in the dashboard card.", `Dashed amber rings are approximate: drag them to the exact spot or confirm them. ${left} to place · ${approx} approximate. Don't want a device on the plan? Skip it (Advanced in its panel). Can't find one? Type its name or entity id in the search.`, "");
-  },
-
-  _guideBox(step, done, title, text, tip, acts) {
-    // 0.14.9.13: blue, compact by default (title + the first sentence); ⌄ shows the whole text.
-    const open = this.s.guideOpen;
-    const first = String(text).split(/(?<=[.!?])\s/)[0];
-    return `<div class="guide ${open ? "open" : ""}"><span class="badge ${done ? "done" : ""}">${step}</span>
-      <div class="txt"><div class="t1">${esc(title)}</div><div class="t2">${esc(open ? text : first)}</div>${open && tip ? `<div class="t3">${esc(tip)}</div>` : ""}</div>
-      ${acts ? `<div class="acts">${acts}</div>` : ""}${first !== text || tip ? `<button class="small guidetog" data-act="guidetog" aria-expanded="${!!open}" aria-label="${open ? "Less" : "More"}" title="${open ? "Less" : "More"}"><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>` : ""}</div>`;
+      ${step("measure", 1, "Measure", d1, angled)}<span class="stepsep" aria-hidden="true">›</span>${step("rooms", 2, "Mark rooms", d2)}<span class="stepsep" aria-hidden="true">›</span>${step("doors", 3, "Doors & windows", d3w, gluePend ? "glue" : false)}<span class="stepsep" aria-hidden="true">›</span>${step("place", 4, "Place devices", d3, gluePend ? "glue" : false)}</div>
+      ${this.s.glued ? "" : this._guideLineHtml()}${auto}${calib}${guideLink}${this.s.sideHidden ? `<button class="iconbtn sidebtn" data-act="sidehide" aria-pressed="false" title="Show the side panel" aria-label="Show the side panel">${SVG.panel}</button>` : ""}</div>`;
   },
 
   // ---------------------------------------------------------------- plan
@@ -375,11 +333,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return `<section class="plancard" aria-label="Floorplan">
       <div class="canvas" id="canvas">
         <div class="vscroll" id="vscroll"><div class="viewport ${cross ? "cross" : ""} ${grab} ${names}" data-vp>
-          <div class="stage" id="stage">${src ? `<img src="${esc(src)}" alt="" draggable="false" id="planimg">` : ""}${this._houseOvHtml(plan)}
+          <div class="stage" id="stage">${src ? `<img src="${esc(src)}" alt="" draggable="false" id="planimg">` : ""}${src && (this.s.tool === "rooms" || this.s.tool === "doors") && this.s.layers.walls === true && this._layer("rooms") !== "off" && this._rdWallsPic() ? `<img class="wallsov" src="${this._rdWallsPic()}" alt="" draggable="false">` : ""}${this._houseOvHtml(plan)}
             <svg class="ov ${fadeRefs}" viewBox="0 0 1000 1000" preserveAspectRatio="none" id="ovsvg">${this._svgOverlay()}</svg></div>
           <div class="layer ${this.s.nightPrev && this.s.tool === "place" ? "nightp" : ""}" id="layer">${this._overlayHtml()}</div>
         </div></div>
-        ${this._canvasCtlHtml()}${this._shapeBoxHtml()}
+        ${this._canvasCtlHtml()}
       </div>
       ${this._containerSrc(plan) ? `<div class="contbar"><ha-icon icon="mdi:information-outline"></ha-icon><span>The rooms and devices of ${esc(plan.name)} are placed and edited on ${esc(this._containerSrc(plan).name)}. Its card shows them here, as its own.</span><button class="btn" data-act="plan" data-id="${esc(this._containerSrc(plan).id)}">Open ${esc(this._containerSrc(plan).name)}</button></div>` : ""}
       ${this.s.imgFailed === plan.image_url && plan.image_fallback_url ? `<div class="warnbox" style="margin:0">The original image (${esc(plan.image_url)}) was not found, so the saved copy is shown. <button class="link" data-act="replaceimg">Choose the image again</button></div>` : ""}
@@ -408,8 +366,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   /** "full" | "faded" | "off" for a layer in the current step. */
+  /** 0.15.14 (H4): each step's own layer (always shown, locked in Layers): one map for the plan and the menu. */
+  _ownLayer() {
+    return { measure: "refs", rooms: "rooms", place: "devices", doors: "openings" }[this.s.tool] || "devices";
+  },
+
   _layer(name) {
-    const own = { measure: "refs", rooms: "rooms", place: "devices" }[this.s.tool] || "devices";
+    const own = this._ownLayer();
     if (name === own) return "full";
     if (name === "refs" && this._imageType() === "angled") return "off";
     // In Mark rooms the Devices layer is its own setting ("Show devices"), off by default.
@@ -429,23 +392,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const px = ((metres * pxPerM) / plan.width) * vpW * s.z;
       scale = `<div class="ovctl scalectl" id="scalectl"><div class="scalebar" id="scalebar" style="width:${Math.round(px)}px" data-m="${metres}"><span>${metres} m</span><span></span></div></div>`;
     }
-    const own = { measure: "refs", rooms: "rooms", place: "devices" }[s.tool] || "devices";
+    const own = this._ownLayer();
     // 0.14.9.6: each step shows only the layers that change something in it; sub-layers sit under their parent.
     // 0.14.9.10: layer icon left, eye right, children with ↳, a count and Reset view; View settings.
-    const ICON = { devices: "mdi:map-marker-outline", roomdev: "mdi:map-marker-outline", bonds: "mdi:link-variant", phantoms: "dfp:phantom", lightshapes: "mdi:lightbulb-outline", others: "mdi:filter-outline", rooms: "mdi:view-grid-outline", roomshapes: "mdi:pentagon-outline", refs: "mdi:ruler", legend: "mdi:map-legend" };
-    const OPT_IN = ["lightshapes", "roomdev"]; // off unless switched on
+    const ICON = { devices: "mdi:map-marker-outline", roomdev: "mdi:map-marker-outline", bonds: "mdi:link-variant", phantoms: "dfp:phantom", lightshapes: "mdi:lightbulb-outline", others: "mdi:filter-outline", rooms: "mdi:view-grid-outline", roomshapes: "mdi:pentagon-outline", walls: "mdi:wall", refs: "mdi:ruler", legend: "mdi:map-legend", openings: "mdi:door", passages: "mdi:dots-horizontal" };
+    const OPT_IN = LAYERS_OPT_IN; // off unless switched on
     const isOn = (key) => key === own || (OPT_IN.includes(key) ? s.layers[key] === true : s.layers[key] !== false);
     let nShown = 0;
     let nOn = 0;
     let dflt = true;
-    const row = (key, label, sub = false, parentOff = false) => {
+    const row = (key, label, sub = false, parentOff = false, note = "") => {
       const locked = key === own;
       const on = isOn(key);
       nShown++;
       if (on && !parentOff) nOn++;
       if (!locked && on !== !OPT_IN.includes(key)) dflt = false;
       const dis = locked || parentOff;
-      return `<button class="lrow ${sub ? "sub" : ""} ${on && !parentOff ? "" : "off"} ${locked ? "locked" : ""}" data-act="layer" data-key="${key}" ${dis ? "disabled" : ""} aria-pressed="${on}">${sub ? '<span class="lcon" aria-hidden="true">↳</span>' : ""}<span class="lico"><ha-icon icon="${ICON[key]}"></ha-icon></span><span class="l">${label}${locked ? "<small>Current editing step · always shown</small>" : ""}</span><span class="eye"><ha-icon icon="${on && !parentOff ? "mdi:eye-outline" : "mdi:eye-off-outline"}"></ha-icon></span></button>`;
+      return `<button class="lrow ${sub ? "sub" : ""} ${on && !parentOff ? "" : "off"} ${locked ? "locked" : ""}" data-act="layer" data-key="${key}" ${dis ? "disabled" : ""} aria-pressed="${on}">${sub ? '<span class="lcon" aria-hidden="true">↳</span>' : ""}<span class="lico"><ha-icon icon="${ICON[key]}"></ha-icon></span><span class="l">${label}${locked ? "<small>Current editing step · always shown</small>" : note ? `<small>${note}</small>` : ""}</span><span class="eye"><ha-icon icon="${on && !parentOff ? "mdi:eye-outline" : "mdi:eye-off-outline"}"></ha-icon></span></button>`;
     };
     const w = this.work || {};
     const hasShapes = Object.keys(w.shapes || {}).length > 0;
@@ -455,9 +418,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const L = [];
     const sec = (rows) => rows.length && L.push(`<div class="lpsec">${rows.join("")}</div>`);
     const refs = () => hasRefs && sec([row("refs", "Measurements")]);
-    const rooms = (shapes) => sec([row("rooms", "Rooms"), ...(shapes && hasShapes ? [row("roomshapes", "Room shapes", true, roomsOff)] : [])]);
+    // 0.15.9: the walls read from the picture (what stops the light of a lamp in a room without a shape), in Mark rooms
+    const hasWalls = (s.tool === "rooms" || s.tool === "doors") && !!((w.reader || {}).walls || {}).d; // 0.15.14 (H4): also in Doors & windows
+    const rooms = (shapes) => sec([row("rooms", "Rooms"), ...(shapes && hasShapes ? [row("roomshapes", "Room shapes", true, roomsOff)] : []), ...(shapes && hasWalls ? [row("walls", "Walls", true, roomsOff)] : [])]);
+    // 0.15.15 (D-13): in Doors & windows the layer holds only the step's devices, and says so
     const devices = (kids) => {
-      const r = [row(s.tool === "rooms" ? "roomdev" : "devices", "Devices")];
+      const r = [s.tool === "doors" ? row("devices", "Door &amp; window devices", false, false, "Sensors, shutters and locks") : row(s.tool === "rooms" ? "roomdev" : "devices", "Devices")];
       if (kids) {
         const anyBond = Object.keys(w.bonds || {}).length || this.devices.some((d) => d.parts && d.parts.length && (w.positions || {})[d.id]);
         if (anyBond) r.push(row("bonds", "Bonds", true, devOff));
@@ -475,8 +441,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       rooms(true);
       refs();
       devices(false);
+    } else if (s.tool === "doors") {
+      // PS-1 (John 12 Dec 03:25): open floor between rooms is not a door or window; shown only when switched on
+      sec([row("openings", "Doors & windows"), ...(this._dwAll().some((o) => o.k === "passage" && !(o.c || []).length) ? [row("passages", "Passages (open floor)", true)] : [])]);
+      devices(false);
+      rooms(true);
+      refs();
+      sec([row("legend", "Legend")]);
     } else {
       devices(true);
+      // C-4: the doors and windows set up in step 3, drawn as on the dashboard (closed, faded); per step (H16)
+      if (Object.values(w.openings || {}).some((o) => (o.c || []).length && (o.kc === 2 || o.src === "hand"))) sec([row("openings", "Doors & windows")]);
       rooms(true);
       refs();
       sec([row("legend", "Legend")]);

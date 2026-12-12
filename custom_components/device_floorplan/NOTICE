@@ -1,0 +1,8 @@
+Re-Shape, floorplan geometry engine
+Copyright 2026 John Kotrolos
+
+Re-Shape reads walls, openings and rooms from a floor plan picture. It is the engine behind Auto-Shape in
+Device Floorplan (https://github.com/JohnKotrolos/ha-device-floorplan).
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). If you use Re-Shape in your own work, keep this
+NOTICE file and the LICENSE with it, and say what you changed.

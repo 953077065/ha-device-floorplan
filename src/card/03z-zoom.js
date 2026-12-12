@@ -21,7 +21,14 @@ Object.assign(DeviceFloorplanCard.prototype, {
   _zoomStyle() {
     const z = this._zm;
     if (!this._zoomOn() || !z || z.z <= 1.001) return "";
-    return `transform:translate(${(z.x * 100).toFixed(3)}%,${(z.y * 100).toFixed(3)}%) scale(${z.z.toFixed(4)});transform-origin:0 0;--dfz:${z.z.toFixed(4)};`;
+    return `transform:translate(${(z.x * 100).toFixed(3)}%,${(z.y * 100).toFixed(3)}%) scale(${z.z.toFixed(4)});transform-origin:0 0;--dfz:${z.z.toFixed(4)};--dfzg:${this._zoomGrow(z.z).toFixed(4)};`;
+  },
+
+  /** ZG-1 (John 12 Dec 15:39): zoomed in, markers grow a little, never shrink: by the square root of the zoom, up to their
+   *  full size (a narrow card or the phone draws them smaller at Fit), and at least up to 1.25 × on a full-size card. */
+  _zoomGrow(z) {
+    const s = (this._scale || 1) * (Number(this.style.getPropertyValue("--dfc-ui")) || 1);
+    return Math.max(1, Math.min(Math.sqrt(z), Math.max(1.25, 1 / Math.max(0.3, s))));
   },
 
   _zoomFitHtml() {
@@ -44,15 +51,40 @@ Object.assign(DeviceFloorplanCard.prototype, {
     box.style.transition = smooth ? "transform .25s ease" : "";
     const z = this._zm || { z: 1, x: 0, y: 0 };
     if (z.z > 1.001) {
+      this._zEver = true;
       box.style.transform = `translate(${z.x * 100}%,${z.y * 100}%) scale(${z.z})`;
       box.style.transformOrigin = "0 0";
       box.style.setProperty("--dfz", String(z.z));
+      box.style.setProperty("--dfzg", String(this._zoomGrow(z.z)));
     } else {
       box.style.transform = "";
       box.style.removeProperty("--dfz");
+      box.style.removeProperty("--dfzg");
     }
     const fr = box.closest(".fr");
     if (fr) fr.classList.toggle("zd", z.z > 1.001);
+    this._zoomEdgesSoon(smooth ? 300 : 0);
+  },
+
+  /** 35 (John 12 Dec 11:14): a marker near the edge of what you see turns its name and value inward (edgeCls), by the
+   *  part of the plan on screen, not the whole plan; again after each zoom, pan and redraw. */
+  _zoomEdgesSoon(ms = 0) {
+    clearTimeout(this._zeT);
+    this._zeT = setTimeout(() => requestAnimationFrame(() => this._zoomEdges()), ms);
+  },
+  _zoomEdges() {
+    if (!this._zoomOn() || !this._zEver) return; // nothing to fix before the first zoom: the drawn classes are right
+    const box = this.shadowRoot && this.shadowRoot.querySelector(".box"), fr = box && box.closest(".fr");
+    if (!fr) return;
+    const b = box.getBoundingClientRect(), f = fr.getBoundingClientRect();
+    if (!b.width || !f.width || !f.height) return;
+    for (const m of box.querySelectorAll(".m")) {
+      const x = parseFloat(m.style.left), y = parseFloat(m.style.top);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      const fx = ((b.left + (b.width * x) / 100 - f.left) * 100) / f.width, fy = ((b.top + (b.height * y) / 100 - f.top) * 100) / f.height;
+      m.classList.remove("eb", "et", "er", "el");
+      for (const c of [fy > 78 ? "eb" : "", fy < 12 ? "et" : "", fx > 84 ? "er" : "", fx < 12 ? "el" : ""]) if (c) m.classList.add(c);
+    }
   },
 
   zoomReset(smooth = true) {

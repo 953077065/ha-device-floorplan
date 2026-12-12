@@ -17,9 +17,13 @@ Object.assign(DeviceFloorplanCard.prototype, {
         : [{ light: item.light, lights: null }];
       for (const src of srcs) {
         const chosen = src.light && src.light.type;
-        if (!lamp && (!chosen || src.light.type === "none")) continue;
+        // 0.15.11: a controller lights only what is chosen for it by hand, from its own main entity (a panel's screen);
+        // its parts light only where they are placed (a part not placed shows no light).
+        const ctl = !!item.controller && !item.bond;
+        if ((ctl || !lamp) && (!chosen || src.light.type === "none")) continue;
         const pool = item.bond ? item.entities : (item.allEntities || item.entities || []).concat(item.main_entity ? [item.main_entity] : []);
-        let lights = src.lights || [...new Set(pool)].filter((e) => e && (domainOf(e) === "light" || (item.as === "light" && e === item.main_entity)));
+        let lights = ctl ? [item.main_entity].filter((e) => e && ["light", "switch", "input_boolean"].includes(domainOf(e)))
+          : src.lights || [...new Set(pool)].filter((e) => e && (domainOf(e) === "light" || (item.as === "light" && e === item.main_entity)));
         // 0.13.2: a light shape on a smart plug (Category: Lights) follows the plug (its main entity).
         if (!lights.length && chosen && chosen !== "none" && item.main_entity && ["switch", "input_boolean"].includes(domainOf(item.main_entity))) lights = [item.main_entity];
         if (!lights.length) continue;
@@ -78,13 +82,40 @@ Object.assign(DeviceFloorplanCard.prototype, {
       let start = item.of && !item.area_id && under ? under : aid && areas[aid] && areas[aid].shape ? aid : null;
       if (!start) start = under;
       if (!this._groups || this._groups.a !== a) this._groups = { a, by: {} };
-      if (start && !(start in this._groups.by)) this._groups.by[start] = shapeGroup(areas, start);
+      if (start && !(start in this._groups.by)) this._groups.by[start] = shapeGroup(areas, start, roomLinks(a));
       // 0.13.3: Christmas lights glow as one soft halo around the string (their bulbs are drawn on top, crisp).
       if (shape.type === "xmas") continue; // 0.13.6: Christmas lights draw their halo with their bulbs (animated)
-      out.push({ rgb: bulbRgb(on[0].attributes || {}, src.light && src.light.color), b, ell: shapeEllipses(cx, cy, shape, ratio), shapes: start ? this._groups.by[start] : null });
+      const ell = shapeEllipses(cx, cy, shape, ratio);
+      // 0.15.10: one light for every lamp: once the plan has walls (kept by the Editor), the walls stop it, with or
+      // without room shapes. A plan without walls yet keeps the light it had (cut to its room's shape, or free).
+      const reach = a.walls ? wallSight(a.walls, cx, cy, ell, this._lightPass(a)) : null;
+      out.push({ rgb: bulbRgb(on[0].attributes || {}, src.light && src.light.color), b, ell, ratio, shapes: !reach && start ? this._groups.by[start] : null, reach });
       }
     }
     return out;
+  },
+
+  /** LI-1 (John 12 Dec 03:41-03:44): the openings light passes through: windows and glass doors, and any door, gate or
+   *  garage door while open (its sensors, as the card draws it); with the rooms' shapes, so it only goes into a room
+   *  defined on the other side. A closed solid door, gate or garage door stops it, also where the picture draws its
+   *  doorway open. Null when there is none (the light stops at the picture's walls, as before). */
+  _lightPass(a) {
+    const pass = [], block = [];
+    for (const o of this._opList(a)) {
+      if (o.k === "passage") continue;
+      const st = this._opState(o, null), open = (st.open || []).some(Boolean);
+      if (o.k === "window" || (o.k === "door" && o.mt === "glass") || open) pass.push(o);
+      else if (!st.unk) block.push(o); // a closed solid door, gate or garage door: its doorway stops the light
+    }
+    // the windows and glass doors set up without a device (not drawn) let light through too
+    const extra = Array.isArray(a.light_ops) ? a.light_ops : [];
+    if (!pass.length && !block.length && !extra.length) return null;
+    const rooms = Object.values(a.areas || {}).map((x) => x.shape).filter((P) => Array.isArray(P) && P.length >= 3);
+    const seg = (o) => ({ x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, t: Number((o.dr || {}).wt) || 1.2 });
+    const key = `${pass.map((o) => o.id).join(",")}|${block.map((o) => o.id).join(",")}|${extra.length}`;
+    const ops = rooms.length ? [...pass.map(seg), ...extra.map((o) => ({ x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, t: Number(o.t) || 1.2 }))] : [];
+    if (!this._lpC || this._lpC.key !== key || this._lpC.a !== a) this._lpC = { key, a, v: { key, rooms, ops, block: block.map(seg) } };
+    return this._lpC.v;
   },
 
   /** 0.7.4: an appliance with a drum or line drawn in the Editor: its type and readings (null = not one). */
@@ -522,7 +553,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
   _barEnts() {
     const a = this._a;
     if (!a || !this._hass) return new Set();
-    return new Set(this._openSpots(a).filter((o) => o.geo).map((o) => o.eid));
+    // 0.15.20: and the devices of a drawn door or window (the opening shows them)
+    return new Set([...this._openSpots(a).filter((o) => o.geo).map((o) => o.eid), ...this._opEnts()]);
   },
 
   /** How far open, 0…1 (null = unknown). */
@@ -545,8 +577,9 @@ Object.assign(DeviceFloorplanCard.prototype, {
     if (!["live", "security"].includes(ov)) return "";
     const ratio = a.image_width && a.image_height ? a.image_width / a.image_height : 1.6;
     let html = "";
+    const opE = this._opEnts(); // 0.15.20: a device of a drawn door or window has no bar of its own
     for (const o of this._openSpots(a)) {
-      if (!o.geo || o.hidden) continue;
+      if (!o.geo || o.hidden || opE.has(o.eid)) continue;
       const f = this._openFrac(o);
       const { x1, y1, x2, y2 } = o.geo;
       const len = Math.hypot(x2 - x1, (y2 - y1) / ratio);
@@ -640,6 +673,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
     if (this._overlay !== "live") return "";
     const opts = (this._config.live || {});
     if ((opts.motion_as || "pulse") === "icons") return "";
+    // MP-1 (John 12 Dec 18:35): no room glow when Live doesn't show Motion & presence
+    if (!(opts.show || LIVE_DEFAULT).includes("motion")) return "";
     const areas = a.areas || {};
     const now = this._now();
     this._pulseT = this._pulseT || {};
@@ -709,12 +744,11 @@ Object.assign(DeviceFloorplanCard.prototype, {
       (src[aid] = src[aid] || []).push(v);
     }
     if (!anyShutter) return null;
-    // Links: overlap (open plan) 1, touch (doorway) 0.5.
+    // Links: open floor 1, a door 0.5 (0.15.9: roomLinks, from the shapes as before or from the picture's reading).
     const links = {};
+    const RL = roomLinks(a);
     for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
-      const A = areas[ids[i]].shape;
-      const B = areas[ids[j]].shape;
-      const w = polysOverlap(A, B) ? 1 : polysTouch(A, B) ? 0.5 : 0;
+      const w = RL.w(ids[i], ids[j]);
       if (!w) continue;
       (links[ids[i]] = links[ids[i]] || []).push([ids[j], w]);
       (links[ids[j]] = links[ids[j]] || []).push([ids[i], w]);
@@ -762,7 +796,13 @@ Object.assign(DeviceFloorplanCard.prototype, {
       paint += `<polygon points="${pts(areas[k].shape)}" fill="rgb(${L},${L},${L})" stroke="rgb(${L},${L},${L})" stroke-width=".3" stroke-linejoin="round"/>`;
     }
     if (!any) return "";
-    const clip = res.ids.map((k) => `<polygon points="${pts(areas[k].shape)}"/>`).join("");
+    let clip = res.ids.map((k) => `<polygon points="${pts(areas[k].shape)}"/>`).join("");
+    // 0.15.9: the joint between two connected rooms is shaded with them (the darker of the two, as where shapes overlap)
+    for (const [i, j, js] of roomLinks(a).all()) {
+      if (!(i in res.d) || !(j in res.d)) continue;
+      const Lj = Math.round(255 * Math.max(0, Math.min(1, Math.max(res.d[i], res.d[j]))) * MAX * day);
+      for (const P of js) { paint += `<polygon points="${pts(P)}" fill="rgb(${Lj},${Lj},${Lj})"/>`; clip += `<polygon points="${pts(P)}"/>`; }
+    }
     const r = 1.4;
     const b = 1.6;
     return `<svg class="shade" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs>
@@ -788,7 +828,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
       // #119: with room shapes, only the inside of the home darkens; walls and outside keep their colour.
       // Only when every room on the plan has a shape (else the unshaped rooms would stay bright).
       const rooms = Object.values(a.areas || {}).filter((x) => x.x != null || x.shape);
-      const shapes = rooms.every((x) => Array.isArray(x.shape) && x.shape.length >= 3) ? rooms.map((x) => x.shape) : [];
+      // 0.15.9: with the joints between connected rooms (the opening through the wall at a door)
+      const shapes = rooms.every((x) => Array.isArray(x.shape) && x.shape.length >= 3) ? rooms.map((x) => x.shape).concat(roomLinks(a).all().flatMap((x) => x[2]), this._opsNightShapes(a)) : []; // NL-1: the door boxes too
       const sm = shapes.length ? shapesSvg(shapes) : "";
       const layers = [sm, mk].filter(Boolean);
       const both = layers.length === 2 ? "-webkit-mask-composite:source-in;mask-composite:intersect;" : "";

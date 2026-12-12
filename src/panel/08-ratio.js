@@ -100,6 +100,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const pa = (P) => Math.abs(P.reduce((t, p, i) => t + p[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * p[1], 0)) / 2;
     const groups = {};
     const pools = [];
+    // 0.15.9: connections and walls from the picture's reading, as on the card
+    const rd = this.work.reader || {}, walls = rd.walls || null, RL = N.links ? N.links({ areas, links: rd.links || [] }) : undefined;
     for (const id of lights) {
       const sh = this._shape(id, this._lampMode(id));
       if (!sh || ["none", "screen", "drum", "line", "xmas"].includes(sh.type)) continue;
@@ -107,8 +109,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const aid = d.area_id || (d.of && (this.byId.get(d.of) || {}).area_id) || null;
       const under = Object.keys(areas).filter((k) => N.inPoly(sh.x, sh.y, areas[k].shape)).sort((x, y) => pa(areas[x].shape) - pa(areas[y].shape))[0] || null;
       const start = d.of && !d.area_id && under ? under : aid && areas[aid] ? aid : under;
-      if (start && !(start in groups)) groups[start] = N.group(areas, start);
-      pools.push({ rgb: N.rgb(sh.color) || "255,190,110", b: 1, ell: N.ell(sh.x, sh.y, sh, R), shapes: start ? groups[start] : null });
+      if (start && !(start in groups)) groups[start] = N.group(areas, start, RL);
+      const ell = N.ell(sh.x, sh.y, sh, R);
+      // 0.15.10: one light for every lamp, as on the card: with walls, the walls stop it (shapes or not)
+      const reach = walls && N.reach ? N.reach(walls, sh.x, sh.y, ell) : null;
+      pools.push({ rgb: N.rgb(sh.color) || "255,190,110", b: 1, ell, ratio: R, shapes: !reach && start ? groups[start] : null, reach });
     }
     const k = Math.max(0, Math.min(100, Number(N.def.strength ?? 70))) / 100;
     const base = `rgba(10,16,38,${(0.86 * k).toFixed(3)})`;
@@ -128,10 +133,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   /** Handles for the selected light's shape (drag on the plan). */
-  _shapeHandles(s) {
+  _shapeHandles(s, id) {
     if (!s || s.type === "none") return "";
     // 0.12.6: every light shape can be moved away from its marker (to where the lamp hangs).
-    const c = ["bulb", "spot", "strip", "panel", "wall"].includes(s.type) || (s.type === "xmas" && ["rings", "spiral", "scatter"].includes(s.lay)) ? `<span class="lhd lc" data-lh="c" data-x="${s.x}" data-y="${s.y}" title="Drag: where the light is"></span>` : "";
+    // 0.15.10: not a split part's: the part is the light, so the part itself is moved.
+    const part = !!(id && (this.work.positions[id] || {}).of);
+    const c = !part && ["bulb", "spot", "strip", "panel", "wall"].includes(s.type) || (s.type === "xmas" && ["rings", "spiral", "scatter"].includes(s.lay)) ? `<span class="lhd lc" data-lh="c" data-x="${s.x}" data-y="${s.y}" title="Drag: where the light is"></span>` : "";
     return c + this._shapeHandles0(s);
   },
 
@@ -165,7 +172,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <label class="fl"><span style="font-size:12px"><b>Glow around each bulb</b> <span style="color:var(--df-sec)">${gl.toFixed(0)} cm, in the bulb's own colour</span></span><input type="range" id="xmasgl" min="${cm}" max="50" step="1" value="${gl}" aria-label="Glow around each bulb in centimetres"></label>
       <span style="font-size:12px"><b>Effect</b></span>${chips("xfx", s.fx || "twinkle", [["steady", "Steady"], ["twinkle", "Twinkle"], ["chase", "Chase"], ["flash", "Flash"]])}
       ${(s.fx || "twinkle") === "steady" ? "" : chips("xsp", s.sp || "normal", [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]])}
-      <div style="font-size:12px;color:var(--df-sec)">${lay === "line" ? "Drag the orange handles along the railing, window or wall; add corners where it turns." : lay === "scatter" ? "Bulbs scattered through the tree as seen from above: brightest at the top (the centre), smaller and fainter deeper in the branches. Drag the centre onto the tree and the outer handle to its size." : lay === "spiral" ? "One string winding round the tree from its top outwards. Drag the centre onto the tree and the outer handle to its size." : "Drag the centre onto the wreath or tree and the outer handle to its size; more rings appear as it grows."} The card lights the bulbs while the light or plug is on; when it is off they show dark, or not at all if its marker hides when off.</div></div>`;
+      <div style="font-size:12px;color:var(--df-sec)">${lay === "line" ? "On the plan: drag the orange dots along the railing, window or wall; add corners where it turns." : lay === "scatter" ? "Bulbs scattered through the tree as seen from above: brightest at the top (the centre), smaller and fainter deeper in the branches. On the plan: drag the dot in the middle onto the tree, and the orange dot on the edge to its size." : lay === "spiral" ? "One string winding round the tree from its top outwards. On the plan: drag the dot in the middle onto the tree, and the orange dot on the edge to its size." : "On the plan: drag the dot in the middle onto the wreath or tree, and the orange dot on the edge to its size; more rings appear as it grows."} The card lights the bulbs while the light or plug is on; when it is off they show dark, or not at all if its marker hides when off.</div></div>`;
   },
 
   /** #112: colour for lights that don't report one (smart bulbs: Auto = their real colour). */
@@ -207,7 +214,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return `<div class="lsec"><div class="lh">📺 TV glow on the plan<small>${s.auto ? "automatic" : "set by you"}</small></div>
         <div class="lchips"><button class="${on ? "on" : ""}" data-act="lighttype" data-type="screen">Screen</button><button class="${!on ? "on" : ""}" data-act="lighttype" data-type="none">None</button></div>
         ${on ? `<div class="lsz"><label>Reach <input id="lightr" inputmode="decimal" value="${v(s.r)}"></label>${u}<label>Spread <input id="lighta" inputmode="numeric" value="${Math.round(s.a ?? 20)}"></label>°</div>` : ""}
-        <div style="font-size:12px;color:var(--df-sec)">${on ? "Drag the two orange handles to the ends of the screen, along the wall; the TV marker can sit anywhere. While the TV is on, the card shows a soft, slowly changing glow from the screen into the room." : "No glow on the card."}</div></div>`;
+        <div style="font-size:12px;color:var(--df-sec)">${on ? "On the plan: drag the two orange dots to the ends of the screen, along the wall; the TV marker can sit anywhere. While the TV is on, the card shows a soft, slowly changing glow from the screen into the room." : "No glow on the card."}</div></div>`;
     }
     const types = [["bulb", "Bulb"], ["spot", "Spot"], ["strip", "Strip"], ["panel", "Panel"], ["wall", "Wall lamp"], ["xmas", "🎄 Christmas lights"], ["none", "None"]];
     let size = "";
@@ -226,7 +233,25 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <label class="fl"><span class="rowl">Light type ${this._tip("light")}</span><select data-act="lighttypes">${types.map(([k, l]) => `<option value="${k}" ${s.type === k ? "selected" : ""}>${l.replace("🎄 ", "")}${s.auto && s.type === k ? " (automatic)" : ""}</option>`).join("")}</select></label>
       ${size ? `<div class="lsz">${size}</div>` : ""}
       ${s.type === "xmas" ? this._xmasHtml(s) : s.type === "none" ? "" : this._lightColourHtml(s)}
-      <div style="font-size:12px;color:var(--df-sec)">${s.type === "none" ? "No light pool on the card." : `Drag the orange handle on the plan. ${this._tip("pool")}`}${this._bondOf(d.id) ? (this._lampMode(d.id) ? " Each lamp has its own light; it glows while that lamp is on." : " One light for the whole bond.") : ""}</div></div>`;
+      ${this._lightAwayHtml(lead)}<div style="font-size:12px;color:var(--df-sec)">${s.type === "none" ? "No light pool on the card." : `${this._lightHandleText(s, !!(this.work.positions[lead] || {}).of)} ${this._tip("pool")}`}${this._bondOf(d.id) ? (this._lampMode(d.id) ? " Each lamp has its own light; it glows while that lamp is on." : " One light for the whole bond.") : ""}</div></div>`;
+  },
+
+  /** 0.15.10 (agreed 9 Dec): where, what to drag, what it does. A split part's light is where the part is. */
+  _lightHandleText(s, part) {
+    const move = part ? "" : "drag the dot in the middle to move the light away from its marker, and ";
+    const what = s.type === "strip" ? "the orange dot at its end to set its length" : s.type === "panel" ? "the orange dot at its corner to change its size" : s.type === "wall" ? "the orange dot to change its size and direction" : "the orange dot on the circle to change its size";
+    const t = `On the plan: ${move}${what}.`;
+    return part ? t.replace("On the plan: the", "On the plan: drag the") : t;
+  },
+
+  /** 0.15.10: a light moved away from its marker: how far, and the way back. */
+  _lightAwayHtml(lead) {
+    const pos = this.work.positions[lead], l = pos && pos.light;
+    if (!l || pos.of || !Number.isFinite(l.cx) || !Number.isFinite(l.cy)) return "";
+    const W = this._realW();
+    const m = W ? Math.hypot(((l.cx - pos.x) * W) / 100, ((l.cy - pos.y) * (W / this._ratio())) / 100) : 0;
+    const txt = W ? `The light is ${m < 10 ? m.toFixed(1) : Math.round(m)} m from its device.` : "The light is away from its marker.";
+    return `<div class="iacts" style="align-items:center;gap:8px"><span style="font-size:12px;flex:1">${txt}</span><button class="btn" data-act="lightback" data-id="${esc(lead)}" title="Put the light back on its marker; they move together again">Bring it back</button></div>`;
   },
 
   _extraCtlHtml() {
@@ -247,10 +272,24 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     for (const m of mates) out += this._shapeSvg(this._shape(m, true), "");
     if (selLead) out += this._shapeSvg(this._shape(selLead, true), "sel");
     if (s.sel && this.work.positions[s.sel] && this._climateEnt(s.sel) && this._canCool(this._climateEnt(s.sel))) out += this._airSvg(this._air(s.sel), true);
+    // C-4 (rule 27): in Place devices the doors and windows set up in step 3 are drawn as on the dashboard (closed,
+    // faded); their devices' old bars step aside, as on the card
+    const dwE = new Set();
+    if (s.tool === "place" && s.layers.openings !== false) {
+      const VW = this._vpW || 800, VH = this._vpH || 500, all = this._dwAll().filter((o) => this._dwDone1(o)), pxM = this._opPxM(all);
+      for (const o of all) {
+        const Tpx = this._dwTpx(o); // WT-1
+        for (const c of o.c || []) dwE.add(c[0]);
+        const dxp = ((o.x2 - o.x1) / 100) * VW, dyp = ((o.y2 - o.y1) / 100) * VH, Lp = Math.hypot(dxp, dyp) || 1, ang = (Math.atan2(dyp, dxp) * 180) / Math.PI;
+        // PD-1 (John 12 Dec 14:44): shown simply, as on the dashboard: no sliding arrows, nothing that looks adjustable here
+        const sp = this._opSpec(o, Lp, Tpx, "closed", { mask: this._dwMaskCols(o), rot: ang, sz: this._opSz(o, pxM, Tpx), arrows: false });
+        out += `<g opacity=".6" pointer-events="none" transform="translate(${o.x1 * 10} ${o.y1 * 10}) scale(${1000 / VW} ${1000 / VH}) rotate(${ang.toFixed(2)})">${opDraw(sp)}</g>`;
+      }
+    }
     // 0.7.0: openings (doors, windows, shutters): all faint, the selected one bold.
-    for (const id of Object.keys(this.work.positions)) {
+    for (const id of s.tool === "doors" ? [] : Object.keys(this.work.positions)) {
       const g = this._openGeo(id);
-      if (!g) continue;
+      if (!g || dwE.has(this._openingEnt(id))) continue;
       const o = g.geo;
       const sel = id === s.sel || (g.base && g.base === s.sel);
       const col = this._openAs(id) === "shutter" ? "#ffffff" : "#26c6da";
@@ -279,7 +318,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }[key];
     if (!T) return "";
     // 0.14.9.15: the shared connections guide; 0.15.8: a small example under the device suggestions info
-    const extra = key === "rooms" ? this._connGuideHtml(true) : key === "devsugg" ? this._identExampleHtml() : "";
+    const extra = key === "devsugg" ? this._identExampleHtml() : "";
     const on = this.s.itip === key;
     // 0.14.9.8: the box itself goes to the top level of the editor (see _html), placed next to this button by _fitPop.
     if (on && !this._ipop) this._ipop = `<span class="ipop ${(T[1] || "").length > 400 ? "long" : extra ? "wide" : ""}" role="note"><b>${esc(T[0])}</b><span class="ipb">${esc(T[1])}</span>${T[2] ? ` <a href="${DOCS}together/${T[2]}" target="_blank" rel="noopener">Learn more</a>` : ""}${extra}<button class="x" data-act="itip" data-key="${key}" aria-label="Close">✕</button></span>`;

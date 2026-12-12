@@ -78,8 +78,10 @@ function rbSvgParse(txt) {
   const pos = use("d");
   if (!pos) return null;
   const lines = [];
-  const pm = txt.match(/<path\b[^>]*\sd="([^"]+)"[^>]*\stransform="scale\(([^)]*)\)"/);
-  if (pm) {
+  // RB-1: the trace's attributes in any order (the SVG writer doesn't fix their order)
+  const tag = (txt.match(/<path\b[^>]*\stransform="scale\([^)]*\)"[^>]*>/) || [])[0];
+  const pm = tag && [null, (tag.match(/\sd="([^"]+)"/) || [])[1], (tag.match(/\stransform="scale\(([^)]*)\)"/) || [])[1]];
+  if (pm && pm[1] && pm[2] != null) {
     const sc = (pm[2].match(/-?[\d.]+(?:e-?\d+)?/g) || ["1"]).map(Number);
     const sx = sc[0], sy = sc.length > 1 ? sc[1] : sc[0];
     const t = pm[1].match(/[MmLlHhVvZz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) || [];
@@ -138,7 +140,9 @@ function rbRead(hass, eid, cfg, onLoad) {
   let lines = rbLines(A.path_mm || A.path || A.vacuum_path || A.cleaned_path);
   const calib = Array.isArray(A.calibration_points) ? A.calibration_points.map((c) => ({ r: rbPt(c && c.vacuum), p: rbPt(c && c.map) })).filter((c) => c.r && c.p) : [];
   const pos = rbPt(A.vacuum_position || A.robot_position || A.position_mm || A.position);
-  if (!A.path_mm) lines = rbPathUnits(lines, calib, pos);
+  // RB-1 (River84, Ecovacs): a route read from an SVG map is in the map's own units, as the robot and its dock: the
+  // pixel guess (TapoVac) is never applied to it (it moved the route by the map's frame offset)
+  if (!A.path_mm && !sv) lines = rbPathUnits(lines, calib, pos);
   const room = A.vacuum_room ?? A.current_segment ?? A.current_room ?? null;
   const rooms = rbRooms(A.rooms || A.segments);
   const mapName = ["map_name", "selected_map", "current_map", "active_map", "map_id"].map((k) => A[k]).find((v) => v != null && v !== "" && typeof v !== "object");

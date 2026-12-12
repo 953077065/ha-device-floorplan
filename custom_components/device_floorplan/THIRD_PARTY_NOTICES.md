@@ -1,3 +1,9 @@
+# Re-Shape (floorplan geometry engine)
+
+The Floorplan Editor's room reading (Auto-Shape) is **Re-Shape**, by John Kotrolos, Copyright 2026, licensed under the
+Apache License, Version 2.0: see `LICENSE-ReShape` and `NOTICE` in this folder. Its source is `src/reshape/` in the
+repository. The rest of Device Floorplan is MIT licensed.
+
 # Third-party data in dkb.json (Device Knowledge Base)
 
 `dkb.json` is generated at development time by `tools/dkb/build.py`. Parts of it are derived from:

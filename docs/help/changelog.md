@@ -1,5 +1,82 @@
 # Changelog
 
+## 0.16.0 · Doors & windows, a floorplan DF understands, Auto-Shape, a guided Editor
+
+**Your home. More alive than ever.** Doors swing, shutters roll and curtains move on your dashboard, light stops at the walls and passes through the doors, and the Floorplan Editor guides you through four steps.
+
+### 🚪 Doors & windows (new)
+
+A new step in the Floorplan Editor, between Mark rooms and Place devices: **Measure → Mark rooms → Doors & windows → Place devices**.
+
+- **DF finds your openings in the picture:** doors, windows and passages (open floor), and which way a door opens where the picture shows its swing.
+- **Say what each one is:** door, window, garage door, gate or passage; hinged, sliding, tilting, up-and-over or swinging; one or two panels; solid or glass; which room it opens into; a shutter outside (roller, sliding or hinged, one or two) and a curtain or blind inside (light-filtering or blackout).
+- **Connect its devices:** contact sensors, the motor of a garage door or gate, shutters, curtains, blinds and locks. DF suggests which devices belong to which opening; tap a device's chip, or drag it onto the opening, and the opening's card opens for fine-tuning.
+- **One opening, one place:** drag its round ends along the wall (they snap straight; **Alt** for any angle) or press **Snap to wall**.
+- **An opening without a device** can follow the open or closed state of a neighbouring one, so every window of a room looks alike.
+- **Floor settings → Doors and windows → Cover the plan's own drawing** (Automatic, which takes the colours from your picture, Light, Dark or Off), so the drawn door doesn't sit on top of the picture's door.
+
+### 🪟 Your openings come to life (dashboard card)
+
+- **Card editor → Live → Doors & windows show as:** **Realistic** (doors, windows and shutters as they are) or **Classic** (bars, as before). New cards start as Realistic; your existing cards keep Classic until you choose.
+- **Realistic:** doors swing, sliding doors slide into the wall, windows tilt, shutters and garage doors roll, curtains draw. Every move is smooth, also for motors that report their position only when they stop: DF moves them at the speed it learnt from their last move, and the real position always wins.
+- **Tap an opening:** one window for the whole opening. A headline says how it is now ("Shutter partly open", "Closed and locked"); the shutters or the garage door in a frame you can drag; curtains and blinds inside in their own tab; **Control both** for two of a kind; the lock with Lock / Unlock; the sensors in one line. Only what can be controlled gets a frame.
+- **The lock** sits on the frame as a badge: a filled lock on green when locked, an open lock on amber when unlocked.
+- **Markers step aside:** the devices of a drawn opening show through the opening. Each drawn door or window has its own settings in **Card editor → Edit markers** (Show on the plan in…, Drawn or Icon, Tap, Long press).
+- **Light:** a lamp's light passes a window, a glass door or an open door into the room on the other side, and stays in that room. In the evening the drawn doors and windows darken with the plan.
+
+### 🛡 Security alerts your way
+
+- **Card editor → Security → Alert me when doors or windows are open:** Always, At night (sunset to sunrise) or During specific hours (From / Until, also across midnight). With the alarm armed, an open door or window is always an alert; outside your hours it is one when everyone is away.
+- **Also show alerts in:** other overlays that show the alert too, for example Live.
+- **One alert per opening**, whatever is open (the door, a window, a shutter, a garage door): its area in the wall in red, with a steady border and a slowly breathing glow. A closed shutter whose contact says open pulses faster.
+- **Layers → Legend** in Security explains the drawings (off by default).
+
+### 🔁 Your bars keep working
+
+- **Nothing changes by itself:** your bars look and work exactly as before.
+- When you're ready, the Device Explorer shows **Your doors and windows are ready for an upgrade · Explore**. The Doors & windows step lists **From your existing bars** first: upgrade them one by one, or keep any of them as it is. Your devices stay where they are, your bonds are kept, and your dashboard keeps the Classic look until you choose Realistic.
+
+### 🧱 DF understands your floorplan
+
+- **DF reads the walls of your plan's picture** and keeps them with the plan: light stops at the walls and passes through the doors, for more realistic lighting and day and night effects. Open the Floorplan Editor once for it to read them; no room pins or shapes needed.
+- **A room without a shape** uses the walls. The biggest change is for plans without room shapes: their light now stays inside the walls. With room shapes, light already stayed in its room; it now also passes through glass and open doors into the next room.
+
+### 📐 Auto-Shape (Mark rooms)
+
+- **Place each room's pin** near the centre of its room: while you drag it, a crosshair with lines to the walls shows the centre.
+- **Press Auto-Shape:** DF draws the shapes of your rooms from the picture, keeping them connected through their doors and open floor. A room the reader was unsure of says **Check the shape**.
+- **Shapes you drew yourself stay as they are.** After you add, move or remove a pin, the line next to the steps says *Rooms changed* and Auto-Shape updates the shapes.
+- **Tap a room's pin** for a ring and an **×** that takes the room off the plan, with Undo.
+
+### 🧭 A guided Editor
+
+- **The line next to the steps** says what to do now, with its action.
+- **Quick Guide:** every step has one. It opens by itself the first time you visit a step, shows each activity (how it works, why it matters, whether it's optional), follows what you've done, and can be minimised. **?** opens it.
+- **What's New** opens once after an update, and any time from **Settings & tools → Discover & Learn**.
+
+### ✨ Also new
+
+- **Complete plan backup & restore:** Export and Import keep everything DF stores for a plan (positions, heights, pictures, shapes, doors and windows, plan settings) and restore it to the same plan, so your dashboards keep working.
+- **Dashboard zoom & touch:** markers, icons and the lock keep their size on screen; zoomed in, they grow a little and never get smaller. Every touch area is at least 44 px and centred on what you tap.
+- **Devices no longer in Home Assistant:** a device whose integration was removed or isn't loading shows **Offline** in Health (before its battery), a tap says so, and the Device Explorer shows **N devices no longer in Home Assistant · Review**. A device counts only when all its entities are gone; an entity its integration dropped no longer leads a device that still works.
+- **Live Editor updates:** new devices, areas and floors appear without refreshing.
+- **Links that leave Home Assistant** (device pages in the browser, the guide) open in a new tab.
+- **Ukrainian:** Device Floorplan is available in Ukrainian, thanks to **@vlavrynovych** (#27).
+- **Re-Shape**, the floorplan geometry engine behind Auto-Shape, is under the Apache License 2.0 (`src/reshape/`); the rest of DF stays MIT.
+
+### Fixes
+
+- The Editor stays responsive when you switch browser tabs.
+- Ecovacs robots: the cleaning route lines up with the map.
+- Robots → Map alignment says when a map moved by hand isn't saved yet.
+- The Editor opens on the step you were on after a refresh.
+- Reset view no longer affects the other steps.
+- The steps bar reads well in dark themes.
+- The introduction window opens in its place, with its own background.
+- Touch areas of markers sit centred on the marker.
+- Live no longer shows the rooms' motion glow when Motion & presence isn't ticked in Live.
+- People can be hidden in Live: Card editor → People → **Show people in these overlays** includes Live (ticked unless you untick it).
+
 ## 0.15.2 · Automatic Device Identification, appliance bonds, device parts, a clearer Device Inspector, curved rooms
 
 ### 🔎 Automatic Device Identification

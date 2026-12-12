@@ -19,6 +19,11 @@ const i18n = `\n// ---- translations (joined from src/i18n by tools/build.mjs: e
 const sharedDir = join(root, "src", "shared");
 const shared = readdirSync(sharedDir).filter((f) => f.endsWith(".js")).sort().map((f) => readFileSync(join(sharedDir, f), "utf8")).join("");
 
+// 0.15.12: Re-Shape, the floorplan geometry engine (src/reshape, Apache-2.0), goes into the Editor's bundle only, with
+// its licence line kept as code (RESHAPE) since comments are dropped.
+const reshapeDir = join(root, "src", "reshape");
+const reshape = readdirSync(reshapeDir).filter((f) => f.endsWith(".js")).sort().map((f) => readFileSync(join(reshapeDir, f), "utf8")).join("");
+
 // The shipped files carry no comments: the sources keep every note for development; what users download is
 // only code (smaller, nothing internal). Strings (CSS and HTML in templates) are left exactly as they are.
 function stripComments(code) {
@@ -51,7 +56,10 @@ for (const [dir, file] of Object.entries(targets)) {
   const texts = parts.map((f) => readFileSync(join(root, "src", dir, f), "utf8"));
   if (texts.some((t) => t.includes("dfT("))) texts.splice(1, 0, i18n);
   texts.splice(1, 0, `\n// ---- shared (joined from src/shared by tools/build.mjs) ----\n${shared}// ---- end of shared ----\n`);
-  const joined = header(dir === "card" ? "the Floorplan card and the Mobile card" : "the Floorplan Editor") + stripComments(texts.join(""));
+  if (dir === "panel") texts.splice(2, 0, `\n// ---- Re-Shape (joined from src/reshape; Apache-2.0, see LICENSE-ReShape and NOTICE) ----\n${reshape}// ---- end of Re-Shape ----\n`);
+  // the Re-Shape notice stays in the shipped file (comments are stripped below): Apache License 2.0, section 4
+  const reNotice = dir === "panel" ? "// Includes Re-Shape (src/reshape), the floorplan geometry engine, Copyright 2026 John Kotrolos, licensed under the Apache License 2.0: see LICENSE-ReShape and NOTICE in custom_components/device_floorplan.\n" : "";
+  const joined = header(dir === "card" ? "the Floorplan card and the Mobile card" : "the Floorplan Editor") + reNotice + stripComments(texts.join(""));
   const dest = join(out, file);
   if (check) {
     if (readFileSync(dest, "utf8") !== joined) {
@@ -60,4 +68,6 @@ for (const [dir, file] of Object.entries(targets)) {
     }
   } else writeFileSync(dest, joined);
 }
+// UI rule 26 (H20): the list of every text users see, made at every build and every check
+await import("./texts.mjs");
 process.exit(stale ? 1 : 0);

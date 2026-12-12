@@ -12,7 +12,7 @@ Type its name, or the entity id of one of its entities, in the search: the searc
 - Its area is on **another floor**: tick *Devices from all floors*.
 - Its **room is hidden** on this plan: look in the *Hidden rooms* group at the bottom of the list.
 - **Disabled** devices are never listed, and devices "connected via" another device without entities of their own are merged into that device.
-- Check **⚙ → Device inclusion**: its category, connection type or integration may be left out, or an automatic exclusion (no area, unavailable, hidden) may apply.
+- Check **⚙ → Device inclusion**: its category, connection type or integration may be left out, or it was skipped automatically (no area, unavailable, hidden).
 
 ## My printer / NAS shows up as one device
 
@@ -77,6 +77,12 @@ Open an issue on GitHub with your Home Assistant version, the Device Floorplan v
 
 Best on PC (the Floorplan Editor and card editing) and tablets or wall panels (the card). Phones work but aren't optimised yet.
 
+
+## My light group is missing
+
+A group has no device behind it, so it is an "entity without a device". Type its name or entity id in the Device Explorer's search: it is found under **Entities without a device** and can be dragged onto the plan. A light group placed this way glows and switches like any light.
+
+To have it listed like a device without searching, it needs an area. Home Assistant can only give an area to an entity it has in its registry: a group made in the UI (Helpers) has that by itself, a group written in YAML needs a `unique_id`. Old-style groups (`group:` in YAML, entity ids starting with `group.`) are not shown.
 
 ## My wireless button doesn't show in Live
 

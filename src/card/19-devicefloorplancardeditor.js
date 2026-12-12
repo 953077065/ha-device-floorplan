@@ -316,6 +316,17 @@ class DeviceFloorplanCardEditor extends HTMLElement {
     return Array.isArray(this._config.custom_overlays) ? this._config.custom_overlays : [];
   }
 
+  /** PL-1 (John 12 Dec 18:38): where people show, one list; Live is in it and ticked unless the user unticked it
+   *  (people_live: false), so existing cards keep their people in Live. */
+  _peopleWhere() {
+    return [...(this._config.people_live === false ? [] : ["live"]), ...(this._config.people_in || []).filter((o) => o !== "live")];
+  }
+
+  _peopleSet(list) {
+    const l = list || [];
+    return { people_in: l.filter((o) => o !== "live"), people_live: l.includes("live") ? undefined : false };
+  }
+
   _ovOptions() {
     return [...[...OVERLAY_ORDER, "energy", "cleaning"].map((o) => ({ value: o, label: NEW_OVERLAYS.includes(o) ? `${OVERLAYS[o].label} ✨ new` : OVERLAYS[o].label })), ...this._custom().map((c) => ({ value: c.id, label: c.name || "Custom" }))];
   }
@@ -323,6 +334,8 @@ class DeviceFloorplanCardEditor extends HTMLElement {
   /** The editor's settings forms, in display order (#70). */
   _schemas() {
     const ovOpts = this._ovOptions();
+    // AI-1 (John 12 Dec 14:20): the overlays that also show the alerts of doors and windows (Security always does)
+    const alertOvs = ovOpts.filter((o) => !["security", "plan", "people"].includes(o.value)).map((o) => ({ value: o.value, label: (this._config.overlay_names || {})[o.value] || (OVERLAYS[o.value] ? OVERLAYS[o.value].label : o.label) }));
     const conns = [{ value: "all", label: "All connections" }, ...CONN_ORDER.map((c) => ({ value: c, label: CONNS[c].label }))];
     const rail = String((this._config.buttons || {}).position || "").startsWith("rail_");
     return {
@@ -365,6 +378,7 @@ class DeviceFloorplanCardEditor extends HTMLElement {
             { name: "quiet_small", selector: { boolean: {} } },
             { name: "values", selector: { boolean: {} } },
             { name: "lights_as", selector: { select: { options: [{ value: "glow", label: "Glow only (tap the glow to switch off)" }, { value: "markers", label: "Markers" }], mode: "dropdown" } } },
+            { name: "openings_as", selector: { select: { options: [{ value: "classic", label: "Classic (bars, as before)" }, { value: "realistic", label: "Realistic (doors, windows and shutters as they are)" }], mode: "dropdown" } } },
             { name: "show_off", selector: { select: { options: [{ value: "hidden", label: "Hidden (Live shows only what's on or happening)" }, { value: "faint", label: "Faint" }], mode: "dropdown" } } },
             { name: "touch_hint", selector: { select: { options: [{ value: "flash", label: "Flash when you tap the plan where there is nothing" }, { value: "outline", label: "A faint outline" }, { value: "none", label: "Nothing" }], mode: "dropdown" } } },
             { name: "motion_as", selector: { select: { options: [{ value: "pulse", label: "Room pulse (the room's edges glow)" }, { value: "icons", label: "Icons" }, { value: "both", label: "Both" }], mode: "dropdown" } } },
@@ -390,7 +404,7 @@ class DeviceFloorplanCardEditor extends HTMLElement {
       ],
       overlaysB: [
         { type: "expandable", name: "comfort", title: "Comfort", icon: OVERLAYS.comfort.icon, schema: [{ name: "heatmap", selector: { boolean: {} } }, { name: "heatmap_opacity", selector: { number: { min: 15, max: 90, step: 5, mode: "slider", unit_of_measurement: "%" } } }, { name: "readings", selector: { boolean: {} } }, { name: "climate_shown", selector: { boolean: {} } }, { name: "airflow", selector: { boolean: {} } }, { name: "humidity", selector: { boolean: {} } }, { name: "humidity_alone", selector: { boolean: {} } }, { name: "climate", selector: { boolean: {} } }, { name: "combine", selector: { select: { options: [{ value: "average", label: "Average" }, { value: "min", label: "Lowest" }, { value: "max", label: "Highest" }], mode: "dropdown" } } }, { type: "grid", name: "", schema: [{ name: "range_t_min", selector: { number: { min: 10, max: 30, step: 0.5, mode: "box", unit_of_measurement: "°" } } }, { name: "range_t_max", selector: { number: { min: 15, max: 35, step: 0.5, mode: "box", unit_of_measurement: "°" } } }, { name: "range_h_min", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } }, { name: "range_h_max", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } }] }] },
-        { type: "expandable", name: "security", title: "Security", icon: OVERLAYS.security.icon, schema: [{ name: "open_alert", selector: { select: { mode: "dropdown", options: [{ value: "always", label: "Always" }, { value: "night", label: "At night (sunset to sunrise)" }, { value: "time", label: "Between two times" }] } } }, ...(((this._config.security || {}).open_alert) === "time" ? [{ type: "grid", name: "", schema: [{ name: "open_from", selector: { time: {} } }, { name: "open_to", selector: { time: {} } }] }] : []), { name: "show_quiet", selector: { boolean: {} } }, { name: "quiet_small", selector: { boolean: {} } }, { name: "cameras", selector: { boolean: {} } }] },
+        { type: "expandable", name: "security", title: "Security", icon: OVERLAYS.security.icon, schema: [{ name: "open_alert", selector: { select: { mode: "dropdown", options: [{ value: "always", label: "Always" }, { value: "night", label: "At night (sunset to sunrise)" }, { value: "time", label: "During specific hours" }] } } }, ...(((this._config.security || {}).open_alert) === "time" ? [{ type: "grid", name: "", column_min_width: "120px", schema: [{ name: "open_from", selector: { time: { no_second: true } } }, { name: "open_to", selector: { time: { no_second: true } } }] }] : []), { name: "alert_in", selector: { select: { multiple: true, mode: "dropdown", options: alertOvs } } }, { name: "show_quiet", selector: { boolean: {} } }, { name: "quiet_small", selector: { boolean: {} } }, { name: "cameras", selector: { boolean: {} } }, { name: "openings_as", selector: { select: { options: [{ value: "same", label: "Same as Live" }, { value: "classic", label: "Classic (bars, as before)" }, { value: "realistic", label: "Realistic (doors, windows and shutters as they are)" }], mode: "dropdown" } } }] },
         {
           type: "expandable", name: "network", title: "Network", icon: OVERLAYS.network.icon,
           schema: [
@@ -447,7 +461,7 @@ class DeviceFloorplanCardEditor extends HTMLElement {
     const L = {
       plan: "Plan", title: "Title on the card (optional, empty = none)", overlays: "Which buttons, in which order (drag to reorder). New overlays from updates appear here, marked ✨", default_overlay: "Overlay when the card opens",
       buttons_position: "Where the Overlay Bar is", buttons_style: "Labels", buttons_bar: "Overlay Bar background", buttons_shape: "Buttons", buttons_size: "Size", buttons_auto: "Automatic status on the card's overlay buttons (lights on, doors open, low batteries, offline devices)", plan_position: "Plan position in a fixed-height card (wall panel, sections)", buttons_space: "Space for the Overlay Bar", frame_mode: "Space around the plan", frame_linked: "Same on all four sides", frame_all: "All sides (+ space, − trim)", frame_t: "Top", frame_r: "Right", frame_b: "Bottom", frame_l: "Left", layers_button: "Layers button (viewers switch room names and other layers). Beside a side Overlay Bar it always sits on the plan's other side", replay_button: "Home Replay button", release_tips: "Show release tips (admins only: one tip per new version, until closed)",
-      cam_size: "Size of the camera pictures", cam_layout: "Where the camera pictures are", lights_as: "Lights show as", motion_as: "Motion and presence show as", show_off: "Things that are off", touch_hint: "Touch areas (devices drawn in your plan) show", show: "Show", quiet_small: "Closed doors and idle sensors: small and faint", values: "Values next to icons (thermostat temperature, open lamps)",
+      cam_size: "Size of the camera pictures", cam_layout: "Where the camera pictures are", lights_as: "Lights show as", openings_as: "Doors & windows show as", motion_as: "Motion and presence show as", show_off: "Things that are off", touch_hint: "Touch areas (devices drawn in your plan) show", show: "Show", quiet_small: "Closed doors and idle sensors: small and faint", values: "Values next to icons (thermostat temperature, open lamps)",
       switches: "Include switches and plugs that run lights", brightness: "Show brightness of lights that are on", off: "Lights that are off", all_off: "“All off” button", all_on: "“All on” button",
       heatmap: "Heatmap shown by default (viewers can switch it under Layers)", heatmap_opacity: "Heatmap strength (viewers can change it with the slider under the plan)", opacity: "Strength of the Last cleaned colours (viewers can change it with the slider under the plan)", readings: "Temperature labels shown by default", climate_shown: "Climate devices (ACs, thermostats) shown by default", airflow: "AC air flow shown by default",
       range_t_min: "Comfortable temperature from (empty: 19°)", range_t_max: "… up to (empty: 25°)", range_h_min: "Comfortable humidity from (empty: 30%)", range_h_max: "… up to (empty: 60%)", humidity: "Show humidity", humidity_alone: "Also devices with humidity only", combine: "Bonds and phantoms with several sensors show", climate: "ACs and thermostats as climate chips (mode, room temperature, target)",
@@ -460,8 +474,8 @@ class DeviceFloorplanCardEditor extends HTMLElement {
       chip_color: "Colour",
       min_w: "Now: show devices from (W)",
       flow: "Flow lines shown by default (viewers can switch them under Layers)",
-      open_alert: "Open doors and windows are an alert", open_from: "From", open_to: "To",
-      show_quiet: "All sensors by default, also closed / idle (viewers can switch it under Layers)", cameras: "Show cameras",
+      open_alert: "Alert me when doors or windows are open", open_from: "From", open_to: "Until", alert_in: "Also show alerts in",
+      show_quiet: "Show all sensors when Security opens", cameras: "Show cameras",
       connections: "Connections shown by default", layers: "Layers button next to the overlay buttons (viewers can switch connections)", links: "Draw Zigbee links (ZHA)", min_lqi: "Hide Zigbee links below this LQI", hub_links: "Draw hub / bridge links (Matter bridges, hubs)", wifi_links: "Draw Wi-Fi / LAN links to the router / access point (needs router device tracking)", legend: "Legend under the plan", labels: "Connection names next to icons", only_weak: "Only weak and fair signals",
       low: "Battery is low below", only_problems: "Only low batteries and offline devices",
       size: "Marker size (icons in every overlay; chips have their own size below)", markers: "Values next to marker icons (overlays that show values)", chips: "Style", names: "Device names", card_id: "Card ID (lets other cards switch this card's overlay)",
@@ -498,11 +512,11 @@ class DeviceFloorplanCardEditor extends HTMLElement {
       layers_button: c.layers_button || ((c.network || {}).layers === false ? "hidden" : "auto"),
       replay_button: c.replay === false ? "hidden" : c.replay_button || "layers",
       release_tips: c.release_tips !== false,
-      live: { show: LIVE_DEFAULT, quiet_small: true, values: true, lights_as: "glow", show_off: "hidden", motion_as: "pulse", ...(c.live || {}) },
+      live: { show: LIVE_DEFAULT, quiet_small: true, values: true, lights_as: "glow", openings_as: "classic", show_off: "hidden", motion_as: "pulse", ...(c.live || {}) },
       cameras: { cam_size: "m", cam_layout: "plan", ...(c.cameras || {}) },
       lights: { switches: true, brightness: false, off: "faint", all_off: true, all_on: false, ...(c.lights || {}) },
       comfort: { heatmap: true, heatmap_opacity: 52, readings: true, climate_shown: true, airflow: true, humidity: true, humidity_alone: true, climate: true, ...(c.comfort || {}) },
-      security: { open_alert: "always", show_quiet: false, quiet_small: true, cameras: true, ...(c.security || {}) },
+      security: { open_alert: "always", show_quiet: false, quiet_small: true, cameras: true, openings_as: "same", ...(c.security || {}) },
       network: { connections: ["all"], layers: true, links: true, min_lqi: 0, hub_links: true, wifi_links: true, legend: true, labels: false, only_weak: false, ...(c.network || {}) },
       health: { low: 20, only_problems: false, ...(c.health || {}) },
       energy: { min_w: 0, flow: true, ...(c.energy || {}) }, // 0.11: the editor shows the values in use
@@ -544,6 +558,7 @@ class DeviceFloorplanCardEditor extends HTMLElement {
     }
     if (Array.isArray(out.people) && !out.people.length) delete out.people;
     if (Array.isArray(out.people_in) && !out.people_in.length) delete out.people_in;
+    if (out.people_live !== false) delete out.people_live;
     for (const k of ["live", "lights", "comfort", "security", "network", "health", "energy", "cleaning", "tap", "hold", "look", "overlay_names", "rooms", "buttons", "night"]) {
       if (!out[k]) continue;
       const v = {};
@@ -578,7 +593,7 @@ class DeviceFloorplanCardEditor extends HTMLElement {
       // in two tabs: the card (whole house) and the floors. In the Card Editor the home hides and all is open.
       this.innerHTML = `<style>${ED_CSS}</style><div class="dfe">
         <div class="dhome">
-          <div class="dh"><ha-icon icon="mdi:floor-plan"></ha-icon><b>Device Floorplan</b><span class="dv">${CARD_VERSION}</span><a href="https://johnkotrolos.github.io/ha-device-floorplan/" target="_blank" rel="noopener">Guide ↗</a></div>
+          <div class="dh"><ha-icon icon="mdi:floor-plan"></ha-icon><b>${dfName()}</b><span class="dv">${CARD_VERSION}</span><a href="https://johnkotrolos.github.io/ha-device-floorplan/" target="_blank" rel="noopener">Guide ↗</a></div>
           <p class="dsum"><ha-icon icon="mdi:information-outline"></ha-icon><span id="dsum"></span></p>
           <button class="bigbtn" id="bigbtn"><ha-icon icon="mdi:cursor-default-click-outline"></ha-icon><span>Open the Card Editor</span></button>
           <p class="dtip"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon>New: Home Replay (the round button beside Layers), and camera pictures in a strip.</p>
@@ -620,6 +635,8 @@ class DeviceFloorplanCardEditor extends HTMLElement {
         const key = box.dataset.form;
         const f = document.createElement("ha-form");
         f.computeLabel = (s) => this._label(s);
+        // AS-1 (John 12 Dec 14:01): a line under a setting where its label alone can't say what off means
+        f.computeHelper = (s) => ({ show_quiet: "Off: only open, active or unavailable sensors show. Viewers can change it in Layers → All sensors.", alert_in: "Alerts are always shown in Security and in any additional overlays you select." })[s.name];
         f.addEventListener("value-changed", (e) => {
           e.stopPropagation();
           this._fromForm(key, { ...e.detail.value });
@@ -787,10 +804,10 @@ class DeviceFloorplanCardEditor extends HTMLElement {
     if (list.length) {
       box.appendChild(this._form(
         [{ name: "people_in", selector: { select: { options: this._ovOptions().filter((o) => o.value !== "people"), multiple: true, mode: "list" } } }],
-        { people_in: this._config.people_in || [] },
-        { people_in: "Also show people in these overlays (always in People)" },
+        { people_in: this._peopleWhere() },
+        { people_in: "Show people in these overlays" },
         (v) => {
-          this._config = this._prune({ ...this._config, people_in: v.people_in || [] });
+          this._config = this._prune({ ...this._config, ...this._peopleSet(v.people_in) });
           this._emit();
         },
       ));

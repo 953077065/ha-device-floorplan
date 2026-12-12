@@ -300,46 +300,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const pos = this.work.positions[d.id];
     const eid = pos && this._openingEnt(d.id);
     if (!eid) return "";
-    const as = this._openAs(d.id);
-    const g = this._openGeo(d.id);
-    const nm = (k) => esc(((this.byId.get(k) || {}).name) || String(k).replace(/^entity:/, ""));
-    const chips = [["door", "Door"], ["window", "Window"], ["shutter", "Shutter"]].map(([k, l]) => `<button class="${as === k ? "on" : ""}" data-act="openas" data-as="${k}">${l}</button>`).join("");
-    // 0.7.4: a shutter is a white bar for the part that is closed: open = nothing, closed = full bar.
-    const P0 = this.work.positions;
-    const rollKey = g && g.kind === "own" ? d.id : g && g.merged ? g.base : null;
-    const rollGeo = rollKey && P0[rollKey] && P0[rollKey].opening;
-    const roll = rollGeo && rollGeo.roll ? rollGeo.roll : (eid.startsWith("cover.") && this._hass && this._hass.states[eid] && this._hass.states[eid].attributes.current_position != null ? "roller" : "sliding");
-    const what = as === "shutter" ? `a white bar for the part that is closed (open: nothing, closed: a full bar${roll === "roller" ? ", growing from the centre to both ends" : ", growing from the bar's first end"}); the room gets darker by day as it closes` : as === "window" ? "a light blue bar while open; a window always lets daylight in" : "a light blue bar while open, nothing while closed";
-    const rollChips = as === "shutter" && rollGeo ? `<div class="lchips">${[["sliding", "Sliding"], ["roller", "Roller"]].map(([k, l]) => `<button class="${roll === k ? "on" : ""}" data-act="openroll" data-roll="${k}" data-key="${esc(rollKey)}">${l}</button>`).join("")}</div>` : "";
-    let acts;
-    let hint;
-    if (g && g.kind === "own") {
-      const twins = Object.keys(this.work.positions).filter((k) => k !== d.id && (this._openGeo(k) || {}).base === d.id);
-      acts = `<button class="btn" data-act="opendel">✕ Remove the bar</button>${twins.length ? `<button class="btn" data-act="openswap">⇄ Switch side of ${twins.length === 1 ? nm(twins[0]) : "the twins"}</button>` : ""}`;
-      hint = `Drag the two ends along the wall (they snap straight when nearly straight, and to other bars' ends; Alt: no snapping).${twins.length ? ` ${twins.map(nm).join(", ")} ${twins.length === 1 ? "sits" : "sit"} beside it and follow${twins.length === 1 ? "s" : ""}.` : " Put a second sensor of the same opening on this spot and it gets a twin bar beside this one."} On the card: ${what}.`;
-    } else if (g) {
-      // 0.7.3: a shutter and a contact of the same opening can share one bar.
-      const be = this._openingEnt(g.base) || "";
-      const canMerge = eid.startsWith("cover.") !== be.startsWith("cover.");
-      const mergeBtn = canMerge ? `<button class="btn" data-act="openmerge">${g.merged ? "Separate the bars" : "⊕ Combine into one bar"}</button>` : "";
-      if (g.merged) {
-        acts = `${mergeBtn}<button class="btn" data-act="openownbar">✏ Draw its own bar</button>`;
-        hint = `One bar together with ${nm(g.base)}, driven by the shutter (daylight too). If the shutter says closed but the contact says open, the bar pulses orange-red.`;
-      } else {
-        acts = `<button class="btn" data-act="openswap">⇄ Switch side</button>${mergeBtn}<button class="btn" data-act="openownbar">✏ Draw its own bar</button>`;
-        hint = `${g.kind === "link" ? "Next to" : "Same spot as"} ${nm(g.base)}: same length, a few pixels beside its bar, and moves with it. On the card: ${what}.${canMerge ? " A shutter and a contact of the same opening? <b>Combine into one bar</b>." : ""}`;
-      }
-    } else {
-      const P = this.work.positions;
-      const near = Object.keys(P).filter((k) => k !== d.id && P[k].opening && P[k].opening.x1 != null && this._openingEnt(k)).map((k) => [k, Math.hypot((P[k].opening.x1 + P[k].opening.x2) / 2 - pos.x, (P[k].opening.y1 + P[k].opening.y2) / 2 - pos.y)]).sort((x, y) => x[1] - y[1]).slice(0, 4);
-      acts = `<button class="btn" data-act="opendraw">✏ Draw it on the plan</button>${near.length ? `<select data-act="openlink" aria-label="Next to another bar"><option value="">Next to…</option>${near.map(([k]) => `<option value="${esc(k)}">${nm(k)}</option>`).join("")}</select>` : ""}`;
-      hint = `Mark where the ${as} is: the card then shows ${what}, instead of a marker. Already a bar for this opening (the shutter, say)? Put this sensor on the same spot, or pick it under <b>Next to…</b>.`;
-    }
-    // 0.15 step 2b: choices (chips) first, then actions (buttons), then one short line; the rest is in the ⓘ.
-    const short = g && g.kind === "own" ? "Drag the two ends along the wall." : g ? `${g.merged ? "One bar with" : "Next to"} ${nm(g.base)}.` : `Not drawn yet: in Live it only shows while open.`;
-    return `<div class="lsec opn"><div class="lchips">${chips}</div>${rollChips}
-      <div class="iacts">${acts}</div>
-      <div class="ihint">${short} On the card: ${what}. ${this._tip("open", ["Opening on the plan", hint.replace(/<[^>]+>/g, "")])}</div></div>`;
+    // C-2 (rule 27): doors and windows are set up in one place, Doors & windows; here only where this device is
+    const op = this._dwOf(eid), o = op && this._dwGet(op);
+    return `<div class="lsec opn"><div class="ihint">${o ? `On <button class="link dfgo" data-act="dwgoop" data-id="${esc(op)}">${esc(this._dwName(o))}</button>. Change its door or window there.` : `Assign it to its door or window in ${dfGo("doors", "Doors &amp; windows")}.`}</div></div>`;
   },
 
   /** Has this device (or its bond) a light? Light shapes live on the bond's leader (#84). */
@@ -404,11 +367,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (!d) return false;
       if (d.split) return d.entity_id.startsWith("light.") || d.as === "light";
       if (d.loose) return String(d.entity_id || "").startsWith("light.");
-      if ((d.category || d.group) === "lights") return true; // 0.13.2: a plug in Lights (Christmas lights)
-      if (this._ownHandled(d)) return false; // 0.15.2: "What is it?" wins (a camera with a privacy switch is no lamp)
+      // 0.15.11: a controller can have a light chosen by hand (a panel's screen glow), never one from its parts
+      if (this._isController && this._isController(d)) return true;
+      // 0.15.3: the Editor shows a light exactly when the card draws one: the device has a light of its own that was
+      // not split away to a part, or it is in Lights and its own switch drives the glow (0.13.2: Christmas lights on
+      // a plug). A controller whose every light went to its parts has none.
       const e = this.mainEntity[d.id] || d.main_entity;
       const spots = new Set(this._splitSpots(d.id).map((k) => k.slice(7)));
-      return (e && e.startsWith("light.") && !spots.has(e)) || this._ownLights(d).length > 0;
+      const own = (!!e && e.startsWith("light.") && !spots.has(e)) || this._ownLights(d).length > 0;
+      if ((d.category || d.group) === "lights") return own || (!!e && !spots.has(e) && /^(switch|input_boolean)\./.test(e));
+      if (this._ownHandled(d)) return false; // 0.15.2: "What is it?" wins (a camera with a privacy switch is no lamp)
+      return own;
     });
   },
 
@@ -421,6 +390,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (!d) return false;
       if (d.split) return d.entity_id.startsWith("light.") || d.as === "light";
       if (d.loose) return String(d.entity_id || "").startsWith("light.");
+      if (this._isController && this._isController(d)) return false; // 0.15.11: no automatic bulb on a controller
       return d.group === "lights" && this._ownLights(d).length > 0;
     });
   },

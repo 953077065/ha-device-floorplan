@@ -42,9 +42,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const n = rooms.length;
     const link = rooms.map(() => new Set());
     for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) {
-      const A = rooms[p][1].shape;
-      const B = rooms[q][1].shape;
-      if (polysOverlap(A, B) || polysTouch(A, B)) {
+      if (roomLinks(a).w(rooms[p][0], rooms[q][0]) > 0) { // 0.15.9: one rule for what connects two rooms
         link[p].add(q);
         link[q].add(p);
       }
@@ -423,6 +421,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const rpath = (ov === "live" && (this._rb || []).length) || ov === "cleaning" ? lay("rpath", "mdi:vector-polyline", ov === "cleaning" && !running ? dfT("lay.path_last") : dfT("lay.path")) : "";
     const fresh = ov === "cleaning" ? lay("fresh", "mdi:clock-check-outline", this._mowerFor(a || {}, null) ? dfT("mow.last_cleaned") : dfT("clean.last_cleaned")) : "";
     const secAll = ov === "security" ? lay("all", "mdi:shield-search", dfT("lay.all_sensors")) : "";
+    // LG-1 (John 12 Dec 02:49): the doors and windows legend, Security only, off by default (Network's own word)
+    const opLeg = ov === "security" && this._a && this._opList(this._a).some((o) => this._opShow(o) === "drawn") ? lay("opleg", "mdi:map-legend", dfT("net.legend")) : "";
     // 0.11: Cameras, and with 2+ cameras one tick per camera (this screen only; triggers still pop up).
     const camItems = (ov === "live" || ov === "security") && this._a ? this._items(this._a).filter((it) => this._camOf(it)) : [];
     const camsOn = camItems.length && this._layerOn(ov, "cams", false);
@@ -431,7 +431,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
     // 0.15: the main floor's picture on the site plan (all overlays).
     const hOn = a && a.house_plan ? this._layerOn("_all", "house", this._houseDefault(a)) : null;
     const house = hOn == null ? "" : `<button class="${hOn ? "on" : ""}" data-lay="house">${tick(hOn)}<ha-icon icon="mdi:home-outline"></ha-icon>${dfT("lay.house")}</button>`;
-    const general = `<h4>${dfT("layers")}</h4><button class="${rooms ? "on" : ""}" data-lay="rooms">${tick(rooms)}<ha-icon icon="mdi:label-outline"></ha-icon>${dfT("lay.rooms")}</button>${house}${comfort}${rpath}${fresh}${secAll}${snaps}${elec}`;
+    const general = `<h4>${dfT("layers")}</h4><button class="${rooms ? "on" : ""}" data-lay="rooms">${tick(rooms)}<ha-icon icon="mdi:label-outline"></ha-icon>${dfT("lay.rooms")}</button>${house}${comfort}${rpath}${fresh}${secAll}${opLeg}${snaps}${elec}`;
     if (ov !== "network") return `<div class="lmenu" role="menu" style="visibility:hidden">${general}${reset}</div>`;
     return `<div class="lmenu" role="menu" style="visibility:hidden">${general}<hr><h4>${dfT("net.connections")}</h4>
       <button class="chk ${!custom ? "on" : ""}" data-conn="__default">${chk(!custom)}<ha-icon icon="mdi:star-outline"></ha-icon>${dfT("net.default")}</button>

@@ -151,11 +151,13 @@ async def sextant_positions(hass: HomeAssistant, data: FloorplanData) -> dict[st
     return out
 
 
-# Send to Sextant (hidden until Sextant's import exists, SPEC-SEXTANT-SYNC): one small store in Home Assistant with
+# Send to Sextant (0.15.11, SPEC-SEXTANT-SYNC): Sextant's own import (sextant.import_layout, Sextant 2026.12.8.1+).
+# One small store in Home Assistant with
 #  - backup: Sextant's whole layout as it was before our last send (plan, floor, at, layout) + the "sent" state of that
 #    floor before it, so "Undo last send" puts both back;
-#  - sent: per plan, what we last sent (rooms by HA area: Sextant points; proxies by MAC: point + height), so a send
-#    writes only what really changed (a proxy moved in Sextant triggers its calibration re-solve).
+#  - sent: per plan, what we last sent (v 2: rooms by HA area, pins by name, proxies by MAC, in the plan picture's
+#    pixels), so a list whose items didn't change is left out of the next import (a sent list replaces DF's items of
+#    that kind in Sextant; one left out isn't touched).
 _SYNC_KEY = "device_floorplan.sextant_sync"
 
 
@@ -180,3 +182,61 @@ async def sync_set(hass: HomeAssistant, backup: Any = ..., sent: dict[str, Any] 
         else:
             all_sent[plan_id] = state
     await _sync_store(hass).async_save(cur)
+
+
+SOURCE = "device_floorplan"
+IMPORT_DIR = "device_floorplan/sextant"  # under config/www, i.e. /local/device_floorplan/sextant/
+
+
+def _write_if_changed(path: Any, blob: bytes) -> None:
+    """Write the file only when its bytes changed (Sextant copies the picture in only when it changes)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and path.read_bytes() == blob:
+        return
+    path.write_bytes(blob)
+
+
+async def import_floor(hass: HomeAssistant, data: FloorplanData, plan_id: str, floor: dict[str, Any], dry_run: bool) -> dict[str, Any]:
+    """One floor through Sextant's import: the plan's own picture goes under /local/ (Sextant takes it as the floor's
+    plan; coordinates are that picture's pixels at ``scale``), then sextant.import_layout with source
+    device_floorplan. Returns Sextant's report (created / updated / removed / skipped per floor and kind, confined,
+    orphaned_spots, lost, version)."""
+    from pathlib import Path
+
+    plan = data.plans.get(plan_id)
+    if plan is None:
+        raise ValueError(f"Unknown plan {plan_id}")
+    if not hass.services.has_service("sextant", "import_layout"):
+        raise ValueError("Sextant 2026.12.8.1 or newer is needed (sextant.import_layout)")
+    floor = dict(floor)
+    def _source() -> tuple[bytes, str] | None:
+        """The plan picture's bytes and file suffix (as read_image picks it: HA's www copy, its backup, DF's own)."""
+        cands = []
+        if plan.get("image_external"):
+            if (www := data.www_path(plan["image_external"])) is not None:
+                cands.append(www)
+            if plan.get("image_backup"):
+                cands.append(data.images_path / plan["image_backup"])
+        elif plan.get("image"):
+            cands.append(data.images_path / plan["image"])
+        for path in cands:
+            if path.is_file():
+                return path.read_bytes(), (path.suffix.lower().lstrip(".") or "png")
+        return None
+
+    img = await hass.async_add_executor_job(_source)
+    if img is not None:
+        blob, ext = img
+        name = f"{plan_id}.{'jpg' if ext == 'jpeg' else ext}"
+        # Written for a dry run too: Sextant may check that the picture exists (DF's own folder; same bytes = no write).
+        target = Path(hass.config.path("www")) / IMPORT_DIR / name
+        await hass.async_add_executor_job(_write_if_changed, target, blob)
+        floor["image"] = f"/local/{IMPORT_DIR}/{name}"
+    res = await hass.services.async_call(
+        "sextant",
+        "import_layout",
+        {"source": SOURCE, "dry_run": dry_run, "floors": [floor]},
+        blocking=True,
+        return_response=True,
+    )
+    return res or {}

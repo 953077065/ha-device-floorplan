@@ -28,7 +28,7 @@ Drawing a new line in the same direction replaces the old one; a message with **
 
 ## Horizontal and vertical disagree
 
-If the two measurements give scales that differ by more than 5 %, the list shows a warning. Usually one line is slightly off: check both. If the image really is stretched (common with AI-generated or scanned plans), Device Floorplan simply uses a separate horizontal and vertical scale.
+With both directions measured, the Measurements list shows the **Scale difference** between them. Device Floorplan uses a separate horizontal and vertical scale, so a difference is already accounted for in its calculations: the plan is measured either way. When the scales differ by more than 5 %, **Adjust proportions** is offered as an optional refinement: it reshapes the picture using both measurements (useful when the image really is stretched, common with AI-generated or scanned plans), and **Reset proportions** undoes it. If you are unsure about a measurement, check it again.
 
 ![Both directions measured](/screens/measure-done.webp){.shot}
 

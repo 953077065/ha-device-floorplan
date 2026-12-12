@@ -13,7 +13,7 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, TEMPLATES_DIR, VERSION
 from .devices import build_plan_payload, list_devices
-from .sextant import sextant_positions, sync_get, sync_set
+from .sextant import import_floor, sextant_positions, sync_get, sync_set
 from .spatial import WALKABLE, Home
 from .store import IMAGE_KINDS, PLAN_KINDS, FloorplanData
 
@@ -70,6 +70,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_device_together,
         ws_setup_complete,
         ws_setup_reset,
+        ws_setup_rule,
         ws_overlay_subscribe,
         ws_card_state_get,
         ws_card_state_set,
@@ -82,6 +83,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_restarts,
         ws_sextant,
         ws_sextant_sync,
+        ws_sextant_import,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -138,6 +140,28 @@ async def ws_sextant_sync(hass: HomeAssistant, connection, msg: dict[str, Any]) 
     if "backup" in msg or "sent" in msg:
         await sync_set(hass, msg.get("backup", ...), msg.get("sent"))
     connection.send_result(msg["id"], await sync_get(hass))
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "device_floorplan/sextant_import",
+        vol.Required("plan_id"): cv.string,
+        vol.Required("floor"): dict,
+        vol.Optional("dry_run", default=True): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_sextant_import(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """0.15.11: one floor into Sextant with its import (dry run first: the Editor shows the report, the user sends)."""
+    if (data := _data(hass, connection, msg)) is None:
+        return
+    try:
+        res = await import_floor(hass, data, msg["plan_id"], msg["floor"], msg["dry_run"])
+    except Exception as err:  # noqa: BLE001 - Sextant refuses the whole call (duplicate names, a floor name rule …)
+        connection.send_error(msg["id"], "sextant_refused", str(err) or type(err).__name__)
+        return
+    connection.send_result(msg["id"], res)
+
 
 @websocket_api.websocket_command({vol.Required("type"): "device_floorplan/devices"})
 @callback
@@ -203,6 +227,13 @@ def ws_plan_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         vol.Optional("sort"): vol.Coerce(int),
         vol.Optional("anchors_centered"): cv.boolean,
         vol.Optional("shapes"): {cv.string: [[vol.Coerce(float)]]},
+        # 0.15.12: Doors & windows (checked in the store)
+        vol.Optional("openings"): {cv.string: dict},
+        vol.Optional("op_skip"): dict,
+        vol.Optional("op_legacy"): dict,  # MG-1: old bars kept after Upgrade (support only)
+        # 0.15.3: rooms from the picture (Floorplan Editor): which names are the middle of their room, and the
+        # outlines the reader gave. 0.15.5: none = the names Auto-Shape found no shape for.
+        vol.Optional("reader"): {vol.Optional("mid"): [cv.string], vol.Optional("read"): {cv.string: [[vol.Coerce(float)]]}, vol.Optional("none"): [cv.string], vol.Optional("unsure"): {cv.string: [cv.string]}, vol.Optional("from"): [cv.string], vol.Optional("links"): [list], vol.Optional("walls"): dict},
         # 0.8.2: the plan's default frame, % of the image per side (+ space around, - trim).
         vol.Optional("frame"): {vol.Optional(k): vol.Coerce(float) for k in ("t", "r", "b", "l")},
         # W = the width set by eye (% of the reference), with fit "visual".
@@ -232,6 +263,7 @@ def ws_plan_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         vol.Optional("reset_size"): cv.boolean,
         vol.Optional("north"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=360))),
         vol.Optional("ceiling"): vol.All(vol.Coerce(float), vol.Range(min=1.8, max=8)),
+        vol.Optional("op_mask"): vol.In(("auto", "light", "dark", "off")),
     }
 )
 @callback
@@ -382,6 +414,30 @@ def ws_setup_complete(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         return
     data.complete_setup(msg["skip_ids"], msg["seen_ids"])
     connection.send_result(msg["id"], data.state_public())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "device_floorplan/setup/rule",
+        vol.Required("rule"): vol.Schema(
+            {
+                vol.Optional("groups", default=list): [cv.string],
+                vol.Optional("conns", default=list): [cv.string],
+                vol.Optional("ints", default=list): [cv.string],
+                vol.Optional("cats", default=list): [cv.string],
+                vol.Optional("auto", default=dict): {cv.string: cv.boolean},
+            }
+        ),
+    }
+)
+@callback
+def ws_setup_rule(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """0.15.9: Device inclusion as a rule that lasts (what is unticked; checked for devices added later)."""
+    if (data := _data(hass, connection, msg)) is None:
+        return
+    data.set_inclusion(msg["rule"])
+    connection.send_result(msg["id"], {"inclusion": data.inclusion})
 
 
 @websocket_api.require_admin

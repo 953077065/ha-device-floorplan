@@ -205,7 +205,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
   },
 
   _coverCmd(eid, cmd) {
-    const ents = eid === "__all" ? ((this._popup && this._popup.ents) || (this._specs.get(this._popup && this._popup.key) || { ents: [] }).ents).filter((e) => domainOf(e) === "cover") : [eid];
+    const ents = eid === "__in" ? ((this._popup && this._popup.entsIn) || []).filter((e) => domainOf(e) === "cover") : eid === "__all" ? ((this._popup && this._popup.ents) || (this._specs.get(this._popup && this._popup.key) || { ents: [] }).ents).filter((e) => domainOf(e) === "cover") : [eid];
     const svc = { open: "open_cover", close: "close_cover", stop: "stop_cover" }[cmd];
     if (svc && ents.length) this._hass.callService("cover", svc, { entity_id: ents });
   },

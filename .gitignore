@@ -5,3 +5,4 @@ docs/.vitepress/dist/
 docs/.vitepress/cache/
 planning/
 node_modules/
+tools/texts.txt

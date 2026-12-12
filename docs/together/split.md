@@ -9,15 +9,23 @@ A relay behind the wall switch that powers the ceiling lamp. A wall panel with t
 - The **device** stays where its hardware is (the wall, the socket). Network and Health show it there: that's where the radio and the battery are.
 - Anything it **switches** (a light, switch, cover, fan or climate entity) can get its own spot **where it acts**.
 - Each entity shows in **exactly one place** on the card: at its own spot if it has one, otherwise at the device.
+- A part's light glows **only where the part is placed**. The device (the *controller*) lights only what you choose for it by hand in its own **Light on the plan** (for example a panel's **Screen glow**), from its own main entity. A part that isn't placed yet shows no light: place it, or use **Auto-place**.
 
 ## Make one
 
 1. Place the device where the hardware is.
 2. A device with two or more controllable parts (lights, switches, covers, fans, valves) shows **Device parts** at the top of its Device Inspector. Not for a camera, robot, climate, media device or appliance: "What is it?" decides.
 3. **Auto-place** puts each part near its room (its Home Assistant area, else the room named in its name, one of the area's aliases, or a word only one room on the plan has: "Living shutter" → Living Room), approximate (amber dot). Or press **Place** next to one part and click on the plan (the lamp on the ceiling).
-4. Selecting the device or a part draws slate dashed lines between them; **Connections** hides or shows them. Each part has a **Controlled by** card that leads back to the device; **⋯ → Take all parts off the plan…** brings them all back to the device.
-5. Click a part: it has its own **Light on the plan** (shape, size, colour), independent of the device and of the other parts. A relay that switches a lamp: set **Acts as: Light** (Advanced) and the card treats it as a lamp (bulb icon, Lights overlay, glow).
+4. Every member of a split (the device and each part) carries a small deep rose branch badge at its top left on the plan, and the legend explains it. Selecting the device or a part draws deep rose dashed lines between them. The device and every part show the same **Device parts** section: the device (marked *Controller*) and all its parts, the one you are on marked *This part*, each with a button to show it on the plan. While it has parts on the plan, the device shows as a *Controller* in the Editor, unless you chose its type yourself.
+5. Click a part: it has its own **Light on the plan** (shape, size, colour), independent of the device and of the other parts. A new light part starts with the light you had set on the device. The light sits where the part is: to move the light, move the part. A relay that switches a lamp: set **Acts as: Light** (Advanced) and the card treats it as a lamp (bulb icon, Lights overlay, glow).
 6. A device that isn't detected (one relay switching a lamp elsewhere): **Advanced → Place a part elsewhere**.
+
+## Take parts off the plan
+
+- **Several parts** (a controller): **Device parts → Remove parts from the plan…** lets you tick the ones to take off (Select all for all of them); on a part's own card, **Remove from the plan…**. They stay parts of the controller, shown as *Not placed*, ready to place again.
+- **One part** (made with *Place a part elsewhere*): **Unsplit…**, on the part's card or in Device parts. The part goes and the device is one marker again; it takes back the part's light (type, size, colour), on its own marker: drag the light where it belongs.
+- **The controller itself**: **Remove from the plan** takes only the controller off; its placed parts stay where they act.
+- The Delete key does the same as these buttons. Every action asks first (except the Delete key) and Undo brings it back.
 
 Even better, if you like: in Home Assistant open the relay's entity → ⚙ → **Show as → Light**. Device Floorplan moves the spot to the new light by itself, and every other dashboard sees a light too. The device at its hardware spot stays what it is (a wall switch never turns into a lamp).
 

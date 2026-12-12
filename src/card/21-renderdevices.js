@@ -25,9 +25,11 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
       const nm = this._hass.states[eid].attributes.friendly_name || eid;
       items.push({ id: `robot:${eid}`, name: nm, main_entity: eid, entities: [eid], label: `${nm} (robot)` });
     }
+    // OM-1: each drawn door and window is an item too (Live and Security)
+    for (const o of eng._opList(a)) items.push({ ...eng._opItem(o), label: eng._opItem(o).name });
     items.sort((x, y) => x.label.localeCompare(y.label));
     const devs = this._config.devices || {};
-    const info = (it) => ovs.map((o) => {
+    const info = (it) => it.op ? ovs.filter((o) => ["live", "security"].includes(o)).map((o) => ({ o, q: true, hidden: (this._eng || eng)._opShow(it.op, o) === "hidden" })) : ovs.map((o) => {
       const e = this._eng || eng; // fresh after each change
       let specs = [];
       try {
@@ -55,6 +57,10 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
     if (!body) return;
     const item = items.find((x) => x.id === this._open);
     this._markerPanel(body, item, a, eng, ovs, {
+      openItem: (x) => {
+        this._open = x;
+        this._renderDevices();
+      },
       saved: () => {
         const row = box.querySelector(`.dev[data-id="${CSS.escape(item.id)}"]`);
         if (!row) return;
@@ -226,7 +232,8 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
   /** 0.12.6 marker settings (#108 reworked): overlay chips on top; the chosen overlay's settings as sentences that
    *  always show their current value ("automatic" says what it uses); then the settings for every overlay.
    *  Only settings that do something are shown, and they say what the plan really draws. */
-  _markerPanel(body, item, a, eng, ovs, { saved = () => {}, rerender = () => {}, current = null, onOv = null } = {}) {
+  _markerPanel(body, item, a, eng, ovs, { saved = () => {}, rerender = () => {}, current = null, onOv = null, openItem = null } = {}) {
+    if (item.op) return this._opPanel(body, item, a, eng, ovs, { saved, rerender, current, onOv });
     const id = item.id;
     const hass = this._hass;
     const dev = () => (this._config.devices || {})[id] || {};
@@ -280,15 +287,25 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
     const sec = document.createElement("div");
     sec.className = "mps";
     root.appendChild(sec);
+    const opW = ov && ["live", "security"].includes(ov) && eng._opOfItem(item, ov, a);
     if (ov) {
+      const lbl = labelOf(ov);
+      sec.insertAdjacentHTML("beforeend", `<p class="mpfor">These settings are for <b>${cesc(lbl)}</b> only</p>`);
+      // OM-1 (John 02:11): a device of a drawn door or window shows with it here: its settings are the opening's
+      if (opW) {
+        const on = eng._opItem(opW), kw = { door: "door", window: "window", garage: "garage door", gate: "gate" }[opW.k] || "opening";
+        sec.insertAdjacentHTML("beforeend", `<p class="mpr">Shown with <b>${cesc(on.name)}</b>: in ${cesc(lbl)} it is drawn as part of the ${kw}, with the ${kw}'s settings.</p><button class="mpgo">Open ${cesc(on.name)}</button>`);
+        sec.querySelector(".mpgo").addEventListener("click", () => openItem && openItem(on.id));
+      }
+    }
+    if (ov && !opW) {
       const st = stOf(ov);
       const lbl = labelOf(ov);
       const shown = st === "shown" || st === "added";
-      sec.insertAdjacentHTML("beforeend", `<p class="mpfor">These settings are for <b>${cesc(lbl)}</b> only</p>`);
       // 1. Show in this overlay.
       const sw = document.createElement("label");
       sw.className = "mpr mpsw";
-      sw.innerHTML = `<span class="mpk">Show here <small>${st === "added" || st === "off" ? "(you add it)" : `(${cesc(lbl)} shows it by itself)`}</small></span><ha-switch></ha-switch>`;
+      sw.innerHTML = `<span class="mpk">Show on the plan in ${cesc(lbl)} <small>${st === "added" || st === "off" ? "(Added by you)" : "(Shown by default)"}</small></span><ha-switch></ha-switch>`;
       const hs = sw.querySelector("ha-switch");
       hs.checked = shown;
       hs.addEventListener("change", () => {
@@ -581,17 +598,17 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
   },
 
   /** 0.12.6: Tap and Long press, said in words, each changeable (a dashboard / a popup asks for its target). */
-  _mpActions(sec, row, { item, id, ov, per, dev, eng, sp, done }) {
+  _mpActions(sec, row, { item, id, ov, per, dev, eng, sp, done, words = null }) {
     const p0 = per();
-    const robot = [item.main_entity, ...(item.entities || [])].some((e) => e && domainOf(e) === "vacuum");
+    const robot = !item.op && [item.main_entity, ...(item.entities || [])].some((e) => e && domainOf(e) === "vacuum");
     const s = sp || { type: "dev", item, ents: [item.main_entity].filter(Boolean), eid: item.main_entity, kind: kindOf(item.main_entity, this._hass.states[item.main_entity]) };
     const ov0 = eng._overlay;
     eng._overlay = ov;
     let tapW = "";
     let holdW = "";
     try {
-      tapW = eng._actWords(s, false);
-      holdW = eng._actWords(s, true);
+      tapW = words ? words.tap : eng._actWords(s, false);
+      holdW = words ? words.hold : eng._actWords(s, true);
     } finally {
       eng._overlay = ov0;
     }
@@ -633,6 +650,90 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
     mk("hold", "hold_", hopts, hcur, holdW, true);
   },
 
+  /** OM-1 (John 12 Dec 02:11, his mockup agreed): a drawn door or window in the marker settings, per overlay (Live,
+   *  Security): Show on the plan in …, Shown as (Drawn, or Icon: its devices as their own markers), Tap and Long
+   *  press (Automatic: what its devices' markers were set to do, else its popup / Home Assistant's details), and the
+   *  devices it is made of (changed in the Floorplan Editor). Stored as a device's: devices["op:<id>"]. */
+  _opPanel(body, item, a, eng, ovs, { saved = () => {}, rerender = () => {}, current = null, onOv = null } = {}) {
+    const id = item.id, o = item.op, hass = this._hass;
+    const dev = () => (this._config.devices || {})[id] || {};
+    const done = () => {
+      saved();
+      rerender();
+    };
+    const avail = ovs.filter((x) => ["live", "security"].includes(x));
+    let ov = this._mpOv && this._mpOv.id === id && !onOv ? this._mpOv.ov : current;
+    if (!ov || !avail.includes(ov)) ov = (current && avail.includes(current) && current) || avail[0] || null;
+    const pickOv = (x) => {
+      if (onOv) return onOv(x);
+      this._mpOv = { id, ov: x };
+      rerender();
+    };
+    const per = () => (ov && (dev().per || {})[ov]) || {};
+    const labelOf = (x) => (this._config.overlay_names || {})[x] || (eng._ovDef(x) || {}).label || x;
+    const hidden = (x) => Array.isArray(dev().hide_in) && dev().hide_in.includes(x);
+    body.innerHTML = "";
+    const root = document.createElement("div");
+    root.className = "mp";
+    body.appendChild(root);
+    root.innerHTML = `<style>${MP_CSS}</style><div class="mpchips">${avail.map((x) => `<button class="mpc ${hidden(x) ? "hidden" : "shown"} ${x === ov ? "cur" : ""}" data-ov="${cesc(x)}" title="${cesc(`${labelOf(x)}: ${hidden(x) ? "hidden here" : "shown"}`)}"><ha-icon icon="${cesc((eng._ovDef(x) || {}).icon || "mdi:layers")}"></ha-icon>${cesc(labelOf(x))}</button>`).join("") || `<p class="mpn">Doors and windows show in Live and Security: neither is on this card.</p>`}</div>`;
+    for (const b of root.querySelectorAll("[data-ov]")) b.addEventListener("click", () => pickOv(b.dataset.ov));
+    const row = (label, value, auto, ctrl, dd = false) => {
+      const r = document.createElement("div");
+      r.className = "mpr";
+      r.innerHTML = `<div class="mpl"><span class="mpk">${cesc(label)}</span><span class="mpv">${dd ? "" : value}${auto ? ` <small>automatic</small>` : ""}</span></div>`;
+      if (ctrl) r.appendChild(ctrl);
+      return r;
+    };
+    const sec = document.createElement("div");
+    sec.className = "mps";
+    root.appendChild(sec);
+    if (ov) {
+      const lbl = labelOf(ov);
+      sec.insertAdjacentHTML("beforeend", `<p class="mpfor">These settings are for <b>${cesc(lbl)}</b> only</p>`);
+      const sw = document.createElement("label");
+      sw.className = "mpr mpsw";
+      sw.innerHTML = `<span class="mpk">Show on the plan in ${cesc(lbl)} <small>(Shown by default)</small></span><ha-switch></ha-switch>`;
+      const hs = sw.querySelector("ha-switch");
+      hs.checked = !hidden(ov);
+      hs.addEventListener("change", () => {
+        const set = new Set(dev().hide_in || []);
+        if (hs.checked) set.delete(ov);
+        else set.add(ov);
+        this._saveDev(id, { hide_in: [...set] });
+        done();
+      });
+      sec.appendChild(sw);
+      if (!hidden(ov)) {
+        const icon = per().as === "icon";
+        const box = document.createElement("div");
+        const sel = document.createElement("select");
+        sel.innerHTML = `<option value="" ${icon ? "" : "selected"}>Drawn</option><option value="icon" ${icon ? "selected" : ""}>Icon</option>`;
+        sel.addEventListener("change", () => {
+          this._savePer(id, ov, { as: sel.value });
+          done();
+        });
+        box.appendChild(sel);
+        box.insertAdjacentHTML("beforeend", `<p class="mpn">${icon ? "Its devices show as their own markers, with their own settings." : "The door or window itself, in the card's style (Doors &amp; windows show as)."}</p>`);
+        sec.appendChild(row("Shown as", "", false, box, true));
+        if (!icon) {
+          const V = { "more-info": "opens its details", toggle: "switches it on / off", navigate: "opens a dashboard", popup: "opens a popup card", press: "presses a button", none: "does nothing", info: "opens its details", readings: "opens its details", default: "" };
+          const r = [eng._opAct(o, false, ov, a), eng._opAct(o, true, ov, a)];
+          const w = (i) => (r[i].from ? V[r[i].act] || r[i].act : i ? "opens its details" : "opens its popup");
+          const n0 = sec.children.length;
+          this._mpActions(sec, row, { item, id, ov, per, dev, eng, sp: null, done, words: { tap: w(0), hold: w(1) } });
+          // where an automatic action comes from (the mockup's "from Shutter Nadia's marker")
+          [...sec.children].slice(n0).forEach((el, i) => {
+            const own = (per()[i ? "hold" : "tap"] || dev()[i ? "hold" : "tap"]);
+            if (r[i] && r[i].from && !own) el.insertAdjacentHTML("beforeend", `<p class="mpn">From ${cesc(r[i].from)}'s marker</p>`);
+          });
+        }
+      }
+    }
+    const names = item.entities.filter((e) => hass.states[e]).map((e) => entName(hass, e));
+    root.insertAdjacentHTML("beforeend", `<p class="mpn">Its devices: ${cesc(names.join(", "))}. Changed in the Floorplan Editor, Doors &amp; windows.</p>`);
+  },
+
   /** People in Edit markers (#107): the same fields as card editor → People. */
   _personPanel(body, entity, rerender) {
     const curList = () => Array.isArray(this._config.people) ? this._config.people : []; // read fresh: edits save without a redraw
@@ -657,8 +758,8 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
       save(next);
     }));
     const eng = this._engine();
-    const ovs = eng._overlays().filter((o) => o !== "plan" && o !== "people" && o !== "live" && o !== "network" && o !== "health");
-    body.appendChild(this._form([{ name: "people_in", selector: { select: { options: ovs.map((o) => ({ value: o, label: eng._ovDef(o).label })), multiple: true, mode: "list" } } }], { people_in: this._config.people_in || [] }, { people_in: "People show in Live; also show them in (all people)" }, (v) => save(curList(), { people_in: v.people_in })));
+    const ovs = eng._overlays().filter((o) => o !== "plan" && o !== "people" && o !== "network" && o !== "health"); // PL-1: Live too
+    body.appendChild(this._form([{ name: "people_in", selector: { select: { options: ovs.map((o) => ({ value: o, label: eng._ovDef(o).label })), multiple: true, mode: "list" } } }], { people_in: this._peopleWhere() }, { people_in: "Show people in these overlays (all people)" }, (v) => save(curList(), this._peopleSet(v.people_in))));
     const del = document.createElement("button");
     del.className = "qbtn";
     del.textContent = "Remove this person from the card";
@@ -754,6 +855,7 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
         if (known.has(eid) || !this._hass.states[eid]) continue;
         items.push({ id: `robot:${eid}`, name: this._hass.states[eid].attributes.friendly_name || eid, main_entity: eid, entities: [eid] });
       }
+      for (const o of card._opList(a)) items.push(card._opItem(o)); // OM-1: the drawn doors and windows
       // 0.11.1 test8: a strong header like the settings column: title, the overlay as a chip, the count, one line, search.
       const ovName = def ? (this._config.overlay_names || {})[ov] || def.label : "";
       side.innerHTML = `<div class="dcol"><h3><ha-icon icon="mdi:map-marker-multiple-outline"></ha-icon>Markers${def ? `<span class="ovchip"><ha-icon icon="${cesc(def.icon || "mdi:layers")}"></ha-icon>${cesc(ovName)}</span><span class="mkn"></span>` : ""}</h3><p>${ov === "plan" || !def ? "Pick an overlay under the plan to edit its markers." : `Every device in ${cesc(ovName)}. Pick one here or on the plan to change what it shows, its icon and what a tap does.`}</p></div><div class="bg-sel"></div><div class="bg-list"><div class="bg-lh"><input class="bg-q" placeholder="Search…" value="${cesc(q)}"></div><div class="bg-groups"></div></div>`;
@@ -767,7 +869,7 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
         if (item) {
           selBox.innerHTML = `<div class="bg-t"><span></span><button class="bg-c" aria-label="Close">✕</button></div><div class="bg-p"></div>`;
           selBox.querySelector(".bg-t span").textContent = ((this._config.devices || {})[id] || {}).name || item.name;
-          this._markerPanel(selBox.querySelector(".bg-p"), item, a, eng, ovs, { current: ov, onOv: (o) => card._setOverlay(o), rerender: () => render(id), saved: () => {
+          this._markerPanel(selBox.querySelector(".bg-p"), item, a, eng, ovs, { current: ov, onOv: (o) => card._setOverlay(o), rerender: () => render(id), openItem: (x) => render(x), saved: () => {
             const nm = side.querySelector(`.lr[data-id="${CSS.escape(id)}"] .lnm`);
             if (nm) nm.innerHTML = `${cesc(((this._config.devices || {})[id] || {}).name || item.name)}${item.bond ? " <small>(bonded)</small>" : item.phantom ? " <small>(phantom)</small>" : ""}`;
           } });
@@ -800,15 +902,20 @@ Object.assign(DeviceFloorplanCardEditor.prototype, {
           }
           if (qs.length && !qs.some((w) => hay(it).includes(w))) continue;
           if (ov === "plan") continue;
+          if (it.op) {
+            // OM-1: a drawn door or window, in Live and Security only
+            if (["live", "security"].includes(ov)) (e2._opShow(it.op, ov) === "hidden" ? rows.hidden : rows.on).push(it);
+            continue;
+          }
           const qual = e2._qualifies(it, ov, a);
           if (qual && e2._hidden(it, ov)) rows.hidden.push(it);
           else if (qual) rows.on.push(it);
           else rows.off.push(it);
         }
         for (const k of Object.keys(rows)) rows[k].sort((x, y) => name(x).localeCompare(name(y), undefined, { sensitivity: "base" }));
-        const hideBtn = () => ""; // 0.12.7: the "Show here" switch in the settings does it
+        const hideBtn = () => ""; // 0.12.7: the "Show on the plan in …" switch in the settings does it (John 12 Dec 02:01)
         const closeBtn = (it) => (sel === it.id ? `<button class="bg-c2" data-unpick="1" aria-label="Close">✕</button>` : "");
-        const row = (it, btn) => `<div class="lr ${sel === it.id ? "sel" : ""}" data-id="${cesc(it.id)}"><button class="lnm" data-pick="${cesc(it.id)}">${((this._config.devices || {})[it.id] || {}).icon ? `<ha-icon class="lic" icon="${cesc(this._config.devices[it.id].icon)}"></ha-icon>` : it.main_entity ? `<ha-state-icon class="lic" data-ent="${cesc(it.main_entity)}"></ha-state-icon>` : `<ha-icon class="lic" icon="mdi:devices"></ha-icon>`}${cesc(name(it))}${it.bond ? " <small>(bonded)</small>" : it.phantom ? " <small>(phantom)</small>" : ""}</button>${btn}${hideBtn(it)}${closeBtn(it)}</div>`;
+        const row = (it, btn) => `<div class="lr ${sel === it.id ? "sel" : ""}" data-id="${cesc(it.id)}"><button class="lnm" data-pick="${cesc(it.id)}">${it.op ? `<ha-icon class="lic" icon="${it.op.k === "window" ? "mdi:window-closed-variant" : it.op.k === "garage" ? "mdi:garage" : it.op.k === "gate" ? "mdi:gate" : "mdi:door"}"></ha-icon>` : ((this._config.devices || {})[it.id] || {}).icon ? `<ha-icon class="lic" icon="${cesc(this._config.devices[it.id].icon)}"></ha-icon>` : it.main_entity ? `<ha-state-icon class="lic" data-ent="${cesc(it.main_entity)}"></ha-state-icon>` : `<ha-icon class="lic" icon="mdi:devices"></ha-icon>`}${cesc(name(it))}${it.bond ? " <small>(bonded)</small>" : it.phantom ? " <small>(phantom)</small>" : ""}</button>${btn}${hideBtn(it)}${closeBtn(it)}</div>`;
         const custom = def && def.custom;
         // 0.11: three groups, one style: arrow, bold title with count, collapsible (remembered while editing).
         const lbl = def ? def.label : "";

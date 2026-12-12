@@ -88,7 +88,7 @@ Skipping changes nothing in Home Assistant, and it's easy to undo:
 
 1. **Search** finds skipped devices too: open one and press **Add to plan**, or drag its row onto the plan.
 2. **More → Skipped** in the Device Explorer lists them all (also the devices of hidden rooms), by room.
-3. **⚙ → Device inclusion** adds whole categories, connection types or integrations back. Devices already on the plan stay where they are.
+3. **⚙ → Device inclusion** adds whole categories, connection types or integrations back. Devices already on the plan stay where they are. Your choices there are kept as a rule: the dialog opens as you left it, and a device added to Home Assistant later whose category, connection type or integration is unticked is skipped by itself, without a *New* mark or a notification.
 
 ## Helpers and entities without a device
 

@@ -417,16 +417,18 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return wrap(`${head}${bar}<p class="rbempty">${onPlan.length ? "Choose a robot above." : none}</p><div class="acts"><button class="btn" data-act="closedlg">Close</button></div>`, 880);
     }
     const tabs = `<div class="steps rbtabs" role="tablist"><button role="tab" class="step ${tab === "align" ? "on" : ""}" aria-selected="${tab === "align"}" data-act="rbtab" data-v="align">Map alignment</button><button role="tab" class="step ${tab === "pace" ? "on" : ""}" aria-selected="${tab === "pace"}" data-act="rbtab" data-v="pace">${this._rbPaceName(p)}</button></div>`;
-    const foot = `<div class="acts">${robots[d.eid] ? `<button class="btn danger" data-act="rbdel" style="margin-right:auto">Remove from plan</button>` : ""}<button class="btn" data-act="closedlg">Cancel</button><button class="btn primary" data-act="rbsave">Save</button></div>`;
+    const foot = `<div class="acts">${robots[d.eid] ? `<button class="btn danger" data-act="rbdel" style="margin-right:auto">Remove from the plan</button>` : ""}<button class="btn" data-act="closedlg">Cancel</button><button class="btn primary" data-act="rbsave">Save</button></div>`;
     if (tab === "pace") return wrap(`${head}${tabs}${this._rbPaceHtml(d)}${foot}`, 880);
     const data = this._rbData(d);
     const srcs = this._rbSources(d.eid);
     if (d.source && !srcs.includes(d.source)) srcs.unshift(d.source);
     const btn = (op, v, label, title) => `<button class="btn" data-act="rbop" data-op="${op}" data-v="${v}" title="${title}" ${d.m ? "" : "disabled"}>${label}</button>`;
     const aligned = !!(robots[d.eid] && robots[d.eid].m);
+    // RB-2 (River84): moved by hand and not saved yet: say so, instead of "Not aligned" while the user lines it up
+    const unsaved = !!d.hand && !!d.m && JSON.stringify(d.m) !== JSON.stringify((robots[d.eid] || {}).m || null);
     return wrap(`${head}${tabs}${bar}
       <div class="rbrow"><label class="f">Robot map entity<select id="rbsrc">${srcs.length ? srcs.map((e) => `<option value="${esc(e)}" ${e === d.source ? "selected" : ""}>${esc(this._rbName(e))}</option>`).join("") : `<option value="">No map entity found</option>`}</select></label></div>
-      <div class="shstat">${aligned ? this._stat("ok", "Map aligned with the floorplan") : this._stat("warn", "Not aligned yet: Auto-align, or line it up by hand")}</div>
+      <div class="shstat">${unsaved ? this._stat("tp", "Lined up: Save to keep it") : aligned ? this._stat("ok", "Map aligned with the floorplan") : this._stat("warn", "Not aligned yet: Auto-align, or line it up by hand")}</div>
       <div class="frstage rbstage" id="rbstage" style="--ar:${this._rbRatio()}"><img src="${esc(this._imgSrc(p) || "")}" alt="" style="left:0;top:0;width:100%;height:100%" draggable="false"><div id="rbdraw">${this._rbDraw(d, data)}</div></div>
       ${d.msg ? `<div class="frvals"><span>${esc(d.msg)}</span></div>` : ""}
       ${!d.source ? `<p class="rbp">No map: the robot can still be saved. Place it on the plan in the Editor; the card shows it there, and its rooms count as cleaned when you start them from the card (vacuum.clean_area).</p>` : !data.dock ? `<p class="rbp">The map shows no dock: place the robot on the plan in the Editor, and that spot is its dock.</p>` : ""}
@@ -518,6 +520,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const dy = ((ev.clientY - sy0) / r.height) * 100;
         if (!h || !fr) {
           d.m = [m0[0], m0[1], m0[2] + dx, m0[3], m0[4], m0[5] + dy];
+          d.hand = true; // RB-2
         } else {
           let [ax, ay, fx, fy] = [0, 0, 1, 1];
           const w = fr.x1 - fr.x0 || 1;
@@ -530,6 +533,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           fx = Math.max(0.05, fx);
           fy = Math.max(0.05, fy);
           d.m = [m0[0] * fx, m0[1] * fx, ax + (m0[2] - ax) * fx, m0[3] * fy, m0[4] * fy, ay + (m0[5] - ay) * fy];
+          d.hand = true; // RB-2
         }
         draw.innerHTML = this._rbDraw(d, data);
       };

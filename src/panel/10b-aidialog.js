@@ -20,11 +20,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const rows = !p ? [] : [
       ["mdi:ruler", "Floorplan scale", angled ? "Not used on an angled view" : "Measure one wall in Measure", angled || (r ? r.measured : !!this._scale().x), angled ? "–" : "Not measured", angled ? "" : "measure"],
       ["mdi:vector-square", "Room shapes", "Draw accurate room shapes", r ? !r.unshaped.length : true, r ? `${r.unshaped.length} without a shape` : "", "rooms"],
-      ["mdi:link-variant", "Room connections", "Glue connected rooms · overlap only walkable connections · leave gaps where walls are", r ? !r.unconnected.length && !this._gluePending() : true, this._gluePending() ? "Glue pending" : r ? `${r.unconnected.length} not connected` : "", "rooms"],
+      ["mdi:link-variant", "Room connections", "Rooms connect through their openings and the border line", r ? !r.unconnected.length && !this._gluePending() : true, this._gluePending() ? "Glue pending" : r ? `${r.unconnected.length} not connected` : "", "rooms"],
       ["mdi:compass-outline", "Compass orientation", "Set north in Floor settings", p.north != null, "Not set", "settings"],
       ["mdi:map-marker-check-outline", "Device positions", "Confirm physical device positions", !approx, `Review needed · ${approx} approximate`, "approx"],
     ];
-    const okLabel = { "Floorplan scale": angled ? "Not used" : "Configured", "Room connections": "Glued" };
+    const okLabel = { "Floorplan scale": angled ? "Not used" : "Configured", "Room connections": "Connected" };
     const bad = rows.some((x) => !x[3]);
     const prepOpen = d.prep ?? bad;
     const connOpen = d.conn ?? !(rows.find((x) => x[1] === "Room connections") || [0, 0, 0, true])[3];
@@ -51,20 +51,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   /** 0.14.9.15: one "Room connections" guide, used by the shape panel, the Mark rooms ⓘ
    * and the AI readiness check. Stacked = the narrow version (ⓘ box). */
   _connGuideHtml(stacked = false) {
-    const A = (x, w) => `<rect x="${x}" y="4" width="${w}" height="32" class="cga"/>`;
-    const B = (x, w) => `<rect x="${x}" y="4" width="${w}" height="32" class="cgb"/>`;
-    const arrow = '<path d="M12 20H58M53 15l5 5-5 5" class="cgarr"/>';
-    const pics = [
-      `${A(2, 40)}${B(30, 40)}<rect x="30" y="4" width="12" height="32" class="cgo"/>${arrow}`,
-      `${A(2, 32)}${B(40, 32)}<path d="M37 4V15M37 25V36" class="cgw"/><rect x="31" y="15" width="12" height="10" class="cgo"/>${arrow}`,
-      `${A(2, 31)}${B(41, 31)}<path d="M37 4V36" class="cgw"/><path d="M34 17l6 6M40 17l-6 6" class="cgx"/>`,
-    ];
-    const rows = [
-      ["Open space", "Overlap the room shapes where rooms are open to each other."],
-      ["Doorway", "Overlap them only at the door opening."],
-      ["Solid wall", "Leave a small gap between the shapes."],
-    ];
-    return `<div class="cguide ${stacked ? "stk" : ""}">${rows.map((r, i) => `<div class="cgrow"><svg viewBox="0 0 74 40" aria-hidden="true">${pics[i]}</svg><span><b>${r[0]}</b><small>${r[1]}</small></span></div>`).join("")}
+    // 0.15.9: read rooms are connected by what the picture shows; only a shape made by hand connects by its shape
+    const own = this._ownShapes(), read = Object.keys((this.work && this.work.shapes) || {}).some((k) => this._rdAsRead(k));
+    return `<div class="cguide ${stacked ? "stk" : ""}">${read || !own ? `<p>Instead of overlapping rooms, DF keeps them connected through their openings and the border line.</p>` : ""}${own ? `<p>A room drawn by hand connects by its shape: let it touch the next room at a door, overlap it where the floor is open, and leave a gap where a wall is.</p>` : ""}
       <div class="cgnote"><ha-icon icon="mdi:information-outline"></ha-icon>Correct connections make light stop at walls and give AI assistants the right rooms and routes.</div></div>`;
   },
 

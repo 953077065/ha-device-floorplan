@@ -150,7 +150,7 @@ def path_in_robot_units(attrs: dict[str, Any]) -> list[list[tuple[float, float]]
     where the robot is, so the last point is read both ways and the closer reading wins (same rule as the card)."""
     path = next((attrs[k] for k in PATH_KEYS if attrs.get(k)), None)
     lines = _lines(path) if path else []
-    if not lines or attrs.get("path_mm"):
+    if not lines or attrs.get("path_mm") or attrs.get("path_units") == "robot":
         return lines
     pos = next((p for p in (_pt(attrs.get(k)) for k in POS_KEYS) if p), None)
     conv = _px_to_robot(attrs) if pos else None
@@ -189,11 +189,14 @@ def svg_map(txt: str) -> dict[str, Any] | None:
     if not pos:
         return None
     lines: list[list[list[float]]] = []
-    pm = re.search(r'<path\b[^>]*\sd="([^"]+)"[^>]*\stransform="scale\(([^)]*)\)"', txt)
-    if pm:
-        sc = [float(v) for v in re.findall(_NUM, pm.group(2))] or [1.0]
+    # RB-1: the trace's attributes in any order (the SVG writer doesn't fix their order)
+    tag = re.search(r'<path\b[^>]*\stransform="scale\([^)]*\)"[^>]*>', txt)
+    pd = re.search(r'\sd="([^"]+)"', tag.group(0)) if tag else None
+    ps = re.search(r'\stransform="scale\(([^)]*)\)"', tag.group(0)) if tag else None
+    if pd and ps:
+        sc = [float(v) for v in re.findall(_NUM, ps.group(1))] or [1.0]
         sx, sy = sc[0], sc[1] if len(sc) > 1 else sc[0]
-        toks = re.findall(r"[MmLlHhVvZz]|" + _NUM, pm.group(1))
+        toks = re.findall(r"[MmLlHhVvZz]|" + _NUM, pd.group(1))
         x = y = 0.0
         cmd = None
         cur: list[list[float]] | None = None
@@ -233,7 +236,8 @@ def svg_map(txt: str) -> dict[str, Any] | None:
                 continue
             if cur is not None:
                 cur.append([x * sx, y * sy])
-    out: dict[str, Any] = {"vacuum_position": pos, "path": [ln for ln in lines if len(ln) > 1]}
+    # RB-1: the route is in the picture's own units, as the robot and the dock: never read as picture pixels
+    out: dict[str, Any] = {"vacuum_position": pos, "path": [ln for ln in lines if len(ln) > 1], "path_units": "robot"}
     if (dock := use("c")) is not None:
         out["charger"] = dock
     return out

@@ -20,15 +20,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return !!d && !d.split && !d.loose && OWN_HANDLED.includes(String(this._whatOf(d)).split(":")[0]);
   },
 
+  /** 0.15.10: a device whose parts are placed elsewhere (a split) and whose type was not chosen by hand: in the Editor it
+   *  shows as a controller (icon and type chip). Where the card lists it does not change. */
+  _isController(d) {
+    return !!d && !d.split && !d.loose && !!this.work && this._splitSpots(d.id).length > 0 && !this._whatCur(this.deviceOpts[d.id]);
+  },
+
   /** Compact "What is it?": a chip when it's known; the full row when unknown or a guess ("Other"), or opened with ✎. */
   _whatCompact(d, optKey) {
     const cur = this._whatCur(this.deviceOpts[optKey], this._whatDetected(d));
     const v = cur || this._whatDetected(d);
     const known = !!cur || !/^other:|:$/.test(v);
-    if (!known || this.s.whatOpen === optKey) return { chip: "", row: this._whatHtml(d, optKey) + this._identHtml(d) };
+    if (!known) return { chip: "", row: this._whatHtml(d, optKey) + this._identHtml(d) };
+    // 0.15.3: opened with the pen, the drop-down takes the chip's own place under the title (it used to jump below the chips)
+    if (this.s.whatOpen === optKey) return { chip: `<div style="margin-top:4px">${this._whatHtml(d, optKey)}</div>`, row: this._identHtml(d) };
     // 0.15.4: a blue dot when a better detection waits; "Why?" for what was detected
     const dot = d && d.ident_improve ? `<span class="iddot" aria-label="A better type was detected"></span>` : "";
-    return { chip: `<button class="whatchip" data-act="whatopen" data-id="${esc(optKey)}" title="What is it? Change it">${dot}${esc(this._whatLabel(v))}<ha-icon class="wpen" icon="mdi:pencil-outline" aria-hidden="true"></ha-icon></button>`, row: this._identHtml(d) };
+    return { chip: `<button class="whatchip" data-act="whatopen" data-id="${esc(optKey)}" title="What is it? Change it">${dot}${esc(this._isController(d) ? "Controller" : this._whatLabel(v))}<ha-icon class="wpen" icon="mdi:pencil-outline" aria-hidden="true"></ha-icon></button>`, row: this._identHtml(d) };
   },
 
   // ------------------------------------------------------------------ 0.15.4 device identification (SPEC §6)
@@ -144,7 +152,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const n = (k, one, many) => (k ? `${k} ${k > 1 ? many : one}` : "");
     const t = all.filter((x) => x.d).length, b = all.filter((x) => x.a && x.a.type === "bond").length, k = all.filter((x) => x.a && x.a.type === "kind").length;
     const sub = [n(t, "type change", "type changes"), n(b, "possible bond", "possible bonds"), n(k, "appliance look", "appliance looks")].filter(Boolean).join(" · ");
-    return `<div class="newbar idbanner"><button class="idmain" data-act="idreview"><ha-icon class="idico" icon="mdi:line-scan" aria-hidden="true"></ha-icon><span class="nb"><b>${all.length} device suggestion${all.length > 1 ? "s" : ""}</b><small>${esc(sub)}</small></span><span class="nbgo">Review ›</span></button><button class="small idx" data-act="iddismiss" title="Dismiss · it stays in the ⋯ menu next to Device Explorer" aria-label="Dismiss · it stays in the ⋯ menu next to Device Explorer">${SVG.close}</button></div>`;
+    return this._noticeHtml({ act: "idreview", lead: `<ha-icon icon="mdi:line-scan" aria-hidden="true"></ha-icon>`, title: `${all.length} device suggestion${all.length > 1 ? "s" : ""}`, sub: esc(sub), go: "Review ›", xact: "iddismiss", xt: "Close. You find Device suggestions in the ⋯ menu of the Device Explorer." });
   },
 
   _identDisKey(x) {
@@ -251,7 +259,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   /** A section's header: DF's selection pattern (as Device inclusion): N of M selected · Select all · Clear. */
   _identSecHead(icon, title, sec, rows, sel) {
     const on = rows.filter((x) => sel[x.k]).length;
-    return `<div class="inch idsech2"><ha-icon icon="${icon}"></ha-icon><h3>${title}</h3><span style="flex:1"></span><span class="incn">${on} of ${rows.length} selected</span><button class="link" data-act="idsecall" data-id="${sec}">Select all</button><button class="link" data-act="idsecnone" data-id="${sec}">Clear</button></div>`;
+    return `<div class="inch idsech2"><ha-icon icon="${icon}"></ha-icon><h3>${title}</h3><span style="flex:1"></span>${this._selTools(on, rows.length, "idsecall", "idsecnone", `data-id="${sec}"`)}</div>`;
   },
 
   /** Review device suggestions: two sections, one selection, one confirmation, one Undo. */
@@ -279,7 +287,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         ${!sec1 && !sec2 ? `<p>Nothing to review.</p>` : ""}
       </div>
       ${confirm}
-      <div class="acts idfoot"><span class="idn2">${n} selected</span><span style="flex:1"></span>${all.length > 1 ? `<button class="btn" data-act="idaskall">Accept all ${all.length}</button>` : ""}<button class="btn primary" data-act="idask"${n ? "" : " disabled"}>Accept ${n} selected</button></div>`, 620);
+      <div class="acts idfoot">${all.length > 1 ? `<span class="idn2">${n} selected</span><span style="flex:1"></span><button class="btn" data-act="idaskall">Accept all ${all.length}</button><button class="btn primary" data-act="idask"${n ? "" : " disabled"}>Accept ${n} selected</button>` : `<span style="flex:1"></span><button class="btn primary" data-act="idaskall">Accept</button>`}</div>`, 620);
   },
 
   /** Apply the selected suggestions; one Undo brings everything back. */
@@ -395,6 +403,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const h = this._hass;
     if (!h || !d) return "";
     const e = d.split || d.loose ? d.entity_id : this.mainEntity[d.id] || d.main_entity;
+    // GN-1 (John 12 Dec 16:25): a device Home Assistant no longer provides says so, and what to do
+    if (this._isGone(d)) return `<span class="igone">No longer in Home Assistant: its integration was removed or isn't loading. If it is gone, remove it from the plan.</span>`;
     const st = e && h.states[e];
     if (!st) return "";
     const fmt = (x) => (h.formatEntityState ? h.formatEntityState(x) : x.state);
@@ -435,6 +445,24 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     if (ents.length < 2 || this._ownHandled(d)) return null;
     return ents;
+  },
+
+  /** 0.15.10: a new light part starts with its device's light settings (type, size, colour), at its own place: the
+   *  device's light stays stored on the device for when the split is removed. Only for a light entity. */
+  _partLight(devId, eid) {
+    const L = (this.work.positions[devId] || {}).light;
+    if (!L || !L.type || String(eid).split(".")[0] !== "light") return {};
+    const keep = { ...L };
+    for (const k of ["cx", "cy", "x1", "y1", "x2", "y2", "pts"]) delete keep[k]; // places on the plan stay the device's
+    return keep.type === "xmas" && (keep.lay || "line") === "line" ? {} : { light: keep };
+  },
+
+  /** 0.15.10: how far a light sits from its marker, in screen pixels (0 when it follows the marker). */
+  _lightAway(pos) {
+    const l = pos && pos.light;
+    if (!l || !Number.isFinite(l.cx) || !Number.isFinite(l.cy)) return 0;
+    const pxw = (this._vpW || 800) * (this.s.z || 1);
+    return (Math.hypot(l.cx - pos.x, (l.cy - pos.y) / this._ratio()) * pxw) / 100;
   },
 
   _partName(e) {
@@ -482,7 +510,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         list.forEach((e, i) => {
           const p = spots[i] || this.work.anchors[aid];
           if (!p) return;
-          this.work.positions[`entity:${e.entity_id}`] = { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000, of: d.id, approx: true };
+          this.work.positions[`entity:${e.entity_id}`] = { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000, of: d.id, approx: true, ...this._partLight(d.id, e.entity_id) };
           n++;
         });
       }
@@ -500,17 +528,26 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return d.sw_version ? `${what} · firmware ${d.sw_version}` : what;
   },
 
-  /** The Device parts section (a controller). 0.15.3: a list of child devices, not a form (FEEDBACK-0.15.2 #5). */
-  _partsSecHtml(d) {
+  /** The Device parts section (a controller). 0.15.3: a list of child devices, not a form (FEEDBACK-0.15.2 #5).
+   *  0.15.10: the same section on the controller and on every part (here = the one open): the controller first, then
+   *  its parts, the open one marked "This part". Placing and removing parts stay on the controller.
+   *  0.15.11 (John 9 Dec): every row the same tile and height; no "Connections" (the lines show while the controller or
+   *  a part is selected); "Place" and "Auto-place N parts" as buttons; no ⋯ menu: a one-part split has "Unsplit…", a
+   *  controller with several parts "Remove parts from the plan…", which opens a selection (DF's selection pattern). */
+  _partsSecHtml(d, here) {
     const parts = this._partsOf(d);
     if (!parts) return "";
     const s = this.s;
+    const onPart = !!here && here !== d.id;
     const spots = new Set(this._splitSpots(d.id));
     const nPlaced = parts.filter((e) => spots.has(`entity:${e.entity_id}`)).length;
     const sum = `${nPlaced} of ${parts.length} placed`;
+    const one = parts.length <= 1;
+    const sel = !onPart && s.partsSel && s.partsSel.ctrl === d.id ? s.partsSel : null;
     const body = () => {
-      const all = s.partsAll === d.id;
+      const all = s.partsAll === d.id || !!sel;
       const shown = all ? parts : parts.slice(0, 8);
+      const tile = (icon) => `<span class="pico ico">${icon}</span>`;
       const rows = shown.map((e) => {
         const key = `entity:${e.entity_id}`;
         const placed = spots.has(key);
@@ -520,33 +557,112 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const ico = e.domain === "light" ? "mdi:lightbulb-outline" : e.domain === "cover" ? "mdi:window-shutter" : e.domain === "fan" ? "mdi:fan" : e.domain === "valve" ? "mdi:valve" : "mdi:toggle-switch-outline";
         const where = placed ? esc(this._roomName(room) || "On the plan") : placing ? "Click on the plan…" : "Not placed";
         const st = !placed ? "" : pos && pos.approx ? `<span class="pdot" title="Approximate: drag it to its exact spot"></span>` : `<ha-icon class="pok" icon="mdi:check-circle-outline" title="Placed"></ha-icon>`;
-        const end = placed ? `<button class="small" data-act="selid" data-id="${esc(key)}" title="Open this part" aria-label="Open this part">›</button>`
-          : placing ? `<button class="link" data-act="boxcancel">Cancel</button>` : `<button class="link" data-act="splitplace" data-id="${esc(e.entity_id)}">Place</button>`;
-        return `<div class="prt"><ha-icon class="pico" icon="${ico}"></ha-icon><span class="pmain"><span class="pnm" title="${esc(e.entity_id)}">${esc(this._partName(e))}<button class="small ren" data-act="entset" data-id="${esc(e.entity_id)}" title="Rename in Home Assistant (entity settings)" aria-label="Rename"><ha-icon icon="mdi:pencil-outline"></ha-icon></button></span><small>${where}</small></span>${st}${end}</div>`;
+        const ck = sel ? (placed ? `<input type="checkbox" class="pck" data-act="partspick" data-id="${esc(key)}" ${sel.keys.includes(key) ? "checked" : ""} aria-label="Select ${esc(this._partName(e))}">` : `<span class="pck"></span>`) : "";
+        const end = sel ? "" : key === here ? `<small class="phere">This part</small>` : placed ? `<button class="small" data-act="locate" data-id="${esc(key)}" title="Show on plan" aria-label="Show on plan">${SVG.locate}</button><button class="small" data-act="selid" data-id="${esc(key)}" title="Open this part" aria-label="Open this part">›</button>`
+          : onPart ? "" : placing ? `<button class="link" data-act="boxcancel">Cancel</button>` : `<button class="btn sm" data-act="splitplace" data-id="${esc(e.entity_id)}">Place</button>`;
+        return `<div class="prt">${ck}${tile(`<ha-icon icon="${ico}"></ha-icon>`)}<span class="pmain"><span class="pnm" title="${esc(e.entity_id)}">${esc(this._partName(e))}</span><small>${where}</small></span>${st}${end}</div>`;
       }).join("");
-      const more = parts.length > 8 ? `<button class="link pmore" data-act="partsall2" data-id="${esc(d.id)}">${all ? "Show fewer" : `Show all ${parts.length}`}</button>` : "";
+      // the controller itself, first
+      const croom = this.work.positions[d.id] ? this._spotRoom(d.id) : d.area_id;
+      const ctrl = `<div class="prt">${sel ? `<span class="pck"></span>` : ""}${tile(this._iconHtml(d))}<span class="pmain"><span class="pnm">${esc(d.name)}</span><small>${esc(["Controller", this._roomName(croom)].filter(Boolean).join(" · "))}</small></span>${sel ? "" : !onPart ? `<small class="phere">This device</small>` : `${this.work.positions[d.id] ? `<button class="small" data-act="locate" data-id="${esc(d.id)}" title="Show on plan" aria-label="Show on plan">${SVG.locate}</button>` : ""}<button class="small" data-act="selid" data-id="${esc(d.id)}" title="Open the controller" aria-label="Open the controller">›</button>`}</div>`;
+      const more = !sel && parts.length > 8 ? `<button class="link pmore" data-act="partsall2" data-id="${esc(d.id)}">${all ? "Show fewer" : `Show all ${parts.length}`}</button>` : "";
       const left = parts.length - nPlaced;
-      const hidden = !!(s.partsHide || {})[d.id];
       const foot = [];
-      if (left) foot.push(`<button class="link" data-act="partsall" title="Place the parts that aren't on the plan near the room each one acts in (approximate)"><ha-icon icon="mdi:map-marker-outline"></ha-icon>Auto-place</button>`);
-      foot.push(`<span style="flex:1"></span>`);
-      if (nPlaced) foot.push(`<button class="link ${hidden ? "" : "on"}" data-act="partsconn" data-id="${esc(d.id)}" aria-pressed="${!hidden}" title="${hidden ? "Show" : "Hide"} the lines to the parts"><ha-icon icon="mdi:source-branch"></ha-icon>Connections</button>`);
-      if (nPlaced) foot.push(`<button class="small" data-act="partsmenu" data-id="${esc(d.id)}" title="More" aria-label="More" aria-expanded="${s.partsMenu === d.id}">⋯</button>`);
-      const menu = s.partsMenu === d.id && nPlaced ? `<div class="pmenu"><button class="link danger" data-act="partsoff">Take all parts off the plan…</button></div>` : "";
-      return `<p class="fhelp">Place each part where it acts. ${this._tip("split")}</p>${rows}${more}<div class="pfoot">${foot.join("")}</div>${menu}`;
+      if (sel) {
+        const n = sel.keys.length;
+        foot.push(`<div class="psel">${this._selTools(n, nPlaced, "partspickall", "partspicknone")}<span style="flex:1"></span><button class="link" data-act="partssel">Cancel</button></div>`);
+        foot.push(`<button class="btn danger" data-act="partsoffsel" ${n ? "" : "disabled"}>${n ? `Remove ${n} part${n === 1 ? "" : "s"}…` : "Remove parts…"}</button>`);
+      } else if (!onPart) {
+        if (left && !one) foot.push(`<button class="btn pwide" data-act="partsall" title="Place the parts that aren't on the plan near the room each one acts in (approximate)"><ha-icon icon="mdi:auto-fix"></ha-icon>Auto-place ${left} part${left === 1 ? "" : "s"}</button>`);
+        // 0.15.16 (H19, rule 26): choosing parts lives here, where the selection opens, for every controller with
+        // several placed parts; a one-part box has Unsplit in its footer
+        if (nPlaced && (this._virtual(d) || !one)) foot.push(this._iact(one ? { act: "partoff", id: `entity:${parts[0].entity_id}`, icon: "mdi:call-merge", label: "Unsplit…", noteHtml: `${nm(this._partName(parts[0]))} merges with ${esc(d.name)}, as one marker.` } : { act: "partssel", id: d.id, icon: "mdi:map-marker-remove-outline", label: "Remove parts from the plan…", note: "Choose which. They go back to its list of parts, ready to place again." }));
+      }
+      const unlit = !one && left && parts.some((e) => e.domain === "light") ? `<p class="fhelp" style="margin-top:6px">Parts that aren't placed don't light up the plan.</p>` : "";
+      return `<p class="fhelp">${onPart ? "One device, placed where each part acts." : "Place each part where it acts."} ${this._tip("split")}</p>${ctrl}${rows}${more}${unlit}${foot.length ? `<div class="pfoot">${foot.join("")}</div>` : ""}`;
     };
     return this._isec("parts", { title: "Device parts", sum, icon: "mdi:source-branch", cls: "prtsec", body });
   },
 
-  /** A part's "Controlled by" card. */
-  _controlledByHtml(d) {
-    const dev = this.byId.get(d.of);
-    if (!dev) return "";
-    const parts = this._partsOf(dev) || [];
-    const room = this.work.positions[dev.id] ? this._spotRoom(dev.id) : dev.area_id;
-    return `<div class="cby"><div class="cbyh">Controlled by</div><div class="cbyr"><span class="ico">${this._iconHtml(dev)}</span><span class="cbyn"><b>${esc(dev.name)}</b><small>${esc([this._roomName(room), `${parts.length} parts`].filter(Boolean).join(" · "))}</small></span>
-      ${this.work.positions[dev.id] ? `<button class="small" data-act="locate" data-id="${esc(dev.id)}" title="Show on plan" aria-label="Show on plan">${SVG.locate}</button>` : ""}<button class="small" data-act="selid" data-id="${esc(dev.id)}" title="Open the controller" aria-label="Open the controller">›</button></div>
-      <button class="link" data-act="partsconn" data-id="${esc(dev.id)}">${(this.s.partsHide || {})[dev.id] ? "Show" : "Hide"} connection to controller</button></div>`;
+  /** 0.15.11: a removal or "end the relationship" action (card footers, Device parts): icon and red label, and one grey
+   *  line under it that says what happens (visible, no hover text needed). */
+  _iact(a) {
+    // 0.15.12: noteHtml = a note that names something (built with nm(), already escaped)
+    const note = dfTerms(a.noteHtml || (a.note ? esc(a.note) : "")); // 0.15.16 (H14): DF terms marked
+    return `<div class="iactw"><button class="iact" data-act="${esc(a.act)}"${a.id ? ` data-id="${esc(a.id)}"` : ""}><ha-icon icon="${esc(a.icon)}"></ha-icon><span>${esc(a.label)}</span></button>${note ? `<small class="iactn">${note}</small>` : ""}</div>`;
+  },
+
+  /** 0.15.12 (D3): a virtual controller (no box: Node-RED, template or group devices), chosen in "What is it?". */
+  _virtual(d) {
+    return !!d && this._whatCur(this.deviceOpts[d.id]) === "buttons:virtual";
+  },
+
+  /** 0.15.12 (D3): a real box with parts on the plan can't leave the plan; its parts come off first (Unsplit, or
+   *  Remove parts). A virtual controller can (its parts stay where they act). */
+  _boxHeld(d) {
+    return !!d && !d.split && !d.loose && !!this.work && !this._virtual(d) && this._splitSpots(d.id).length > 0;
+  },
+
+  /** 0.15.12 (D3, D4): a held box's footer and Delete key. One part: Unsplit. 0.15.16 (H19): several parts: "Remove from
+   *  the plan" as on every device card (05b), the controller and its placed parts together (`_removeWithParts`). */
+  _partsOffAct(d) {
+    if (this._oneToOne(d.id)) {
+      const key = this._splitSpots(d.id)[0];
+      const part = this.byId.get(key);
+      return { act: "partoff", id: key, icon: "mdi:call-merge", label: "Unsplit…", noteHtml: `${nm(part ? part.name : "The part")} merges with ${esc(d.name)}, as one marker.` };
+    }
+    const n = this._splitSpots(d.id).length;
+    return { act: "remove", icon: "mdi:map-marker-remove-outline", label: "Remove from the plan", note: `Goes back to the Device Explorer with its ${n} part${n === 1 ? "" : "s"}. Undo brings it back.` };
+  },
+
+  /** 0.15.16 (H19): a controller leaves the plan with all its placed parts (they wait in its list of parts). Undo. */
+  _removeWithParts(id) {
+    const keys = this._splitSpots(id);
+    this._change(() => {
+      for (const k of keys) delete this.work.positions[k];
+      this._unbond(id);
+      delete this.work.positions[id];
+    });
+    for (const k of keys) {
+      const it = this.byId.get(k);
+      if (it && it.split) { this.byId.delete(k); this.devices = this.devices.filter((x) => x !== it); }
+    }
+  },
+
+  /** 0.15.11: does this controller have one controllable part (a 1:1 split, made in Advanced) or several? */
+  _oneToOne(ctrlId) {
+    const c = this.byId.get(ctrlId);
+    return ((c && this._partsOf(c)) || []).length <= 1;
+  },
+
+  /** 0.15.11, one way to take parts off the plan (John 9 Dec): parts of a controller with several become "Not placed"
+   *  (the split stays); a 1:1 part is Unsplit: the device takes back the part's light (type, size, colour as tuned at
+   *  the part), glued to its own marker. Undo brings everything back. Returns true for an Unsplit. */
+  _partsOff(keys) {
+    keys = keys.filter((k) => this.work.positions[k]);
+    if (!keys.length) return false;
+    const of = this.work.positions[keys[0]].of;
+    const one = keys.length === 1 && !!of && this._oneToOne(of);
+    this._change(() => {
+      // 0.15.12: a 1:1 part whose device is not on this plan (a virtual controller that left): the device comes back
+      // where its part was, so its light is never lost
+      const pp = this.work.positions[keys[0]] || {};
+      if (one && of && !this.work.positions[of] && this.byId.has(of)) this.work.positions[of] = { x: pp.x, y: pp.y, ...(pp.approx ? { approx: true } : {}) };
+      const cp = of && this.work.positions[of];
+      const L = pp.light;
+      if (one && cp && L) {
+        const light = { ...L };
+        for (const k of ["cx", "cy", "x1", "y1", "x2", "y2", "pts"]) delete light[k];
+        cp.light = light;
+      }
+      for (const k of keys) delete this.work.positions[k];
+    });
+    for (const k of keys) {
+      const it = this.byId.get(k);
+      if (it && it.split) { this.byId.delete(k); this.devices = this.devices.filter((x) => x !== it); }
+      if (this.s.sel === k) this.s.sel = of && this.byId.has(of) ? of : null;
+    }
+    return one;
   },
 
   /** "Part 2 of 2" for a placed part. */
@@ -554,6 +670,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const dev = this.byId.get(d.of);
     const parts = (dev && this._partsOf(dev)) || [];
     const i = parts.findIndex((e) => e.entity_id === d.entity_id);
-    return i >= 0 ? `Part ${i + 1} of ${parts.length}` : "";
+    // 0.15.12 (D1): "7 of 9" after the device's name; nothing for a 1:1 part
+    return i >= 0 && parts.length > 1 ? `${i + 1} of ${parts.length}` : "";
   },
 });

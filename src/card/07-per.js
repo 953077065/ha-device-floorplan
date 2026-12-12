@@ -288,6 +288,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
       // #100: one marker per device; its other sensors are in the popup.
       const lead = this._leadFor(item, ov, fits);
       if (!lead) return [];
+      // 0.15.20 (build B): a device of a drawn door or window shows on it (its colours, its lock, its popup)
+      if (!q && this._opEnts().has(lead)) return [];
       const st = hass.states[lead];
       const k = kindOf(lead, st);
       // 0.10.2: unavailable counts as an alert in Security (a silent sensor may be a threat).
@@ -512,6 +514,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const offE = (e) => (hass.states[e] || {}).state === "unavailable";
     const unavailable = item.bond ? (item.same_device ? (item.entities || []).length > 0 && (item.entities || []).every(offE) : (item.entities || []).some(offE)) : item.main_entity && devOffline(hass, item, this._rpT() != null);
     const pos = item.box || item;
+    // GN-1 (John 12 Dec 14:38): offline (or no longer in Home Assistant) comes before the battery: an unknown battery says nothing
+    if (!q && (unavailable || (this._rpT() == null && devGone(hass, item)))) return [this._offChip({ ...item, x: pos.x, y: pos.y }, name)];
     if (bat) {
       const st = hass.states[bat];
       const v = live(st) && num(st.state) ? Number(st.state) : null;

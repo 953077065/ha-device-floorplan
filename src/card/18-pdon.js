@@ -126,6 +126,7 @@ const ED_CSS = `
 .dfe .dhome { display:flex; flex-direction:column; gap:10px; margin: 4px 0 14px; }
 .dfe .dh { display:flex; align-items:center; gap:8px; font-size:15px; }
 .dfe .dh ha-icon { color: var(--primary-color); }
+.dfname { font-weight:400; } .dfname b { font-weight:700; } /* TX-1 (rule 31): the name as a logo */
 .dfe .dh .dv { font-size:12px; color: var(--secondary-text-color); padding:1px 7px; border-radius:10px; background: var(--secondary-background-color, #eee); }
 .dfe .dh a { margin-left:auto; font-size:13px; color: var(--primary-color); text-decoration:none; }
 .dfe .dsum { margin:0; display:flex; gap:8px; align-items:flex-start; font-size:13px; color: var(--secondary-text-color); --mdc-icon-size:18px; }
@@ -231,6 +232,7 @@ const MP_CSS = `
 .mp .mpc.cur { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4); opacity:1; text-decoration:none; }
 .mp h5 { margin:10px 0 4px; font-size:15px; font-weight:600; }
 .mp .mpfor { margin:6px 0 2px; font-size:13px; color: var(--secondary-text-color); }
+.mp .mpgo { margin:8px 0 4px; border:1px solid var(--primary-color, #03a9f4); background:transparent; color: var(--primary-color, #03a9f4); border-radius:16px; padding:6px 14px; font: inherit; font-size:13px; cursor:pointer; }
 .mp .mpr { display:block; padding:7px 0; border-bottom:1px solid var(--divider-color, rgba(0,0,0,.08)); }
 .mp .mpr.mpsw { display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer; }
 .mp .mpl { display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:4px; }

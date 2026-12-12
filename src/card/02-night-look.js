@@ -97,17 +97,136 @@ function polysOverlap(A, B) {
   return false;
 }
 
-/** Room shapes connected to a start room through overlaps (#111). */
-function shapeGroup(areas, startAid) {
+/** 0.15.9: how two rooms of a plan are connected, in one place for everything that passes between rooms (lamp light,
+ *  daylight, the comfort colours). 1 = open floor, 0.5 = a door, 0 = a wall.
+ *  - From the two shapes, as before: they overlap = open floor, they touch = a door, a gap = a wall. So rooms drawn
+ *    by hand keep their light exactly.
+ *  - From what the reading of the plan's picture found between two rooms (a.links: [room, room, "open" | "door",
+ *    the places of the openings as boxes in %]). Read rooms end at their wall faces and never overlap: they are
+ *    connected through their openings and the border line.
+ *  The stronger of the two counts. joints = the places of the openings as polygons: lit together with the rooms, so
+ *  the wall's thickness at a door or the hair between two rooms of one open space is no dark line.
+ *  a = { areas: { id: { shape } }, links }. Made once per payload. */
+const _roomLinks = new WeakMap();
+function roomLinks(a) {
+  let L = _roomLinks.get(a);
+  if (L) return L;
+  const areas = a.areas || {}, ok = (k) => !!areas[k] && Array.isArray(areas[k].shape) && areas[k].shape.length >= 3;
+  const key = (i, j) => (i < j ? `${i}|${j}` : `${j}|${i}`), read = new Map(), memo = new Map();
+  for (const l of a.links || []) if (Array.isArray(l) && l[0] !== l[1] && ok(l[0]) && ok(l[1])) read.set(key(l[0], l[1]), l);
+  const box = (q) => [[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]];
+  L = {
+    w(i, j) {
+      const k = key(i, j);
+      if (!memo.has(k)) {
+        const A = areas[i].shape, B = areas[j].shape, r = read.get(k);
+        memo.set(k, Math.max(polysOverlap(A, B) ? 1 : polysTouch(A, B) ? 0.5 : 0, r ? (r[2] === "open" ? 1 : 0.5) : 0));
+      }
+      return memo.get(k);
+    },
+    joints(i, j) {
+      const r = read.get(key(i, j));
+      return r ? (r[3] || []).filter((q) => Array.isArray(q) && q.length >= 4).map(box) : [];
+    },
+    /** Every read connection: [room, room, its joints]. */
+    all() {
+      return [...read.values()].map((l) => [l[0], l[1], L.joints(l[0], l[1])]);
+    },
+  };
+  _roomLinks.set(a, L);
+  return L;
+}
+
+/** Room shapes connected to a start room through open floor (#111; 0.15.9: by roomLinks when L is given, with the
+ *  joints between them; without L by overlaps alone, as before). */
+function shapeGroup(areas, startAid, L) {
   const ids = Object.keys(areas).filter((k) => areas[k].shape && areas[k].shape.length >= 3);
   if (!ids.includes(startAid)) return null;
   const seen = new Set([startAid]);
   const queue = [startAid];
+  const joints = [];
   while (queue.length) {
     const cur = queue.shift();
-    for (const k of ids) if (!seen.has(k) && polysOverlap(areas[cur].shape, areas[k].shape)) { seen.add(k); queue.push(k); }
+    for (const k of ids) if (!seen.has(k) && (L ? L.w(cur, k) === 1 : polysOverlap(areas[cur].shape, areas[k].shape))) { seen.add(k); queue.push(k); if (L) joints.push(...L.joints(cur, k)); }
   }
-  return [...seen].map((k) => areas[k].shape.map((q) => [q[0], q[1]]));
+  return [...seen].map((k) => areas[k].shape.map((q) => [q[0], q[1]])).concat(joints);
+}
+
+/** 0.15.9: a lamp in a room without a shape: the walls read from the plan's picture stop its light (wl = the plan's
+ *  walls, a mask w × h as a short text: run lengths, the first of 0s, one byte each, 255 = goes on, in base64).
+ *  The light flows: it reaches the floor whose way from the lamp, around the walls, is no longer than the glow is
+ *  wide. So a door lets it through, and furniture read as wall casts no hard shadow. Returns the floor reached as an
+ *  SVG path in the plan's 0 to 100 units (rows joined to boxes), for a clip; null without walls or for a lamp that
+ *  stands in a wall. ell = the lamp's glow, [{ x, y, rx, ry }] in %. */
+const _wallMasks = new Map();
+const _wallReach = new Map();
+function wallMask(wl) {
+  if (!wl || !wl.d || !(wl.w > 0) || !(wl.h > 0)) return null;
+  let M = _wallMasks.get(wl.d);
+  if (M) return M;
+  try {
+    const m = new Uint8Array(wl.w * wl.h), s = atob(wl.d);
+    let i = 0, cur = 0, n = 0;
+    for (let k = 0; k < s.length; k++) { const b = s.charCodeAt(k); n += b; if (b === 255) continue; if (cur) m.fill(1, i, i + n); i += n; n = 0; cur ^= 1; }
+    M = { w: wl.w, h: wl.h, m };
+  } catch (_e) { return null; }
+  if (_wallMasks.size > 6) { _wallMasks.clear(); _wallReach.clear(); }
+  _wallMasks.set(wl.d, M);
+  return M;
+}
+/** 0.15.10: one light for every lamp (John, 9 Dec): straight lines from the lamp, the first wall on the way stops them,
+ *  so a doorway lets a wedge of light through. The walls are the plan's walls as the Editor keeps them (read from the
+ *  picture, minus the rooms' shapes: furniture inside a room is no wall), the same with or without room shapes.
+ *  Returns the lit area as one SVG polygon path in the plan's 0 to 100 units (soft edges come from poolSvg), or null
+ *  without walls. ell = the lamp's glow, [{ x, y, rx, ry }] in %. */
+function wallSight(wl, cx, cy, ell, pass = null) {
+  const M = wallMask(wl);
+  if (!M || !ell || !ell.length) return null;
+  const { w, h, m } = M, sx = 100 / w, sy = 100 / h;
+  const R = Math.min(w, Math.max(...ell.map((e) => (Math.hypot(e.x - cx, (e.y - cy) * (h / w)) + e.rx) / sx)) * 1.15 + 2);
+  let x0 = Math.min(w - 1, Math.max(0, cx / sx)), y0 = Math.min(h - 1, Math.max(0, cy / sy));
+  const ck = `${wl.d.length}:${wl.d.slice(0, 24)}:${x0.toFixed(1)}:${y0.toFixed(1)}:${Math.round(R)}:${pass ? pass.key : ""}`;
+  // LI-1 (John 12 Dec 03:41-03:44): light passes a glass door, a window or an open door (pass.ops, plan %), only into a
+  // room defined on the other side (pass.rooms: shapes in plan %), and stays inside that room; no room there: it stops
+  const grid = (L) => (L || []).map((o) => ({ ax: o.x1 / sx, ay: o.y1 / sy, bx: o.x2 / sx, by: o.y2 / sy, t: Math.max(1.5, ((o.t || 1.2) / 100) * w * 0.75) }));
+  const ops = pass ? grid(pass.ops) : [], blk = pass ? grid(pass.block) : [];
+  const near = (L, x, y) => L.some((o) => { const dx = o.bx - o.ax, dy = o.by - o.ay, L2 = dx * dx + dy * dy || 1, u = ((x - o.ax) * dx + (y - o.ay) * dy) / L2; if (u < -0.02 || u > 1.02) return false; return Math.hypot(x - (o.ax + u * dx), y - (o.ay + u * dy)) <= o.t; });
+  const inOp = (x, y) => ops.some((o) => { const dx = o.bx - o.ax, dy = o.by - o.ay, L2 = dx * dx + dy * dy || 1, u = ((x - o.ax) * dx + (y - o.ay) * dy) / L2; if (u < -0.02 || u > 1.02) return false; return Math.hypot(x - (o.ax + u * dx), y - (o.ay + u * dy)) <= o.t; });
+  const roomAt = (x, y) => (pass ? pass.rooms.find((P) => inPoly(x * sx, y * sy, P)) || null : null);
+  if (_wallReach.has(ck)) return _wallReach.get(ck);
+  // LI-1: a closed solid door counts as wall, also where the picture draws its doorway open
+  const wallAt = (x, y) => { const X = Math.floor(x), Y = Math.floor(y); return X < 0 || Y < 0 || X >= w || Y >= h || m[Y * w + X] === 1 || (blk.length > 0 && near(blk, x, y)); };
+  // a lamp drawn on a wall line starts from the nearest floor beside it
+  if (wallAt(x0, y0)) { let best = null; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { if (wallAt(x0 + dx, y0 + dy)) continue; const d = dx * dx + dy * dy; if (!best || d < best[0]) best = [d, x0 + dx, y0 + dy]; } if (best) { x0 = best[1]; y0 = best[2]; } }
+  let out = null;
+  if (!wallAt(x0, y0)) {
+    const n = Math.max(180, Math.min(1080, Math.ceil(2 * Math.PI * R * 1.5))), f = (v) => +v.toFixed(2);
+    let d = "";
+    const home = roomAt(x0, y0);
+    for (let k = 0; k < n; k++) { const a = (2 * Math.PI * k) / n, ux = Math.cos(a), uy = Math.sin(a); let t = 0, via = null, crossing = false;
+      while (t < R) {
+        const px = x0 + ux * (t + 0.5), py = y0 + uy * (t + 0.5);
+        if (via) {
+          // past a glass opening: on only inside the room beyond (its own walls still stop it)
+          const op = inOp(px, py);
+          if (!op && (wallAt(px, py) || !inPoly(px * sx, py * sy, via))) break;
+        } else if (wallAt(px, py)) {
+          if (!ops.length || !inOp(px, py)) break;
+          crossing = true;
+        } else if (crossing) {
+          const r = roomAt(px, py);
+          if (!r || r === home) break;
+          via = r;
+        }
+        t += 0.5;
+      }
+      t = Math.min(R, t + 1); // one pixel more, so the light meets the wall's face
+      d += `${k ? "L" : "M"}${f((x0 + ux * t) * sx)},${f((y0 + uy * t) * sy)}`; }
+    out = `${d}Z`;
+  }
+  if (_wallReach.size > 200) _wallReach.clear();
+  _wallReach.set(ck, out);
+  return out;
 }
 
 /** One SVG (as a CSS url) for light pools, each clipped to its room's shape (#111). */
@@ -116,9 +235,13 @@ function poolSvg(pools, mode) {
   let body = "";
   pools.forEach((p, i) => {
     // #111: the light's connected room shapes (overlap = open, gap = wall); several polygons = their union.
-    const polys = p.shapes && p.shapes.length ? p.shapes : null;
+    // p.reach: the area the lamp sees, cut by the walls (0.15.10, every lamp once the plan has walls).
+    // 0.15.10: the light cut by the walls (p.reach, one polygon) has soft edges: a blurred mask, not a hard clip.
+    const polys = !p.reach && p.shapes && p.shapes.length ? p.shapes : null;
     const clip = polys ? `c${i}` : null;
     if (clip) defs += `<clipPath id="${clip}">${polys.map((sh) => `<polygon points="${sh.map((q) => `${q[0]},${q[1]}`).join(" ")}"/>`).join("")}</clipPath>`;
+    const soft = p.reach ? `s${i}` : null;
+    if (soft) { const sd = 0.35, r = p.ratio || 1.6; defs += `<filter id="f${i}" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="${sd} ${(sd * r).toFixed(2)}"/></filter><mask id="${soft}" maskUnits="userSpaceOnUse" x="-5" y="-5" width="110" height="110"><path d="${p.reach}" fill="#fff" filter="url(#f${i})"/></mask>`; }
     if (mode === "mask") {
       const L = Math.round(255 * (1 - 0.92 * p.b));
       defs += `<radialGradient id="g${i}"><stop offset="0" stop-color="rgb(${L},${L},${L})"/><stop offset="1" stop-color="#fff"/></radialGradient>`;
@@ -126,7 +249,7 @@ function poolSvg(pools, mode) {
       defs += `<radialGradient id="g${i}"><stop offset="0" stop-color="rgb(${p.rgb})" stop-opacity="${(0.9 * p.b).toFixed(2)}"/><stop offset="1" stop-color="rgb(${p.rgb})" stop-opacity="0"/></radialGradient>`;
     }
     const ells = p.ell.map((e) => `<ellipse cx="${e.x.toFixed(2)}" cy="${e.y.toFixed(2)}" rx="${e.rx.toFixed(2)}" ry="${e.ry.toFixed(2)}" fill="url(#g${i})"${mode === "mask" ? ' style="mix-blend-mode:multiply"' : ""}/>`).join("");
-    body += clip ? `<g clip-path="url(#${clip})">${ells}</g>` : ells;
+    body += clip ? `<g clip-path="url(#${clip})">${ells}</g>` : soft ? `<g mask="url(#${soft})">${ells}</g>` : ells;
   });
   const svg = mode === "mask"
     ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs>${defs}<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/>${body}</mask></defs><rect width="100" height="100" fill="#000" mask="url(#m)"/></svg>`
@@ -608,7 +731,7 @@ const XMAS_CSS = `@keyframes dfx-twinkle { 0%, 72% { opacity:1 } 80% { opacity:.
 if (!window.__dfcXmas) window.__dfcXmas = { svg: xmasSvg, bulbs: xmasBulbs, rooms: xmasRooms, cm: xmasCm, glow: xmasGlowCm, css: XMAS_CSS };
 
 // 0.14.9.6: the Floorplan Editor's night preview uses these, so it looks exactly like the card.
-if (!window.__dfcNight) window.__dfcNight = { pools: poolSvg, shapes: shapesSvg, group: shapeGroup, ell: shapeEllipses, rgb: colourRgb, inPoly, def: NIGHT_DEFAULT };
+if (!window.__dfcNight) window.__dfcNight = { pools: poolSvg, shapes: shapesSvg, group: shapeGroup, links: roomLinks, reach: wallSight, ell: shapeEllipses, rgb: colourRgb, inPoly, def: NIGHT_DEFAULT };
 if (!window.__dfcPic) window.__dfcPic = { html: picMarkup, sizeFlow: picSizeFlow, css: PIC_CSS, looks: PIC_LOOK };
 const PIC_OFF = new Set(["off", "unknown", "idle", "standby", "closed", "docked", "paused", "not_home", "unavailable"]);
 const STATIC_BASE = "/device_floorplan_static";
@@ -790,6 +913,24 @@ ha-card.dock-right { flex-direction: row; }
 .night, .ntint, .nglow, .nglow2 { position:absolute; inset:0; pointer-events:none; }
 .obar { position:absolute; height:7px; padding:0; margin:0; border:0; border-radius:4px; transform-origin:0 50%; cursor:pointer; z-index:2; box-sizing:border-box; overflow:hidden; background:transparent; }
 .obar.door { background:#4fc3f7; box-shadow:0 0 8px rgba(79,195,247,.85); }
+.box svg.ops { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:2; }
+/* AG-1 (John 12 Dec 14:20): the red glow of an alert breathes slowly; still with reduced motion */
+.box svg.ops .opag { animation: dfAgBreath 2.4s ease-in-out infinite; }
+@keyframes dfAgBreath { 0%, 100% { opacity: .2; } 50% { opacity: .75; } }
+@media (prefers-reduced-motion: reduce) { .box svg.ops .opag { animation: none; } }
+/* MO-1 (John 12 Dec 14:02): markers always above the drawn doors and windows (they are z-index 2) */
+.box .m, .box .chip, .box .epin, .box .gdev { z-index:3; }
+.box svg.opsm { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; } /* NL-1: with the picture */
+.box svg.ops .ophit { pointer-events:stroke; cursor:pointer; }
+/* 35 (John 12 Dec 11:37): what you read or tap on a drawn opening keeps its size on screen, as markers do */
+.box svg.ops .opfx { scale: calc(var(--dfc-ui, 1) * var(--dfzg, 1) / var(--dfz, 1)); }
+.box.nt svg.ops .dfbo0 { stop-color:#3d5689; } .box.nt svg.ops .dfbo1 { stop-color:#26355b; } /* SH-2: the shutter's open part at night */
+.box svg.ops circle.ophit { pointer-events:all; } /* LK-2: the lock badge's touch area */
+.opleg ha-icon { --mdc-icon-size:14px; margin-right:2px; }
+.opleg i { display:inline-block; width:18px; height:7px; border-radius:4px; margin-right:5px; vertical-align:middle; box-sizing:border-box; } /* the legend's swatch: a bar, as drawn (was 0 × 0) */
+.box svg.ops .opmis { animation: oppulse 1.2s ease-in-out infinite; }
+@keyframes oppulse { 50% { opacity:.35; } }
+@media (prefers-reduced-motion: reduce) { .box svg.ops .opmis { animation:none; } }
 .obar.shut { overflow:visible; }
 .obar.shut i { display:block; height:100%; background:#fff; border-radius:4px; box-shadow:0 0 0 1px rgba(0,0,0,.18), 0 0 6px rgba(0,0,0,.35); }
 .obar.shut.unk { border:2px dashed rgba(255,255,255,.75); opacity:.6; }
@@ -799,8 +940,8 @@ ha-card.dock-right { flex-direction: row; }
 @keyframes dfcBarAlert { 0%, 100% { box-shadow:0 0 4px rgba(255,87,34,.5); opacity:.75; } 50% { box-shadow:0 0 14px rgba(255,87,34,1); opacity:1; } }
 @media (prefers-reduced-motion: reduce) { .obar.alert { animation:none; } }
 .box svg.focus { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; fill: var(--dfc-focus-dim, var(--primary-background-color, #f2f2f2)); fill-opacity:.6; }
-.box .m, .box .chip, .box .applbl, .box .rdock, .box .epin, .box .gdev { scale: calc(var(--dfc-ui, 1) / var(--dfz, 1)); }
-.box .room { scale: calc(var(--dfc-ui-room, var(--dfc-ui, 1)) / var(--dfz, 1)); }
+.box .m, .box .chip, .box .applbl, .box .rdock, .box .epin, .box .gdev { scale: calc(var(--dfc-ui, 1) * var(--dfzg, 1) / var(--dfz, 1)); }
+.box .room { scale: calc(var(--dfc-ui-room, var(--dfc-ui, 1)) * var(--dfzg, 1) / var(--dfz, 1)); }
 /* 0.14.9.41 zoom: the plan grows inside its frame; markers keep their size (/ --dfz); Fit while zoomed. */
 .fr.zoomable { touch-action: pan-x pan-y; } .fr.zoomable.zd { overflow: hidden; touch-action: none; }
 .fr .zfit { display: none; position: absolute; right: 8px; bottom: 8px; z-index: 6; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--divider-color, rgba(0,0,0,.12)); background: color-mix(in srgb, var(--card-background-color, #fff) 92%, transparent); color: var(--primary-text-color); box-shadow: 0 2px 8px rgba(0,0,0,.2); align-items: center; justify-content: center; padding: 0; cursor: pointer; --mdc-icon-size: 20px; }
@@ -896,7 +1037,7 @@ svg.lines path.elbow { fill:none; stroke:#26a69a; stroke-width:2; }
 .epin { position:absolute; transform:translate(-50%,-50%); width:32px; height:32px; box-sizing:border-box; border-radius:50%; display:flex; align-items:center; justify-content:center; background: var(--card-background-color, #fff); border: 2px solid var(--energy-grid-consumption-color, #488fc2); color: var(--primary-text-color, #222); box-shadow: 0 1px 4px rgba(0,0,0,.25); pointer-events:none; z-index:2; }
 .epin.source { border-color: var(--energy-solar-color, #ff9800); }
 .epin.battery { border-color: var(--energy-battery-out-color, #4db6ac); }
-.epin ha-icon { --mdc-icon-size:18px; }
+.epin ha-icon { --mdc-icon-size:18px; } .epin::before { content:""; position:absolute; inset:-6px; border-radius:inherit; } /* 35: 44 px touch area */
 .epin.dummy { border-style: dashed; }
 .epin.val { width:auto; min-width:32px; padding:0 9px 0 6px; border-radius:16px; gap:4px; font-size:12px; font-weight:600; white-space:nowrap; }
 .room .rage.epw { color: var(--energy-grid-consumption-color, #488fc2); font-weight:600; }
@@ -1047,7 +1188,7 @@ svg.lines path.elbow { fill:none; stroke:#26a69a; stroke-width:2; }
 .bar.oacts button { position:relative; }
 .bar.oacts .odot { position:absolute; top:4px; right:6px; width:8px; height:8px; border-radius:50%; }
 .bar.oacts .obadge { margin-left:6px; font-style:normal; font-size:11px; font-weight:600; line-height:1.5; padding:0 6px; border-radius:8px; background: var(--primary-color, #03a9f4); color:#fff; }
-.room.ctap { pointer-events:auto; cursor:pointer; }
+.room.ctap { pointer-events:auto; cursor:pointer; } .room.ctap::before { content:""; position:absolute; inset: min(0px, calc(50% - 22px)) -8px; } /* 35 */
 .rbhint { margin-top:8px; font-size:12px; color: var(--secondary-text-color); }
 .rdock { position:absolute; transform: translate(-50%,-50%); width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; background: var(--card-background-color, #fff); color: var(--secondary-text-color); box-shadow: 0 1px 3px rgba(0,0,0,.3); --mdc-icon-size:14px; pointer-events:none; }
 .m.robot { z-index:3; }
@@ -1071,7 +1212,7 @@ svg.lines line.hub { stroke: var(--dfc-accent); stroke-width:1.6; stroke-dasharr
 .m .ic { width: var(--dfc-size); height: var(--dfc-size); border-radius:50%; display:flex; align-items:center; justify-content:center; background: var(--card-background-color, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.35); --mdc-icon-size: calc(var(--dfc-size) * .55); border: 2px solid transparent; transition: box-shadow .2s, background .2s, transform .1s; position:relative; }
 .m:active .ic { transform: scale(.94); }
 /* 0.11 (#9): every marker is easy to hit: at least 44 px, invisible, also when it shows text only; its value label is tappable too. */
-.m::before { content:""; position:absolute; left:50%; top:50%; width:max(44px, 100%); height:max(44px, 100%); transform:translate(-50%, -50%); border-radius:50%; }
+.m::before { content:""; position:absolute; inset: min(-8px, calc(50% - 22px)); border-radius:50%; } /* 35: centred, at least 44 px and 8 px around */
 .m .val { pointer-events:auto; }
 .m.on .ic { border-color: var(--dfc-c, var(--dfc-accent)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dfc-c, var(--dfc-accent)) 25%, transparent), 0 1px 6px rgba(0,0,0,.35); }
 .m.light.on .ic { background: color-mix(in srgb, var(--dfc-lc, #ffc107) 22%, var(--card-background-color, #fff)); color: color-mix(in srgb, var(--dfc-lc, #ffc107) 80%, #000 12%); box-shadow: 0 0 16px 2px color-mix(in srgb, var(--dfc-lc, #ffc107) 55%, transparent); border-color: var(--dfc-lc, #ffc107); }
@@ -1137,7 +1278,7 @@ ha-card.ov-security .m.unavail .ic { opacity:1; border-color: var(--error-color,
 .m.net.unavailable .ic { opacity:.8; }
 .m.net.szm .ic { width: max(14px, calc(var(--dfc-size) * .85)); height: max(14px, calc(var(--dfc-size) * .85)); --mdc-icon-size: calc(var(--dfc-size) * .47); border-width:2px; }
 .m.net.szs .ic { width: max(14px, calc(var(--dfc-size) * .6)); height: max(14px, calc(var(--dfc-size) * .6)); --mdc-icon-size: max(9px, calc(var(--dfc-size) * .36)); border-width:2px; }
-.m.net.szs::before { content:""; position:absolute; inset:-6px; } /* small mark, same touch area */
+/* (a small network mark keeps the markers' touch area, 35) */
 .m.net.szs.square .ic { border-radius:5px; }
 .m.net img.nbm { width: var(--mdc-icon-size); height: var(--mdc-icon-size); object-fit:contain; filter: brightness(0) invert(1); }
 .m.net b.nbm { font: 800 calc(var(--mdc-icon-size) * .9)/1 system-ui, sans-serif; letter-spacing:-.5px; }
@@ -1161,7 +1302,7 @@ ha-card.ov-security .m.unavail .ic { opacity:1; border-color: var(--error-color,
 .dock .pen { position:static; box-shadow:none; margin-left:6px; }
 .pen { position:absolute; top:8px; left:8px; z-index:6; display:flex; align-items:center; gap:6px; border:0; border-radius:16px; padding:6px 12px 6px 9px; background: var(--primary-color, #03a9f4); color:#fff; font: inherit; font-size:13px; font-weight:500; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.3); --mdc-icon-size:16px; }
 .names-off .tip { display:none; }
-.m:hover, .chip:hover { z-index:3; }
+.m:hover, .chip:hover { z-index:5; }
 .m:focus-visible .ic, .chip:focus-visible { outline: 3px solid var(--dfc-accent); outline-offset: 2px; }
 /* 0.8.2 Overlay Bar Reloaded: one bar as long as the plan (with its frame); buttons scroll inside it. */
 .dockrow { display:flex; align-items:center; gap:8px; padding: 10px 0 12px; box-sizing:border-box; align-self:flex-start; flex:none; }
@@ -1356,7 +1497,7 @@ canvas.heat { position:absolute; inset:0; width:100%; height:100%; pointer-event
 .icard .iopen { border:0; background:transparent; color: var(--dfc-accent); font:inherit; font-weight:600; cursor:pointer; padding:6px 4px; min-height:36px; }
 .applbl.att { border-color: rgba(251,140,0,.85); box-shadow: 0 0 0 0 rgba(251,140,0,.5), 0 2px 8px rgba(0,0,0,.2); animation: dfatt 2.4s ease-in-out infinite; }
 @keyframes dfatt { 0%,100% { box-shadow: 0 0 0 0 rgba(251,140,0,0), 0 2px 8px rgba(0,0,0,.2); } 50% { box-shadow: 0 0 0 4px rgba(251,140,0,.22), 0 0 14px rgba(251,140,0,.35); } }
-.applbl::after, .m::before, .chip::before { content:''; position:absolute; inset:-8px; border-radius:inherit; }
+.applbl::after, .chip::before { content:''; position:absolute; inset:-8px; border-radius:inherit; }
 .m.ghost, .chip.ghost { opacity:.5; }
 .m.ghost .ic, .chip.ghost { outline: 1.5px dashed var(--secondary-text-color, #888); outline-offset: 2px; }
 .m.sel .ic, .chip.sel { outline: 2px solid var(--dfc-accent); outline-offset: 3px; animation: dfsel 1.6s ease-in-out infinite; }
@@ -1452,6 +1593,49 @@ svg.lines line.hl { stroke-width: 4 !important; opacity: 1 !important; }
 .cov .nm small { display:block; color: var(--secondary-text-color); font-size:12px; }
 .cov button, .covall button { width:34px; height:34px; border-radius:50%; border:1px solid var(--divider-color); background: var(--card-background-color,#fff); color: var(--primary-text-color); cursor:pointer; display:flex; align-items:center; justify-content:center; --mdc-icon-size: 20px; padding:0; }
 .cov input[type=range] { width: 90px; accent-color: var(--dfc-accent); }
+/* PP-1: the door / window popup (mockup opening-popup-v2) */
+.popin.oppop { width: min(460px, 100%); gap: 12px; }
+.oppop .ophead { display:flex; align-items:flex-start; gap:8px; } .oppop .ophead > span { flex:1; min-width:0; display:flex; flex-direction:column; } .oppop .ophead small { font-size:12px; color: var(--secondary-text-color); } .oppop .ophead b { font-size:18px; font-weight:500; }
+.oppop .ophead button { border:0; background:transparent; color: var(--secondary-text-color); font-size:22px; cursor:pointer; line-height:1; padding:2px 6px; }
+.oppop .opheadl { text-align:center; display:flex; flex-direction:column; gap:2px; } .oppop .opheadl b { font-size:21px; font-weight:500; } .oppop .opheadl small { font-size:12.5px; color: var(--secondary-text-color); display:flex; align-items:center; justify-content:center; gap:3px; --mdc-icon-size:15px; }
+/* FT-1 (John 12 Dec 18:58): the popup fits the card without scrolling: the frame gives way first (186 px, at least 96) */
+.popin.oppop > * { flex-shrink:0; } .popin.oppop > .opfr { flex: 0 1 186px; min-height: 96px; }
+.oppop .opfr { display:flex; gap:6px; padding:8px; border-radius:18px; background: var(--secondary-background-color, rgba(127,127,127,.12)); }
+.oppop .ophalf { position:relative; flex:1; height:auto; border-radius:12px; overflow:hidden; background: linear-gradient(135deg, #dcefff, #a9d3f5); }
+.oppop.nt .ophalf { background: linear-gradient(135deg, #3d5689, #26355b); } /* SH-2: as the plan, light blue by day, dark blue in the evening look */
+.oppop .opsl { position:absolute; left:0; right:0; top:0; background: repeating-linear-gradient(180deg, #6a7077 0 7px, #80868d 7px 9px) left bottom; transition: height .35s; } /* PP-3: the slats hang from the moving edge, so the whole shutter moves (as on the plan, OB-8) */
+.oppop .opedge { position:absolute; left:0; right:0; height:5px; background:#b5bac0; transition: top .35s; }
+.oppop .ophd { position:absolute; left:50%; width:34px; height:34px; margin-left:-17px; border-radius:50%; background:#fff; color:#2b3340; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,.45); pointer-events:none; --mdc-icon-size:20px; transform: translateY(-50%); transition: top .35s; }
+.oppop .shrng { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:ns-resize; writing-mode: vertical-lr; direction: rtl; touch-action:none; }
+.oppop .opshs { display:flex; gap:14px; } .oppop .opsh { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
+.oppop .opshn { display:flex; align-items:center; justify-content:space-between; gap:6px; border:0; background:transparent; color: var(--primary-text-color); font: inherit; font-size:14px; text-align:left; padding:0; cursor:pointer; --mdc-icon-size:20px; } .oppop .opshn > span { display:flex; flex-direction:column; min-width:0; } .oppop .opshn small { font-size:12.5px; color: var(--secondary-text-color); } .oppop .opshn small.on { color: var(--dfc-accent, #03a9f4); } .oppop .opshn ha-icon { color: var(--dfc-accent, #03a9f4); }
+.oppop .opsb { display:flex; gap:6px; } .oppop .opsb button, .oppop .opboth button { flex:1; border:0; border-radius:12px; padding:7px 0; background: var(--secondary-background-color, rgba(127,127,127,.12)); color: var(--primary-text-color); cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px; font: inherit; font-size:13px; --mdc-icon-size:18px; }
+.oppop .opboth button { padding:7px 0; } .oppop .oplbl { font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; color: var(--secondary-text-color); margin-bottom:-4px; } .oppop .opboth { display:flex; gap:8px; }
+.oppop .oplk2 { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:14px; background: var(--secondary-background-color, rgba(127,127,127,.12)); --mdc-icon-size:22px; } .oppop .opln { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; border:0; background:transparent; color: var(--primary-text-color); font: inherit; font-size:14px; cursor:pointer; padding:0; text-align:left; } .oppop .opln small { font-size:12.5px; color: var(--secondary-text-color); }
+.oppop .oplk2 ha-icon.lkon { color:#43a047; } .oppop .oplk2 ha-icon.lkoff { color:#e69500; } /* LK-2 */
+.oppop .oplb { border:0; border-radius:14px; padding:8px 14px; background: var(--dfc-accent, #03a9f4); color: var(--text-primary-color, #fff); font: inherit; font-size:13px; cursor:pointer; }
+.oppop .opsens { border-top: 1px solid var(--divider-color); padding-top:8px; } .oppop .opsens summary { list-style:none; display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; } .oppop .opsens summary::-webkit-details-marker { display:none; } .oppop .opsens summary > span:nth-child(2) { flex:1; display:flex; flex-direction:column; } .oppop .opsens summary small { font-size:12.5px; color: var(--secondary-text-color); }
+.oppop .opsi { width:28px; height:28px; border-radius:8px; background: var(--secondary-background-color, rgba(127,127,127,.12)); display:flex; align-items:center; justify-content:center; --mdc-icon-size:16px; } .oppop .opsens[open] .ch { transform: rotate(180deg); }
+.oppop .opsr { display:flex; align-items:center; gap:8px; width:100%; border:0; border-top:1px solid var(--divider-color); background:transparent; color: var(--primary-text-color); font: inherit; font-size:14px; padding:8px 2px; cursor:pointer; text-align:left; --mdc-icon-size:16px; } .oppop .opsr span { flex:1; } .oppop .opsr small { font-size:12.5px; color: var(--secondary-text-color); } .oppop .opsr small.on, .oppop .opsr ha-icon.on { color: var(--dfc-accent, #03a9f4); } .oppop .opsr ha-icon.ok { color: var(--success-color, #43a047); }
+.oppop .opsens > .opsr:first-child { border-top:0; }
+/* FM-1: Shutter · Inside, one frame at a time */
+.oppop .optabs { display:flex; gap:4px; padding:3px; border-radius:12px; background: var(--secondary-background-color, rgba(127,127,127,.12)); align-self:center; }
+.oppop .optabs button { border:0; background:transparent; color: var(--secondary-text-color); font: inherit; font-size:14px; padding:6px 16px; border-radius:9px; cursor:pointer; }
+.oppop .optabs button.on { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 1px 3px rgba(0,0,0,.18); font-weight:500; }
+/* IC-1 (John 12 Dec 16:00): curtains and roller blinds inside, in the same frame as the shutters */
+.oppop .opin { margin-bottom:2px; }
+.oppop .opin .cvr .opsl { background: rgba(232,226,214,.82); background-position: unset; } /* light filtering: the window shows through */
+.oppop .opin.dark .cvr .opsl { background: #ddd4c4; }
+.oppop .opin .cvr .opedge { background:#b7ab98; }
+.oppop .opin .oprod { position:absolute; left:0; right:0; top:0; height:7px; background:#9a9da2; z-index:1; }
+.oppop .opin .cvc .opsl { top:7px; bottom:0; height:auto; transition: width .35s; background: repeating-linear-gradient(90deg, #a99c86 0 3px, #dcd0ba 3px 9px, #b8ab95 9px 12px) left top; opacity:.95; }
+.oppop .opin.dark .cvc .opsl { background: repeating-linear-gradient(90deg, #5f584c 0 3px, #8a8172 3px 9px, #6d665a 9px 12px) left top; opacity:1; }
+.oppop .opin .cvc.l .opsl { background-position: right top; } /* the folds hang from the moving edge, so the whole curtain moves */
+.oppop .opin .cvc.r .opsl { left:auto; right:0; background-position: left top; }
+.oppop .opin .cvc .ophd { top:50%; margin-top:-17px; margin-left:0; transform: translateX(-50%); transition: left .35s, right .35s; }
+.oppop .opin .cvc.r .ophd { left:auto; transform: translateX(50%); }
+.oppop .shrng.h { writing-mode: horizontal-tb; cursor: ew-resize; }
+@media (prefers-reduced-motion: reduce) { .oppop .opsl, .oppop .opedge, .oppop .ophd { transition:none; } }
 .covall { display:flex; align-items:center; gap:8px; justify-content:flex-end; font-size:13px; color: var(--secondary-text-color); }
 .conn-list button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; border:0; background:transparent; color:inherit; font: inherit; font-size:14px; padding: 8px 4px; border-bottom: 1px solid var(--divider-color); cursor:pointer; text-align:left; }
 .conn-list button small { color: var(--secondary-text-color); font-size:12px; }

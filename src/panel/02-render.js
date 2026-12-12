@@ -143,8 +143,18 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return (dz || st).getBoundingClientRect();
   },
 
+  /** 0.15.14 (H1): a draw that fails says so (console, a notice with Reload) instead of leaving a stale screen. */
   _renderNow() {
     if (!this._app) return;
+    try {
+      this._renderNow0();
+    } catch (err) {
+      console.error("Device Floorplan:", err);
+      if (!this.shadowRoot.getElementById("dferr")) this._app.insertAdjacentHTML("beforeend", `<div class="toast" id="dferr" role="alert"><span>Something went wrong while drawing the Editor.</span><button data-act="pagereload">Reload</button></div>`);
+    }
+  },
+
+  _renderNow0() {
     this._syncSplit();
     requestAnimationFrame(() => this._fitPop());
     const sideEl = this.shadowRoot.querySelector(".sidecol");
@@ -159,13 +169,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const vsTop = (this.shadowRoot.getElementById("vscroll") || {}).scrollTop || 0; // test12: keep a tall plan's scroll
     const tabsL = (this.shadowRoot.querySelector(".tabs") || {}).scrollLeft || 0; // 0.15: the plan tabs scroll sideways
     // 0.14.9.10: dialogs, full pages and pop-overs keep their scroll across a redraw (a tick no longer jumps up).
-    const KEEP = ".modal, .modal .dialog, .welcome, .welcome .dialog, .menu.appset, .menu.flmenu, .layerpop, .mkhelp";
+    const KEEP = ".modal, .modal .dialog, .welcome, .welcome .dialog, .menu.appset, .menu.flmenu, .layerpop, .mkhelp, .shbox.qg";
     // 0.15.7: every scrolled element inside them too (a list that scrolls on its own, like the review's), found
     // again by its place in the page, so a new scroll area never needs adding here.
     const path = (e) => { const p = []; for (let x = e; x && x !== this._app; x = x.parentElement) p.unshift([...x.parentElement.children].indexOf(x)); return p.join("/"); };
     const keep = new Map();
     for (const r of this.shadowRoot.querySelectorAll(KEEP)) for (const e of [r, ...r.querySelectorAll("*")]) if (e.scrollTop) keep.set(path(e), [e.className, e.scrollTop]);
     this._app.innerHTML = this._html();
+    this._qgPlace();
+    this._wnBind();
     if (keep.size) for (const r of this.shadowRoot.querySelectorAll(KEEP)) for (const e of [r, ...r.querySelectorAll("*")]) { const k = keep.get(path(e)); if (k && k[0] === e.className) e.scrollTop = k[1]; }
     this._fitHeader();
     const tabsEl = this.shadowRoot.querySelector(".tabs");
@@ -222,9 +234,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (this._scrollOpts) {
+      // 0.15.8: the section is a shortcut card (.scut) since 0.15; the old selector found nothing, so the list
+      // never moved. The side column is what scrolls, under its sticky top. "top" = the section was closed from
+      // the notice: back to the top of the list.
+      const top = this._scrollOpts === "top", g = this.shadowRoot.querySelector(".scut.opts"), side = this.shadowRoot.querySelector(".sidecol") || this.shadowRoot.querySelector(".side");
       this._scrollOpts = false;
-      const g = this.shadowRoot.querySelector(".grp.opts");
-      if (g) g.scrollIntoView({ block: "start" });
+      if (top) for (const el of this.shadowRoot.querySelectorAll(".sidecol, .side")) el.scrollTop = 0; // whichever scrolls
+      else if (g && side) {
+        const st = side.querySelector(".stick");
+        side.scrollTop += g.getBoundingClientRect().top - side.getBoundingClientRect().top - (st ? st.offsetHeight : 0) - 6;
+      }
     }
     // Back to the list: the row you came from gets the focus (and stays in view).
     if (this._fromRow && !this.s.sel) {
@@ -244,7 +263,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (!k) return null;
       if (k === "two") return (d) => d.conns.length > 1;
       if (k === "bond") return (d) => !!this._bondOf(d.id) || !!(d.parts && d.parts.length);
-      if (k === "stack" || k === "ph") return null;
+      if (k === "stack" || k === "ph" || k.startsWith("dw:") || k.startsWith("ly:")) return null; // Doors & windows: _dwFocus; layers: labels only
       if (k.startsWith("c:")) return (d) => (d.conns.length ? d.conns : ["other"]).slice(0, 2).includes(k.slice(2));
       const want = k.slice(2);
       return (d) => {
@@ -342,6 +361,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _sizeViewport() {
     this._fitHeader();
+    this._qgPlace();
+    this._wnBind();
     const plan = this._plan();
     if (!this._vp || !plan) return;
     const canvas = this._vp.parentElement;
@@ -456,7 +477,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (box.firstChild) return;
     await this._flushSave();
     const card = document.createElement("device-floorplan-card");
-    card.setConfig({ type: "custom:device-floorplan-card", plan: this.s.planId });
+    card.setConfig({ type: "custom:device-floorplan-card", plan: this.s.planId, live: { openings_as: "realistic" } });
     card.hass = this._hass;
     box.appendChild(card);
   },
@@ -464,23 +485,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   /** 0.14.9.14: the one status look (ok = done, warn = needs attention, off = not yet). */
   _stat(kind, text, tip = "") {
     const ic = kind === "ok" ? SVG.okring : `<span class="stati">${kind === "warn" ? "!" : ""}</span>`;
-    return `<span class="stat ${kind}"${tip ? ` title="${esc(tip)}"` : ""}>${ic}<span>${esc(text)}</span></span>`;
+    return `<span class="stat ${kind}"${tip ? ` title="${esc(tip)}"` : ""}>${ic}<span>${dfTerms(esc(text))}</span></span>`; // TX-1: a shared piece
   },
 
   /** The scale's status, in one wording (Measurements panel; the toolbar only while the panel is hidden). */
   _scaleStat() {
     const sc = this._scale();
-    const n = ((this.work && this.work.refs) || []).length;
     if (!sc.x) return this._stat("off", "Not measured");
-    const d = sc.h && sc.v ? Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2) : 0;
-    if (d > 0.05) return this._stat("warn", `Horizontal and vertical differ by ${Math.round(d * 100)} %: the picture may be stretched`, "Measure again with longer lines, or Fix proportions");
-    if (n === 1) return this._stat("warn", `Scale set · add a ${sc.h ? "vertical" : "horizontal"} measurement`);
-    return this._stat("ok", "Scale set · horizontal + vertical");
+    // 0.15.7: what has been achieved, and nothing else. A second measurement is optional and two scales that differ
+    // are information (the Scale difference row), so neither is a warning.
+    return sc.h && sc.v ? this._stat("ok", "Both directions measured") : "";
   },
 
   _iconHtml(d) {
     if (d.demoIcon) return `<ha-icon icon="${d.demoIcon}"></ha-icon>`;  // the marker guide's examples
     if (d.split && d.as && d.as !== "other") return `<ha-icon icon="${{ light: "mdi:lightbulb", switch: "mdi:toggle-switch-variant", fan: "mdi:fan" }[d.as]}"></ha-icon>`;
+    // 0.15.10: a controller with parts on the plan shows as a controller, unless its type was chosen by hand
+    if (this._isController && this._isController(d)) return `<ha-icon icon="mdi:light-switch"></ha-icon>`;
     const fb = (GROUPS[d.category || d.group] || GROUPS.other)[1];
     const ent = this.mainEntity[d.id] || d.main_entity;
     // 0.15: "What is it?" sets the icon when the leading entity isn't that kind of thing (a printer led by a sensor).
@@ -522,7 +543,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       : vcmp(this.backendVersion, VERSION) > 0
         ? `<div class="restartbar">${this._stat("warn", RELOAD_MSG)} <button class="btn" data-act="pagereload">Reload page</button></div>`
         : `<div class="restartbar">${this._stat("warn", RESTART_MSG)}</div>`;
-    return `${this._headerHtml(false)}${restart}<div class="body"><div class="lcol">${noImage ? "" : this._toolbarHtml()}${this._guideHtml()}
-      <main>${this._planHtml()}</main></div>${noImage ? "" : this._sideHtml()}</div>${this._toastHtml()}${this._modalHtml()}${this._menuHtml()}`;
+    return `${this._headerHtml(false)}${restart}<div class="body"><div class="lcol">${noImage ? "" : this._toolbarHtml()}
+      <main>${this._planHtml()}</main></div>${noImage ? "" : this._sideHtml()}</div>${this.s.wn === "first" ? this._wnHtml() : ""}${noImage ? "" : this._qgHtml()}${this._toastHtml()}${this._modalHtml()}${this._menuHtml()}`;
   },
 });

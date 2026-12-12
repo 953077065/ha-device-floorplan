@@ -3,6 +3,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   // --------------------------------------------------------------- events
   _bindRoot() {
     const root = this.shadowRoot;
+    // 0.15.14 (H1): once per element. A reload (HA's connection back after a hidden tab) runs _init again, and
+    // listeners bound twice made every toggle undo itself.
+    if (this._bound) return;
+    this._bound = true;
     root.addEventListener("click", (e) => this._onClick(e));
     root.addEventListener("change", (e) => this._onChange(e));
     root.addEventListener("dblclick", (e) => {
@@ -22,6 +26,22 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const r = e.target.closest && e.target.closest("[data-hxrow]");
       if (r) hxHi(r.dataset.hxrow);
     });
+    // 0.15.13: Doors & windows: a row or a chip lights its opening up on the plan; a device row its marker too (D-16).
+    // 0.15.15 (D-17): only a real pointer movement changes it: content that slides under a still pointer (a group gone
+    // after Assign) is not hovered.
+    root.addEventListener("pointermove", (e) => {
+      if (this.s.tool !== "doors" || !e.target.closest) return;
+      if (this._dwLastPt && Math.abs(this._dwLastPt[0] - e.clientX) + Math.abs(this._dwLastPt[1] - e.clientY) < 2) return;
+      this._dwLastPt = [e.clientX, e.clientY];
+      const h = e.target.closest("[data-dwhl]"), dv = e.target.closest("[data-dwdev]"), pt = e.target.closest("[data-dwpart]");
+      const v = h ? h.dataset.dwhl : null, k = dv ? dv.dataset.dwdev : null, pa = pt ? pt.dataset.dwpart : null;
+      if (v !== (this.s.dwHl || null) || k !== (this.s.dwHlDev || null) || pa !== (this.s.dwPart || null)) {
+        this.s.dwHl = v;
+        this.s.dwHlDev = k;
+        this.s.dwPart = pa; // the 0.15.21 leftover: a device row lights its part of the opening
+        this._renderOverlay();
+      }
+    });
     root.addEventListener("pointerout", (e) => {
       const r = e.target.closest && e.target.closest("[data-hxrow]");
       if (r && !(e.relatedTarget && r.contains(e.relatedTarget))) hxHi(null);
@@ -38,6 +58,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     root.addEventListener("dragstart", (e) => this._onDragStart(e));
     root.addEventListener("dragover", (e) => {
       if (!e.target.closest) return;
+      // S-1: a device dragged between the groups of an opening (HA's shuffle)
+      if (this._dwMvDrag) {
+        const g = e.target.closest("[data-dwgrp]");
+        for (const q of this.shadowRoot.querySelectorAll(".dwgrp.over")) if (q !== g) q.classList.remove("over");
+        if (g && this._dwOpEl(g) === this._dwMvDrag.op) {
+          e.preventDefault();
+          g.classList.add("over");
+        }
+        return;
+      }
       if (e.target.closest("[data-vp]")) {
         e.preventDefault();
         // Dragging a device from the list and holding it over a marker of the same kind bonds them (#40).
@@ -45,6 +75,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           if (!this._listHover || this._listHover.id !== this._listDrag.dev) this._listHover = { id: this._listDrag.dev };
           this._bondHover(this._listHover, e.clientX, e.clientY);
         }
+        // 0.15.3: a room name from the list shows its target mark and help lines while it is over the plan
+        if (this._listDrag && this._listDrag.room && !EPTS[this._listDrag.room]) this._rdShow(this._pt(e), e.altKey, this._listDrag.room);
+        // 0.15.14 (D-8): Doors & windows: the opening under the pointer lights up, or "New opening here"
+        if (this._listDrag && this._listDrag.dev && this.s.tool === "doors") {
+          try { e.dataTransfer.dropEffect = "move"; } catch (_e) { /* fine */ }
+          this._dwDragOver(this._pt(e));
+        }
+      } else {
+        if (this._listDrag && this._listDrag.room) this._rdHide();
+        if (this.s.dwDropOp || this.s.dwDropAt) this._dwDragOver(null);
       }
       const drop = e.target.closest("[data-drop]");
       if (drop) {
@@ -52,11 +92,28 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         drop.classList.add("over");
       }
     });
+    root.addEventListener("dragend", () => {
+      if (this._dwMvDrag) {
+        this._dwMvDrag = null;
+        for (const q of this.shadowRoot.querySelectorAll(".dwgrp.over")) q.classList.remove("over");
+      }
+      this._rdHide(); // 0.15.3: a drag given up leaves no help lines behind
+      if (this.s.dwDropOp || this.s.dwDropAt) this._dwDragOver(null);
+    });
     root.addEventListener("dragleave", (e) => {
       const drop = e.target.closest && e.target.closest("[data-drop]");
       if (drop) drop.classList.remove("over");
     });
     root.addEventListener("drop", (e) => {
+      if (this._dwMvDrag) {
+        const g = e.target.closest && e.target.closest("[data-dwgrp]"), m = this._dwMvDrag;
+        this._dwMvDrag = null;
+        if (g && this._dwOpEl(g) === m.op) {
+          e.preventDefault();
+          this._dwMv(m.op, m.key, g.dataset.dwgrp);
+        }
+        return;
+      }
       const drop = e.target.closest && e.target.closest("[data-drop]");
       if (drop) {
         e.preventDefault();
@@ -145,6 +202,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (t.id === "q") {
       this.s.q = t.value;
       this._fresh = null;
+      this._render();
+    } else if (t.id === "dwq") {
+      this.s.dwQ = t.value; // 0.15.15 (D-26): search the devices by name in an opening's card
       this._render();
     } else if (t.id === "ftq") {
       this.s.ftq = t.value;
@@ -308,11 +368,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (Object.keys(u).length) ph.uses = u;
         else delete ph.uses;
       });
-      return;
-    }
-    if (act === "openlink") {
-      const pos = this.work.positions[this.s.sel];
-      if (pos && t.value) this._change(() => (pos.opening = { link: t.value, side: 1 }));
       return;
     }
     if (act === "pichl" || act === "pichlcol") {
@@ -556,10 +611,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     } else if (act === "aishare") {
       if (this.s.dialog) this.s.dialog.on = t.checked;
       this._render();
-    } else if (act === "guidebox") {
-      this.s.guide = t.checked;
-      lsSet("guide", t.checked);
-      this._render();
     } else if (act === "setupchk") {
       const f = this.s.setup;
       const list = f[t.dataset.key];
@@ -573,8 +624,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     } else if (act === "roomdev") {
       // Show devices (Mark rooms) = the Devices layer of this step.
       this.s.layers = { ...this.s.layers, roomdev: t.checked };
-      lsSet("layers", this.s.layers);
       this._render();
+    } else if (act === "dwfo") {
+      this._dwEdit("fo", t.value, null, null); // FO-1
+    } else if (act === "dwinto") {
+      this._dwEdit("into", t.value, null, t.closest("[data-dwsug]") ? this._dwOpEl(t) : null); // 0.15.17; S-1
+    } else if (act === "dwroom") {
+      // 0.15.16 (D-30): the rooms an opening joins, chosen in its card
+      const id0 = String(this.s.sel || "").slice(3);
+      this._change(() => {
+        const id = this._dwKeep(id0), o = id && this._dwStore()[id];
+        if (!o) return;
+        o[t.dataset.side === "b" ? "b" : "a"] = t.value;
+        this.s.sel = `op:${id}`;
+      });
     }
   },
 });

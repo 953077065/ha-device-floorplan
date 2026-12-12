@@ -4,6 +4,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!this.isConnected || !this.work) return;
     const path = e.composedPath ? e.composedPath() : [];
     const t = path[0] || e.target;
+    // 0.15.15 (D-12): the name of a door or window: Enter saves, Esc cancels
+    if (t && t.id === "dwrenin" && (e.key === "Enter" || e.key === "Escape")) {
+      e.preventDefault();
+      if (e.key === "Enter") this._dwRenameSave(t.value);
+      else {
+        this.s.dwRename = null;
+        this._render();
+      }
+      return;
+    }
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) {
       // Esc in a field leaves the field (typed text kept); the next Esc goes on as below.
       if (e.key === "Escape" && t.blur) t.blur();
@@ -36,8 +46,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         Object.assign(s.dialog, { scaleOpen: false }, s.dialog.scaleSnap || { k: 1, fit: null, floorsFix: null });
         this._scaleSet(s.dialog);
       } else if (s.dialog) return this._closeDialog();
-      else if (s.placing || s.placingRoom || s.placingBox) Object.assign(s, { placing: null, placingRoom: null, placingBox: null, hover: null });
+      else if (s.placing || s.placingRoom || s.placingBox) { Object.assign(s, { placing: null, placingRoom: null, placingBox: null, hover: null }); this._rdHide(); }
       else if (s.tool === "measure" && s.m1) Object.assign(s, { m1: null, m2: null, mh: null, ask: false });
+      else if (s.dwNew || s.dwAdd) Object.assign(s, { dwNew: null, dwAdd: false }); // 0.15.13
       else if (s.whatOpen) s.whatOpen = null; // 0.15.8: the "What is it?" editor
       else if (s.idWhy) s.idWhy = null;
       else if (s.pop) s.pop = null;
@@ -57,12 +68,58 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._toast(`${r.dir === "h" ? "Horizontal" : "Vertical"} measurement deleted`);
       return;
     }
+    if ((e.key === "Delete" || e.key === "Backspace") && s.tool === "doors" && String(s.sel || "").startsWith("op:")) {
+      // 0.15.12: the selected door or window, as its footer does
+      e.preventDefault();
+      const o = this._dwGet(s.sel.slice(3));
+      if (!o) return;
+      this._change(() => {
+        this._dwRemove(o.id);
+        s.sel = null;
+      });
+      this._toast(`${this._dwName(o)} removed`);
+      return;
+    }
     if ((e.key === "Delete" || e.key === "Backspace") && s.sel && this.work.positions[s.sel]) {
       e.preventDefault();
       const d = this.byId.get(s.sel);
       const sel = s.sel;
+      const b = this._bondOf(sel);
+      // 0.15.11 (John 9 Dec): a bond member leaves the bond only (it stays on the plan, same spot); the whole bond asks
+      // to Unbond; a part: as its card (Unsplit a 1:1 split, else off the plan as a part); a controller leaves alone.
+      if (b && s.memberView !== sel) {
+        s.dialog = { type: "confirm", act: "unbondall", title: `Unbond all ${b[1].length} devices?`, text: "Each device gets its own marker at the same spot.", ok: "Unbond all devices" };
+        this._render();
+        return;
+      }
+      if (b) {
+        this._change(() => this._unbond(sel));
+        if (!this._bondOf(sel)) s.memberView = null;
+        this._render();
+        this._toast(`${d ? d.name : "Device"} left the bond · same spot, its own device`);
+        return;
+      }
+      // 0.15.12 (D3): a real box with parts on the plan: the Delete key does what its footer does
+      if (this._boxHeld(d)) {
+        const a = this._partsOffAct(d);
+        if (a.act === "partoff") {
+          const part = this.byId.get(a.id);
+          s.dialog = { type: "confirm", act: "partoff", id: a.id, title: `Unsplit ${d.name}?`, html: `${nm(part ? part.name : "The part")} merges with ${nm(d.name)}, as one marker. Nothing changes in Home Assistant.`, ok: "Unsplit" };
+          this._render();
+          return;
+        }
+        // 0.15.16 (H19): several parts: the controller leaves with them, as its footer does
+        this._removeWithParts(sel);
+        this._render();
+        this._toast(`${d ? d.name : "Device"} removed from the plan`);
+        return;
+      }
+      if (sel.startsWith("entity:") && this.work.positions[sel].of) {
+        this._toast(this._partsOff([sel]) ? "Unsplit: one marker again, with its light" : `${d ? d.name : "The part"} removed from the plan: it stays a part`);
+        this._render();
+        return;
+      }
       this._change(() => {
-        this._unbond(sel);
         delete this.work.positions[sel];
       });
       this._toast(`${d ? d.name : "Device"} removed from the plan`);
@@ -138,6 +195,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const body = { name, image_type: img };
     const northEl = root.getElementById("fnorth");
     if (northEl && mode === "settings") body.north = northEl.value === "" ? null : Number(northEl.value);
+    const omEl = root.getElementById("fopmask");
+    if (omEl && mode === "settings") body.op_mask = omEl.value;
     const ceilEl = root.getElementById("fceiling");
     if (ceilEl && ceilEl.value !== "" && Number(ceilEl.value) >= 1.8) body.ceiling = Number(ceilEl.value);
     if (where === "view") Object.assign(body, { kind: "view", floor_id: null, level: null });
@@ -304,8 +363,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const f = this.s.setup;
     const real = this.devices.filter((d) => !d.loose || d.physical);
     const skip = real.filter((d) => !this._setupKeep(d, f)).map((d) => d.id);
+    const rule = this._ruleOf(f);
     const st = await this._ws("setup/complete", { skip_ids: skip, seen_ids: real.map((d) => d.id) });
     this._applyState(st);
+    await this._saveRule(rule);
     this.s.setup = null;
     this.s.form = null;
     if (this.plans.length) this._openPlan(this.s.planId && this.plans.find((p) => p.id === this.s.planId) ? this.s.planId : this.plans[0].id);

@@ -56,11 +56,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
    *  are drawn above the night, like the markers. */
   _workSvg() {
     let out = this._lightSvg();
-    if (this.work && this.s.tool === "place" && !this.s.shapeEdit && this.s.layers.roomshapes !== false && this._layer("rooms") !== "off") {
+    if (this.work && (this.s.tool === "place" || this.s.tool === "doors") && !this.s.shapeEdit && this.s.layers.roomshapes !== false && this._layer("rooms") !== "off") {
       const hl = this._hlRooms();
       for (const [aid, sp0] of Object.entries(this.work.shapes || {})) {
         const c = this._roomCol(aid);
         const pts = (dfFlatShape(sp0, this._ratio()) || []).map((p) => `${p[0] * 10},${p[1] * 10}`).join(" ");
+        // H23 (John 11 Dec 13:00, rule 27): one look in every step (0.15.13's faint Doors & windows look goes)
         out += hl.has(aid)
           ? `<polygon points="${pts}" fill="${c}" fill-opacity=".25" stroke="${c}" stroke-opacity=".95" stroke-width="3" vector-effect="non-scaling-stroke"/>`
           : `<polygon points="${pts}" fill="${c}" fill-opacity=".08" stroke="${c}" stroke-opacity=".85" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`;
@@ -70,7 +71,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _svgOverlay() {
-    const parts = [this._nightOn() ? "" : this._workSvg()];
+    const parts = [this._nightOn() ? "" : this._workSvg(), this._dwSvg()];
     const lr = this._layer("refs");
     if (this.work && lr !== "off") {
       this.work.refs.forEach((r, i) => {
@@ -83,7 +84,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       parts.push(`<line id="mline" x1="${this.s.m1.x * 10}" y1="${this.s.m1.y * 10}" x2="${b.x * 10}" y2="${b.y * 10}" stroke="#c2410c" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`);
     }
     // Room shapes (#111): every room in its own see-through colour while marking rooms.
-    if (this.work && ((this.s.tool === "rooms" && this.s.layers.roomshapes !== false) || this.s.shapeEdit)) {
+    if (this.work && this.s.tool === "rooms" && (this.s.layers.roomshapes !== false || this.s.shapeEdit)) {
       // 0.14.9.9: a highlighted room (row clicked / hovered) stronger, the others quieter.
       const hl = this.s.shapeEdit ? new Set() : this._hlRooms();
       for (const [aid, sp0] of Object.entries(this.work.shapes || {})) {
@@ -102,7 +103,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         for (const st of this._glueState().strips || []) parts.push(`<polygon class="glstrip ${this.s.glueFocus === st.key ? "focus" : ""}" points="${st.pts.map((q) => `${q[0] * 10},${q[1] * 10}`).join(" ")}" vector-effect="non-scaling-stroke"/>`);
       }
     }
-    if (this.work && this.s.shapeEdit && (this.work.shapes || {})[this.s.shapeEdit]) {
+    if (this.work && this.s.tool === "rooms" && this.s.shapeEdit && (this.work.shapes || {})[this.s.shapeEdit]) {
       const sp = this.work.shapes[this.s.shapeEdit];
       const R = this._ratio();
       const pts = (dfFlatShape(sp, R) || []).map((p) => `${p[0] * 10},${p[1] * 10}`).join(" ");
@@ -125,9 +126,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     // Split device (#91): dashed lines from the device to the spots where its entities act.
     // 0.15.2 Device parts: slate dashed links with a light halo (they read on photo plans). The controller selected:
-    // all its links strong; a part selected: only its own link strong, the others faint. "Show connections" too.
+    // all its links strong; a part selected: only its own link strong, the others faint.
     const ctrl0 = sel && this.s.sel ? sel.of || this.s.sel : null;
-    const ctrl = ctrl0 && !(this.s.partsHide || {})[ctrl0] ? ctrl0 : null; // 0.15.3: "Connections" hides them
+    const ctrl = ctrl0; // 0.15.11: no "Connections" switch: the lines show while the controller or a part is selected
     if (ctrl && this.work.positions[ctrl]) {
       const dp = this.work.positions[ctrl];
       const one = sel && sel.of ? this.s.sel : null;
@@ -139,6 +140,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         parts.push(`<line ${xy} stroke="var(--df-parts)" stroke-opacity="${strong ? 1 : 0.4}" stroke-width="${strong ? 2.2 : 1.5}" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`);
       }
     }
+    // 0.15.10: a light moved away from its marker: a dotted grey line between them while it is selected.
+    { const lp = sel && this.s.sel && this._isLight(this.s.sel) ? this.work.positions[this._lightLead(this.s.sel)] : null, ll = lp && lp.light;
+      if (ll && !lp.of && Number.isFinite(ll.cx) && Number.isFinite(ll.cy)) parts.push(`<line x1="${lp.x * 10}" y1="${lp.y * 10}" x2="${ll.cx * 10}" y2="${ll.cy * 10}" stroke="#9e9e9e" stroke-width="2.2" stroke-dasharray="0.1 5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`); }
     // 0.15.2 the same device placed twice: a dotted grey line between them while either is selected.
     const selD = this.s.sel && this.byId.get(this.s.sel);
     if (sel && selD) for (const o of selD.placed_twice_with || []) {
@@ -168,9 +172,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _visibleMarkers() {
     const out = [];
     if (!this.work) return out;
+    const dwKeys = this.s.tool === "doors" ? new Set(this._dwDevices().map((x) => x.key)) : null;
     for (const [id, pos] of Object.entries(this.work.positions)) {
       const d = this.byId.get(id);
       if (!d || this.skipped.has(id) || this._bondLeader(id) !== id) continue;
+      if (dwKeys && !dwKeys.has(id)) continue; // 0.15.13: Doors & windows shows only its devices
       const st = pos.approx ? "approx" : "placed";
       const b = this._bondOf(id);
       if (this.s.layers.bonds === false && (b || (d.parts && d.parts.length)) && !(b ? b[1].includes(this.s.sel) : this.s.sel === id)) continue;
@@ -184,7 +190,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   /** Placed devices that don't match the current filter: shown faded. */
   _dimMarkers() {
-    if (!this.work || !this._filtering() || this.s.layers.others === false) return [];
+    if (!this.work || !this._filtering() || this.s.layers.others === false || this.s.tool === "doors") return [];
     const out = [];
     for (const [id, pos] of Object.entries(this.work.positions)) {
       const d = this.byId.get(id);
@@ -222,10 +228,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const lDev = this._layer("devices");
     const lRefs = this._layer("refs");
     // Room shape being drawn (#111): corners, "+" on edges, movable toolbox.
-    if (this.work && s.shapeEdit && (this.work.shapes || {})[s.shapeEdit]) {
+    if (this.work && s.tool === "rooms" && s.shapeEdit && (this.work.shapes || {})[s.shapeEdit]) {
       const pts = this.work.shapes[s.shapeEdit];
       pts.forEach((p, i) => {
-        parts.push(`<span class="shc" data-shc="${i}" data-x="${p[0]}" data-y="${p[1]}" title="Drag to move this corner · double-click to remove it"></span>`);
+        parts.push(`<span class="shc" data-shc="${i}" data-x="${p[0]}" data-y="${p[1]}" title="Drag to move this corner. Alt: any angle. Double-click removes it"></span>`);
         const q = pts[(i + 1) % pts.length];
         const m = dfSideMid(p, q, this._ratio());
         parts.push(`<span class="shp ${Number(p[3]) ? "bent" : ""}" data-shp="${i}" data-x="${m[0]}" data-y="${m[1]}" title="Click: add a corner here · drag sideways: bend this wall (back to the line: straight)">+</span>`);
@@ -246,7 +252,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           this._render();
         }).catch(() => (this._eSrc = false));
       }
-      for (const [eid, [lbl, tip]] of Object.entries(EPTS)) {
+      for (const [eid, [lbl, tip]] of s.tool === "doors" ? [] : Object.entries(EPTS)) {
         const pos = this.work.anchors[eid];
         // Same look as on the card: a white circle with a coloured ring and its icon; the name on hover.
         if (pos) parts.push(`<span class="pin epin ${eid === "__energy_panel" ? "" : eid === "__energy_battery" ? "bat" : "src"}" data-pin="${eid}" data-x="${pos.x}" data-y="${pos.y}" title="${esc(`${lbl}: ${tip}`)}"><ha-icon icon="${EPT_ICON[eid]}"></ha-icon></span>`);
@@ -259,7 +265,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (aid.startsWith("__energy_")) continue;
         const a = this.areaById.get(aid);
         if (lRooms === "full" || s.placingRoom) {
-          parts.push(`<span class="pin" data-pin="${esc(aid)}" data-x="${pos.x}" data-y="${pos.y}" title="Drag into the middle of the room">${SVG.pin}${esc(a ? a.name : aid)}</span>`);
+          // 0.15.6: a tapped room name is selected (blue ring) and carries its ×, as in Wall Lab
+          const selP = s.tool === "rooms" && s.roomHl === aid && !s.placingRoom && !s.shapeEdit;
+          const nm = esc(a ? a.name : aid);
+          parts.push(`<span class="pin ${selP ? "sel" : ""}" data-pin="${esc(aid)}" data-x="${pos.x}" data-y="${pos.y}" title="Drag into the centre of the room">${SVG.pin}${nm}${selP ? `<button class="pinx" data-act="pinx" data-id="${esc(aid)}" title="Take ${nm} off the plan" aria-label="Take ${nm} off the plan">×</button>` : ""}</span>`);
         } else {
           // 0.14.9.7: a room open in the list but without a shape: its name gets the room's colour ring.
           const ring = hlR.has(aid) && !(this.work.shapes || {})[aid] ? ` style="opacity:1;box-shadow:0 0 0 3px ${this._roomCol(aid)}"` : "";
@@ -271,12 +280,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     this._foc = null;
     this._seen = { stack: false, ph: false };
     if (lDev !== "off") {
-      const fade = lDev === "full" ? "" : "fade";
+      // 0.15.15 (D-13): Doors & windows fades its devices only a bit (dwf); the one selected or hovered in the list at
+      // full strength
+      const fade = lDev === "full" ? "" : s.tool === "doors" ? "fade dwf" : "fade";
       this._foc = fade ? null : this._focusIds();
       for (const m of this._dimMarkers()) parts.push(this._markerHtml(m.d, m.pos.x, m.pos.y, "fade"));
       for (const c of this._clusters()) {
         if (c.m.length === 1) {
-          parts.push(this._markerHtml(c.m[0].d, c.m[0].pos.x, c.m[0].pos.y, fade));
+          const full = s.tool === "doors" && [s.dwDev, s.dwHlDev].includes(c.m[0].d.id);
+          parts.push(this._markerHtml(c.m[0].d, c.m[0].pos.x, c.m[0].pos.y, full ? "" : fade));
           continue;
         }
         const front = c.m[0];
@@ -304,7 +316,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         parts.push(`<button class="bx ${fade} ${s.sel === id ? "sel" : ""}" data-box="${esc(id)}" data-x="${pos.box.x}" data-y="${pos.box.y}" aria-label="${esc(this._bondOf(id) ? `${d.name}: placed apart from its bond` : `Split device: box of ${d.name}`)}" ${fade ? 'tabindex="-1"' : ""}><span class="tip">${esc(this._bondOf(id) ? `${d.name} · placed apart (Network, Health)` : `${d.name} · box / radio`)}</span></button>`);
       }
       // Light shape handles (#74) for the selected light.
-      if (s.sel && this.work.positions[s.sel] && !fade && this._isLight(s.sel)) parts.push(this._shapeHandles(this._shape(s.sel)));
+      if (s.sel && this.work.positions[s.sel] && !fade && this._isLight(s.sel)) parts.push(this._shapeHandles(this._shape(s.sel), s.sel));
       if (s.sel && this.work.positions[s.sel] && !fade && this._climateEnt(s.sel) && this._canCool(this._climateEnt(s.sel))) {
         const c = this._air(s.sel);
         if (c.type === "cone") {
@@ -347,13 +359,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const { w, h } = p.touch;
         parts.push(`<span class="tza" data-x="${p.x - w / 2}" data-y="${p.y - h / 2}" data-w="${w}" data-h="${h}"></span><span class="lhd" data-th="1" data-x="${p.x + w / 2}" data-y="${p.y + h / 2}" title="Drag to size the touch area to the device drawn in your plan"></span>`);
       }
-      // 0.7.0: the selected opening's two ends.
-      if (s.sel && this.work.positions[s.sel] && !fade && this._openingEnt(s.sel) && this.work.positions[s.sel].opening && this.work.positions[s.sel].opening.x1 != null) {
-        const o = this.work.positions[s.sel].opening;
-        parts.push(`<span class="ohd" data-oh="1" data-x="${o.x1}" data-y="${o.y1}" title="Drag: one end of the opening (Alt: free angle)"></span><span class="ohd" data-oh="2" data-x="${o.x2}" data-y="${o.y2}" title="Drag: the other end of the opening (Alt: free angle)"></span>`);
-      }
       // Phantoms (#60): bigger, inverted, dashed; members stay where they are.
-      if (s.layers.phantoms !== false || String(s.sel).startsWith("ph:")) {
+      if ((s.layers.phantoms !== false || String(s.sel).startsWith("ph:")) && s.tool !== "doors") {
         for (const [pid, ph] of Object.entries(this.work.phantoms || {})) {
           if (!fade) this._seen.ph = true;
           const n = (ph.members || []).filter((m) => this.work.positions[m]).length;
@@ -371,7 +378,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const pb = s.placingBox ? s.placingBox.split("|") : null;
       const d = (s.placing || pb) && this.byId.get(s.placing || pb[0]);
       const name = d ? (pb ? `${d.name} · ${pb[1] || "box / radio"}` : d.name) : (this.areaById.get(s.placingRoom) || {}).name || (EPTS[s.placingRoom] || [])[0];
-      parts.push(`<span class="ghost" id="ghost" data-x="${s.hover.x}" data-y="${s.hover.y}"><span class="c"></span><span class="n">${esc(name)}</span></span>`);
+      // 0.15.8: a room name being carried looks like the name it becomes (the target mark is the crosshair's)
+      if (s.placingRoom && !EPTS[s.placingRoom]) parts.push(`<span class="ghost gpin" id="ghost" data-x="${s.hover.x}" data-y="${s.hover.y}">${SVG.pin}${esc(name)}</span>`);
+      else parts.push(`<span class="ghost" id="ghost" data-x="${s.hover.x}" data-y="${s.hover.y}"><span class="c"></span><span class="n">${esc(name)}</span></span>`);
     }
     // saved measurements: editable in the Measure step, a faded "2.40 m" otherwise
     if (this.work && lRefs !== "off") {
@@ -394,10 +403,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     // measuring a new line
     if (s.tool === "measure" && s.m1) {
       const end = s.m2 || s.mh || s.m1;
-      parts.push(`<span class="mh" data-mh="a" data-x="${s.m1.x}" data-y="${s.m1.y}"></span>`);
-      if (s.m2) parts.push(`<span class="mh" data-mh="b" data-x="${s.m2.x}" data-y="${s.m2.y}"></span>`);
+      parts.push(`<span class="mh" data-mh="a" data-x="${s.m1.x}" data-y="${s.m1.y}" title="Drag to move this end. Alt: any angle"></span>`);
+      if (s.m2) parts.push(`<span class="mh" data-mh="b" data-x="${s.m2.x}" data-y="${s.m2.y}" title="Drag to move this end. Alt: any angle"></span>`);
       parts.push(`<div class="mbox" id="mbox" data-x="${(s.m1.x + end.x) / 2}" data-y="${(s.m1.y + end.y) / 2}">${this._mboxInner()}</div>`);
     }
+    parts.push(this._dwLayerHtml()); // 0.15.13: Doors & windows: badges, the selected one's name, its ends
     parts.push(this._fxHtml()); // 0.13.3: light above the pictures, whatever layers are shown
     return parts.join("");
   },
@@ -455,6 +465,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return (d.entities || []).filter((e) => !e.other && ["light", "switch", "cover", "fan", "climate", "valve"].includes(e.domain));
   },
 
+  /** 0.15.10: a member of a split device on the plan: a part, or a controller with a part placed. */
+  _splitMember(d) {
+    if (!d || !this.work) return false;
+    const pos = this.work.positions[d.id];
+    return !!(pos && pos.of && this.work.positions[pos.of]) || this._splitSpots(d.id).length > 0;
+  },
+
   _splitSpots(devId) {
     if (!this.work) return [];
     return Object.entries(this.work.positions).filter(([k, p]) => p.of === devId && k.startsWith("entity:")).map(([k]) => k);
@@ -479,7 +496,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const bname = b ? this._bondName(b) : "";
     const tip = b ? `<b>${esc(bname)}</b> · bonded${this._shortNames(names).map((n) => `<br>${esc(n)}`).join("")}` : esc(d.name) + (auto ? ` · bonded ×${auto}` : "");
     return `<button class="${cls}" data-mk="${esc(d.id)}" data-x="${x}" data-y="${y}" style="--c1:${v.c1};--c2:${v.c2 || "transparent"}" aria-label="${esc(b ? `Bonded: ${bname} (${names.join(", ")})` : d.name)}" ${fade ? 'tabindex="-1"' : ""}>
-      <span class="ring">${b && this._bondMeta(b[0]).icon ? `<ha-icon icon="${esc(this._bondMeta(b[0]).icon)}"></ha-icon>` : this._iconHtml(d)}</span>${b ? `<span class="count bondc">×${members.length}</span>` : auto ? `<span class="count bondc">×${auto}</span>` : ""}<span class="tip ${b ? "multi" : ""}">${tip}${pos && pos.approx ? " · approx" : ""}</span></button>`;
+      <span class="ring">${b && this._bondMeta(b[0]).icon ? `<ha-icon icon="${esc(this._bondMeta(b[0]).icon)}"></ha-icon>` : this._iconHtml(d)}</span>${b ? `<span class="count bondc">×${members.length}</span>` : auto ? `<span class="count bondc">×${auto}</span>` : ""}${this._splitMember(d) ? `<span class="count spl" title="Split device: one device, placed where each part acts"><ha-icon icon="mdi:source-branch"></ha-icon></span>` : ""}<span class="tip ${b ? "multi" : ""}">${tip}${pos && pos.approx ? " · approx" : ""}</span></button>`;
   },
 
   /** Several separate devices on one spot (0.14.9.11: a function, so the marker guide uses the real look). */
@@ -520,6 +537,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         <button data-act="setscale">Set scale</button>${sc.x ? `<button class="lk" data-act="justmeasure">Just measure</button>` : ""}<button class="x" data-act="cancelline" title="Discard this line (Esc)" aria-label="Discard this line">✕</button>`;
     }
     const x = s.m2 ? `<button class="x" data-act="cancelline" title="Discard this line (Esc)" aria-label="Discard this line">✕</button>` : "";
+    if (!s.m2) return this._lineBoxInner(s.m1, end, !!s.mAlt); // O-17: while drawing, the same box as every line
     if (!sc.x) return `<span>${dir === "h" ? "Horizontal" : "Vertical"}${straight ? " ✓" : ""}</span>${x}`;
     const m = this._distM(s.m1, end);
     return `<b>${m.toFixed(2)} m</b>${straight ? `<span>${dir === "h" ? "horizontal ✓" : "vertical ✓"}</span>` : ""}${s.m2 ? `<button class="lk" data-act="usescale">Use as scale</button>` : ""}${x}`;
@@ -536,15 +554,40 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
   },
 
-  _snapPoint(a, b, shift) {
-    if (shift || !a) return b;
-    const p = this._plan();
-    const dx = ((b.x - a.x) * p.width) / 100;
-    const dy = ((b.y - a.y) * p.height) / 100;
-    const ang = Math.abs((Math.atan2(dy, dx) * 180) / Math.PI);
-    if (ang < 3 || ang > 177) return { x: b.x, y: a.y };
-    if (Math.abs(ang - 90) < 3) return { x: a.x, y: b.y };
-    return b;
+  /** O-16 (John 11 Dec 13:16-13:19): one rule in DF: a line within a few degrees of horizontal or vertical (the plan's
+   *  real proportions) is made exactly so; walls truly at an angle are far outside that. Alt (⌥): as it is, everywhere
+   *  (Measure, room corners, doors and windows). */
+  _axisOf(a, b) {
+    const p = this._plan() || { width: 1, height: 1 };
+    const ang = Math.abs((Math.atan2(((b.y - a.y) * p.height) / 100, ((b.x - a.x) * p.width) / 100) * 180) / Math.PI);
+    return ang < OP_STRAIGHT || ang > 180 - OP_STRAIGHT ? "h" : Math.abs(ang - 90) < OP_STRAIGHT ? "v" : null;
+  },
+
+  _snapPoint(a, b, alt) {
+    if (alt || !a) return b;
+    const ax = this._axisOf(a, b);
+    return ax === "h" ? { x: b.x, y: a.y } : ax === "v" ? { x: a.x, y: b.y } : b;
+  },
+
+  /** The same for a whole line (a door or window DF found, one moved or snapped): turned around its middle. */
+  _straightLine(o) {
+    const ax = this._axisOf({ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }), f = (v) => +v.toFixed(3);
+    if (ax === "h") {
+      const y = f((o.y1 + o.y2) / 2);
+      return { ...o, y1: y, y2: y };
+    }
+    if (ax === "v") {
+      const x = f((o.x1 + o.x2) / 2);
+      return { ...o, x1: x, x2: x };
+    }
+    return o;
+  },
+
+  /** O-17: the box beside a line being dragged (Measure's own): its length once the plan is measured, straight or not,
+   *  and the key that frees it. */
+  _lineBoxInner(a, b, alt) {
+    const sc = this._scale(), m = sc.x ? this._distM(a, b) : 0, ax = this._isStraight(a, b) ? this._dirOf(a, b) : null;
+    return `${m ? `<b>${m.toFixed(2)} m</b>` : ""}${alt ? "<span>Any angle</span>" : `${ax ? `<span>${ax === "h" ? "Horizontal ✓" : "Vertical ✓"}</span>` : ""}<span class="mhint">Alt: any angle</span>`}`;
   },
 
   /** 0.14.9.9/10: the legend, only in Place devices and only for what is
@@ -552,13 +595,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
    * filter (one state); hover previews. Marker chips (bonded, same spot, phantom) explain; the ⓘ opens the marker guide. */
   _footHtml() {
     const s = this.s;
-    if (s.tool !== "place" || !this.work || s.layers.legend === false) return "";
+    if (!this.work || s.layers.legend === false) return "";
+    if (s.tool === "doors") return this._dwFootHtml(); // 0.15.14 (H5): one Legend, every step that needs one
+    if (s.tool !== "place") return "";
     const cb = s.colorBy;
     const used = new Set();
     let two = false;
     let approx = false;
     let placed = false;
     let bond = false;
+    let split = false;
     for (const [id, pos] of Object.entries(this.work.positions)) {
       const d = this.byId.get(id);
       if (!d || this.skipped.has(id) || this._bondLeader(id) !== id) continue;
@@ -566,6 +612,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       else placed = true;
       if (d.conns[1]) two = true;
       if (this._bondOf(id) || (d.parts && d.parts.length)) bond = true;
+      if (this._splitMember(d)) split = true;
       for (const c of d.conns.slice(0, 2)) used.add(CONN[c] ? c : "other");
       if (!d.conns.length) used.add("other");
     }
@@ -584,13 +631,43 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (bond && s.layers.bonds !== false) mk.push(chip("bond", badge("bondc", "×2"), "Bonded"));
     if (seen.stack) mk.push(chip("stack", badge("stk", "2"), "Same spot"));
     if (seen.ph) mk.push(chip("ph", badge("phc", "2"), "Phantom"));
-    const all = out.concat(mk);
-    const open = s.legendOpen === true;
+    if (split) mk.push(chip("split", `<b class="lgbadge spl"><ha-icon icon="mdi:source-branch"></ha-icon></b>`, "Split"));
+    const all = out.concat(mk, this._lgLayerChips());
+    const open = s.legendOpen !== false; // LG-3 (John 02:54): open at first; ^ folds it to its title, and back
     return `<div class="planfoot"><div class="lgcard ${open ? "open" : ""}">
       <div class="lgleft"><div class="lghd"><span class="asi"><ha-icon icon="mdi:map-legend"></ha-icon></span><b>Legend</b><button class="lginfo" data-act="mkhelp" aria-label="Understanding device markers" title="Understanding device markers">i</button>
-        ${!open && all.length ? `<div class="lgchips">${all.join("")}</div>` : ""}<span style="flex:1"></span>${all.length ? `<button class="small" data-act="lgtog" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} the legend"><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>` : `<span class="lgnone">Nothing to explain on this plan</span>`}</div>
+        <span style="flex:1"></span>${all.length ? `<button class="small" data-act="lgtog" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} the legend"><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>` : `<span class="lgnone">Nothing to explain on this plan</span>`}</div>
         ${open && all.length ? `<div class="lgchips">${all.join("")}</div>` : ""}</div>
       </div></div>`;
+  },
+
+  /** 0.15.15 (H11, rule 24): the Legend explains everything the plan shows: after the step's own codes, one entry per
+   *  other layer switched on in Layers whose look needs explaining (the same layer rules as the menu), each swatch as
+   *  the plan draws it. */
+  _lgLayerChips() {
+    const s = this.s, w = this.work || {}, out = [];
+    const chip = (k, swatch, label) => `<span class="lgchip" data-lg="ly:${k}" title="${esc(label)}">${swatch}<span class="lgl">${esc(label)}</span></span>`;
+    const roomsOn = this._layer("rooms") !== "off";
+    // 0.15.16 (H11b): the devices as a small faded marker, approximate ones with the dashed ring, as the plan draws them
+    const dws = s.tool === "doors" && this._layer("devices") !== "off" ? this._dwDevices().map((x) => w.positions && w.positions[x.key]).filter(Boolean) : [];
+    if (dws.length) out.push(chip("devices", `<span class="lgmk"><ha-icon icon="mdi:door"></ha-icon></span>`, "Door & window devices"));
+    if (dws.some((p) => p.approx)) out.push(`<span class="lgchip" data-lg="ly:approx" title="Approximate place: DF put it next to its door or window. Refine it in Place devices."><span class="lgmk ap"></span><span class="lgl">Approximate place</span></span>`);
+    // H11b: Room shapes as the plan draws them (_workSvg): light fill, dashed "6 4" edge, square corners; fainter in step 3
+    // C-4: Place devices draws the doors and windows set up in step 3: each kind as it is drawn
+    if (s.tool === "place" && s.layers.openings !== false) {
+      const seen = new Set();
+      for (const o of this._dwAll().filter((q) => this._dwDone1(q))) {
+        const mo = this._dwMove(o), key = `${o.k}:${mo}:${o.pn || 1}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(chip(`op:${key}`, opTile({ k: o.k, mo, pn: o.pn || 1, mt: o.k === "door" ? o.mt : undefined, sd: o.sd, st: {} }, 44, 20), this._dwSum(o)));
+      }
+    }
+    const dw = s.tool === "doors";
+    if ((s.tool === "place" || dw) && roomsOn && s.layers.roomshapes !== false && Object.keys(w.shapes || {}).length) out.push(chip("roomshapes", `<svg class="lgln" width="28" height="18" viewBox="0 0 28 18" aria-hidden="true"><rect x="2" y="2" width="24" height="14" fill="var(--df-sec)" fill-opacity="0.08" stroke="var(--df-sec)" stroke-opacity="0.95" stroke-width="2" stroke-dasharray="6 4"/></svg>`, "Room shapes"));
+    if ((s.tool === "rooms" || s.tool === "doors") && roomsOn && s.layers.walls === true && this._rdWallsPic()) out.push(chip("walls", `<span class="lgwall"></span>`, "Walls DF read from your plan"));
+    if (this._layer("refs") !== "off" && (w.refs || []).length) out.push(chip("refs", `<svg class="lgln" width="30" height="12" viewBox="0 0 30 12" aria-hidden="true"><path d="M5 3v6M25 3v6M5 6h20" stroke="var(--df-primary)" stroke-width="1.6" fill="none"/></svg>`, "Measurements"));
+    return out;
   },
 
   /** 0.14.9.11: "Understanding device markers", two groups. Every example is
@@ -646,6 +723,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const ph = (n) => box(this._mkDemo(() => this._phantomHtml("demo", { name: "House power", icon: "mdi:flash", x: 50, y: 50 }, n)));
     const small = (icons, conns = ["network"], join = "") => box(this._mkDemo((dev) => icons.map((ic, i) => this._markerHtml(dev(`m${i}`, conns, { demoIcon: ic }), 50, 50)).join(join)), "few");
     const sign = (t) => `<span class="mkarr" aria-hidden="true">${t}</span>`;
+    // 0.15.11: a split device, drawn by the plan's own markers: the controller (light-switch icon), its parts, the
+    // deep rose badge on each and a dashed deep rose line between them.
+    const split = (icons) => box(this._mkDemo((dev) => {
+      icons.forEach((ic, i) => {
+        const id = `entity:demo.p${i}`;
+        this.byId.set(id, { id, name: "Part", conns: ["zigbee"], split: true, entity_id: `light.p${i}`, demoIcon: ic, parts: [] });
+        this.work.positions[id] = { x: 50, y: 50, of: "ctl" };
+      });
+      const c = dev("ctl", ["zigbee"], { name: "Controller", demoIcon: "mdi:light-switch" });
+      const line = `<svg class="mkspl" width="26" height="10" aria-hidden="true"><line x1="1" y1="5" x2="25" y2="5" stroke="var(--df-parts)" stroke-width="2" stroke-dasharray="4 3"/></svg>`;
+      const parts = `<span class="mkdemo ${icons.length > 1 ? "few" : ""}">${icons.map((_, i) => this._markerHtml(this.byId.get(`entity:demo.p${i}`), 50, 50)).join("")}</span>`;
+      return this._markerHtml(c, 50, 50) + line + parts;
+    }), "mkspl2");
     const chips = CONN_ORDER.filter((c) => CONN[c]).map((c) => `<span class="lgchip"><i style="border-color:${CONN[c].color}"></i><span class="lgl">${esc(CONN[c].label)}</span></span>`).join("");
     const row = (m, t, d, how = "", extra = "", cls = "") => `<div class="mkrow ${cls}">${m}<span class="mkt"><b>${t}</b><small>${d}</small>${how ? `<small class="mkhow">${how}</small>` : ""}${extra}</span></div>`;
     const plugs = ["mdi:power-socket-eu", "mdi:power-socket-eu", "mdi:power-socket-eu"];
@@ -656,7 +746,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const connRow = row(one(["network"], "mdi:router-wireless"), "Connection type", `The ring colour shows how the device connects.${isSt ? " Switch Colour by to Connection to colour the rings this way." : ""}`, "", `<span class="lgchips">${chips}</span>`);
     const statusRow = row(one(["network"], "mdi:router-wireless", {}, false, "status"), "Status", `The ring colour shows if the position is confirmed or still approximate.${isSt ? "" : " Switch Colour by to Status to colour the rings this way."}`, "", `<span class="lgchips">${stChips}</span>`);
     return `<div class="modal" data-act="modalbg"><div class="dialog stickyacts mkhelp" role="dialog" aria-modal="true" aria-label="Understanding device markers">
-      <div class="inchd"><span class="asi big"><ha-icon icon="mdi:information-outline"></ha-icon></span><span class="ast"><h2>Understanding device markers</h2><small>A visual guide to your floorplan</small></span><button class="small" data-act="dlgx" aria-label="Close">✕</button></div>
+      <div class="inchd"><span class="asi big"><ha-icon icon="mdi:map-legend"></ha-icon></span><span class="ast"><h2>Understanding device markers</h2><small>A visual guide to your floorplan</small></span><button class="small" data-act="dlgx" aria-label="Close">✕</button></div>
       <div class="mkgrp mkapp"><div class="ash">Marker appearance</div>
       ${this.s.colorBy === "status" ? statusRow + connRow : connRow + statusRow}
       ${row(one(["matter", "network"], "mdi:lightbulb"), "Two connections", "Two rings: the device uses two connections, e.g. a Matter device that also runs on Wi-Fi.")}
@@ -665,24 +755,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <div class="mkgrp mkrel"><div class="ash">Device relationships</div>
       ${row(`<span class="mkpair">${small(["mdi:lightbulb", "mdi:lightbulb", "mdi:lightbulb"], ["zigbee"])}${sign("→")}${bond(3)}</span>`, "Bonded devices", "Several devices or sensors representing one device on the plan, shown as one marker. E.g. three bulbs of one ceiling lamp, or a 3D printer with its filament unit.", "To create one, drag a device onto another (2 or more).")}
       ${row(`<span class="mkpair">${stack(["mdi:hub", "mdi:router-wireless", "mdi:switch"])}${sign("⇄")}${small(["mdi:hub", "mdi:router-wireless", "mdi:switch"])}</span>`, "Same spot (stacked devices)", "Separate devices placed on the same spot; they stay separate. E.g. a hub and a router on one shelf. Click to fan them out.", "Happens when you drop a device on another and choose Keep separate.")}
+      ${row(`<span class="mkpair">${split(["mdi:lightbulb"])}</span>`, "Split device: one part", "A switch or relay that controls a light or shutter located elsewhere. Place the controller and the part where each one is; the dashed line shows while one of them is selected.", "To create one: in the device's Advanced section, choose Place a part elsewhere.")}
+      ${row(`<span class="mkpair">${split(["mdi:lightbulb", "mdi:lightbulb", "mdi:window-shutter"])}</span>`, "Split device: several parts", "A controller with several parts that aren't separate devices in Home Assistant, e.g. a relay box for lights and shutters. Place each part where it acts; parts that aren't placed don't light up the plan.", "To create one: open the device's Device parts section and place each part where it acts.")}
       ${row(`<span class="mkpair">${small(plugs, ["zigbee"], sign("+"))}${sign("=")}<span class="mkphv">${ph(3)}<small>1.2 kW</small></span></span>`, "Phantom", "A marker you add that combines several devices into one value. E.g. “House power”: the sum of all plugs, or the average of three temperature sensors.", "Add one with the ghost button on the plan. The devices stay where they are.")}</div>
       <div class="acts"><button class="btn" data-act="dlgx">Close</button></div>
     </div></div>`;
-  },
-
-  _shapeBoxHtml() {
-    const aid = this.s.shapeEdit;
-    if (!aid || !this.work || !(this.work.shapes || {})[aid]) return "";
-    const a = this.areaById.get(aid);
-    // 0.14.9.15: a compact tool. It docks on the side away from the room until it is dragged.
-    const anc = (this.work.anchors || {})[aid];
-    const where = this.s.shapeBox ? `left:${this.s.shapeBox.x}px;top:${this.s.shapeBox.y}px` : anc && anc.x < 50 ? "right:12px;top:60px" : "left:12px;top:12px";
-    const open = this.s.shConn ?? lsGet("shConn", null) ?? !lsGet("shConnSeen", false);
-    const chip = (icon, t, tip) => `<span class="shchip" title="${tip}"><ha-icon icon="${icon}"></ha-icon>${t}</span>`;
-    return `<div class="shbox" id="shbox" style="${where}"><div class="shhd" data-shgrip="1" title="Drag to move this panel"><span class="shgr" aria-hidden="true">⋮⋮</span><span class="asi"><ha-icon icon="mdi:vector-polygon"></ha-icon></span><span class="ast"><b>${esc(a ? a.name : aid)}</b><small>Room shape${this._roomM2(aid) ? ` · <span id="shm2">${this._roomM2(aid)}</span>` : ""}</small></span></div>
-      <div class="shgest">${chip("mdi:arrow-all", "Corner", "Drag a corner to move it")}${chip("mdi:arrow-expand-vertical", "Wall", "Drag a wall to move it")}${chip("mdi:plus-circle-outline", "Add", "Click + on a wall to add a corner")}${chip("mdi:vector-curve", "Bend", "Drag + sideways to bend a wall into an arc; drag it back to the line to make it straight")}${chip("mdi:minus-circle-outline", "Double-click", "Double-click a corner to remove it")}${chip("mdi:angle-acute", "Alt = free angle", "Edges snap straight; hold Alt for a free angle")}</div>
-      <div class="aisec shconn"><button class="aisech" data-act="shconn" aria-expanded="${open}"><ha-icon icon="mdi:link-variant"></ha-icon><span class="ast"><b>Room connections</b><small>Open spaces, doorways and walls</small></span><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>${open ? this._connGuideHtml(true) : ""}</div>
-      <div class="shacts"><button class="btn" data-act="shapereset" title="Back to a rectangle around the room's pin"><ha-icon icon="mdi:restore"></ha-icon>Reset</button><button class="btn danger" data-act="shapedel" title="Remove this room's shape"><ha-icon icon="mdi:trash-can-outline"></ha-icon>Remove</button><span style="flex:1"></span><button class="btn primary" data-act="shapedone">Done</button></div></div>`;
   },
 
   /** A rectangle around the room pin (or the plan centre). */
@@ -698,15 +775,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const n = pts.length;
     const prev = pts[(i - 1 + n) % n];
     const next = pts[(i + 1) % n];
-    const vpW = this._vpW || 800;
-    const vpH = this._vpH || 500;
-    const z = this.s.z || 1;
-    const tol = 9; // px on screen
+    // the 0.15.21 leftover (O-16): the one rule of DF: a side within a few degrees of horizontal or vertical (the plan's
+    // real proportions) is made exactly so, against each neighbouring corner; Alt: as it is
     let { x, y } = p;
     let snapped = false;
     for (const q of [prev, next]) {
-      if (Math.abs((x - q[0]) * vpW * z) / 100 < tol) { x = q[0]; snapped = true; }
-      if (Math.abs((y - q[1]) * vpH * z) / 100 < tol) { y = q[1]; snapped = true; }
+      const ax = this._axisOf({ x: q[0], y: q[1] }, { x, y });
+      if (ax === "h") { y = q[1]; snapped = true; }
+      if (ax === "v") { x = q[0]; snapped = true; }
     }
     this._shSnapped = snapped;
     return { x, y };
@@ -756,14 +832,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (window.__dfcPic) window.__dfcPic.sizeFlow(this.shadowRoot);
+    this._rdWarm(); // 0.15.3: the picture is read once, by itself, while Mark rooms is open
     const zl = this.shadowRoot.getElementById("zl");
     if (zl) zl.textContent = `${Math.round((this.s.g || 1) * z * 100)}%`;
     // Keep the length boxes fully inside the plan (they used to be cut off at the edges); test12: inside the part
     // of the plan that is on screen (a tall plan scrolls).
     const cr = this._vp.parentElement.getBoundingClientRect();
     const vr = { left: Math.max(r.left, cr.left), right: Math.min(r.right, cr.right), top: Math.max(r.top, cr.top), bottom: Math.min(r.bottom, cr.bottom) };
-    for (const id of ["mbox", "refpop"]) {
-      const el = this.shadowRoot.getElementById(id);
+    // 0.15.15 (D-23): every label on the plan that says something (data-keep) stays inside it too, one rule
+    for (const el of [...["mbox", "refpop"].map((id) => this.shadowRoot.getElementById(id)), ...this.shadowRoot.querySelectorAll("#layer [data-keep]")]) {
       if (!el) continue;
       el.style.marginLeft = "0px";
       el.style.marginTop = "0px";

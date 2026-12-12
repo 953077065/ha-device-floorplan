@@ -42,6 +42,7 @@ from .devices import (
     _integrations,
     is_plan_device,
     is_room_device,
+    list_devices,
     room_names,
 )
 from .store import FloorplanData
@@ -105,6 +106,15 @@ class NewDeviceWatcher:
         auto_place = options.get(CONF_AUTO_PLACE_NEW, DEFAULT_AUTO_PLACE_NEW)
         notify = options.get(CONF_NOTIFY_NEW, DEFAULT_NOTIFY_NEW)
 
+        # 0.15.9: Device inclusion is a rule that lasts. A device of an unticked kind is no news: not placed, no
+        # event, no notification. The Editor skips it the next time it opens.
+        known: dict[str, Any] = {}
+        if self.data.inclusion:
+            try:
+                known = {d["id"]: d for d in list_devices(self.hass, self.data)["devices"]}
+            except Exception:
+                _LOGGER.debug("Could not check new devices against Device inclusion", exc_info=True)
+
         batch: list[dict[str, Any]] = []
         for device_id in sorted(self.pending):
             device = dev_reg.async_get(device_id)
@@ -125,6 +135,8 @@ class NewDeviceWatcher:
             # 0.14.9.6: a phone / laptop seen by a router is not news (nor auto-placed).
             doms = {e.domain for e in entities}
             if "device_tracker" in doms and doms <= NET_CLIENT_DOMAINS:
+                continue
+            if device_id in known and self.data.inclusion_off(known[device_id]):
                 continue
             area = area_reg.async_get_area(device.area_id) if device.area_id else None
             placed_on = self._auto_place(device) if auto_place else None

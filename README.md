@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/icon.png" width="96" alt="Device Floorplan icon"></p>
 
-# Device Floorplan
+# <b>D</b>evice <b>F</b>loorplan
 
 [![Release](https://img.shields.io/github/manifest-json/v/JohnKotrolos/ha-device-floorplan?filename=custom_components%2Fdevice_floorplan%2Fmanifest.json&label=release&color=4CAF50)](https://github.com/JohnKotrolos/ha-device-floorplan/releases)
 [![Marketplace: default](https://img.shields.io/badge/Marketplace-default-41BDF5)](#install)
@@ -12,7 +12,7 @@
 </p>
 <p align="center"><img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/release-15.webp" width="100%" alt="Device Floorplan Release 15"></p>
 
-Put your Home Assistant devices on **your own floorplan** and see your home alive:
+With Device Floorplan (DF), put your Home Assistant devices on **your own floorplan** and see your home alive:
 lights glowing in their real colour and staying inside their room, the AC blowing,
 the TV glowing, the washer telling you it's done, **your robot vacuum cleaning room
 by room**, people in their rooms, the Zigbee mesh drawn over your walls. No custom cards to combine, no templates, no YAML:
@@ -187,7 +187,7 @@ From a picture to a live plan on your dashboard, in about 15 minutes:
    and add its picture (a file, an image in `config/www`, or a sample plan). Frame it if
    it needs space around it.
 3. **Measure** (optional): draw one horizontal and one vertical line of a known length.
-4. **Mark rooms**: drag your areas onto the plan, press **Shape** and pull the corners or
+4. **Mark rooms**: drag your areas onto the plan, press **Auto-Shape** and pull the corners or
    walls onto each room. Overlap where rooms are open to each other, leave a gap for a wall,
    then **Glue Rooms**.
 5. **Place devices**: press **Auto-place**, then drag what needs to move. Dashed markers
@@ -353,3 +353,9 @@ The test bed is a real apartment: 12 rooms on one floor, mapped in Home Assistan
 Every change also passes automatic checks on GitHub: Home Assistant's own validation (hassfest), the HACS check, and the Ruff and ESLint code linters. The code was reviewed independently by a second AI, and its findings were checked and fixed in 0.11.
 
 Bugs are still bugs, whoever typed them. [Issues](https://github.com/JohnKotrolos/ha-device-floorplan/issues), [ideas](https://github.com/JohnKotrolos/ha-device-floorplan/discussions/categories/ideas) and pull requests are welcome.
+
+## Licence
+
+Device Floorplan is MIT licensed (see `LICENSE`), except the folder `src/reshape/`: **Re-Shape**, the floorplan geometry
+engine behind Auto-Shape, by John Kotrolos, is under the Apache License 2.0 (its own `LICENSE` and `NOTICE` there, and
+`LICENSE-ReShape` and `NOTICE` in the installed integration folder).

@@ -3,28 +3,46 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _toastHtml() {
     const t = this.s.toast;
     if (!t) return "";
-    return `<div class="toast" id="toast" role="status"><span>${esc(t.text)}</span>${t.undo && t.undo.act ? `<button data-act="${esc(t.undo.act)}" data-id="${esc(t.undo.id || "")}" data-q="${t.undo.q || ""}" data-ok="1">Undo</button>` : t.undo ? `<button data-act="toastundo">Undo</button>` : ""}<button data-act="toastclose" aria-label="Dismiss" style="color:#c4c8cd">✕</button></div>`;
+    // 0.15.14 (D-8): in Doors & windows the toast sits by the right panel, where the user is connecting
+    return `<div class="toast ${this.s.tool === "doors" && !this.s.sideHidden ? "side" : ""}" id="toast" role="status"><span>${dfTerms(esc(t.text))}</span>${(t.acts || []).map(([a, l, d]) => `<button data-act="${esc(a)}"${Object.entries(d || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")}>${esc(l)}</button>`).join("")}${t.undo && t.undo.act ? `<button data-act="${esc(t.undo.act)}" data-id="${esc(t.undo.id || "")}" data-q="${t.undo.q || ""}" data-ok="1">Undo</button>` : t.undo ? `<button data-act="toastundo">Undo</button>` : ""}<button data-act="toastclose" aria-label="Dismiss" style="color:#c4c8cd">✕</button></div>`;
   },
 
   // -------------------------------------------------------------- dialogs
   _modalHtml() {
     const dlg = this.s.dialog;
     if (!dlg) return "";
+    if (dlg.type === "dwupg") return this._dwUpgHtml();
     // 0.14.9.14 (#9): one dialog shell: the footer (.acts) stays visible at the bottom, only the middle scrolls.
     // A step dialog (wiz) has a fixed frame: same height and top on every step; header, stepper and footer stay, only the body scrolls.
-    const wrap = (inner, width = 560, wiz = false) => `<div class="modal${wiz ? " wizm" : ""}" data-act="modalbg"><div class="dialog ${wiz ? "wiz" : "stickyacts"}" role="dialog" aria-modal="true" style="max-width:${width}px">${inner}</div></div>`;
+    // 0.15.11: three dialog sizes, one rule (John 9 Dec): small 440 for a question or a confirmation, standard 560 for
+    // what you fill in or follow, wide 720 for what you read or compare in columns (and the forms); Live view keeps 1000.
+    const dlgW = (w) => (w >= 900 ? w : w > 600 ? 720 : w > 480 ? 560 : 440);
+    const wrap = (inner, width = 560, wiz = false) => `<div class="modal${wiz ? " wizm" : ""}" data-act="modalbg"><div class="dialog ${wiz ? "wiz" : "stickyacts"}" role="dialog" aria-modal="true" style="max-width:${dlgW(width)}px">${dfTermsP(inner)}</div></div>`; // TX-1: DF terms in its sentences
     if (dlg.type === "create" || dlg.type === "settings") return `<div class="modal" data-act="modalbg">${this._planFormHtml(dlg.type, false)}</div>`;
     if (dlg.type === "whatplan") return this._setupHtml(true);
     if (dlg.type === "sextant") return this._sextantHtml(dlg, wrap);
     if (dlg.type === "mkhelp") return this._mkHelpHtml();
+    if (dlg.type === "ophelp") return this._opHelpHtml(); // 0.15.16 (D-33)
     const p = this._plan();
     // 0.14.9.6 (handover pp. 19, 29): a consequential bond action asks first, naming the target and the outcome.
     if ((dlg.type === "prop" || dlg.type === "sitedisp") && dlg._snap == null) dlg._snap = this._dlgSig(dlg); // #3
     if (dlg.type === "confirm") {
-      return wrap(`<h2>${esc(dlg.title)}</h2><p>${esc(dlg.text)}</p>${dlg.check ? `<label class="pachoice"><input type="checkbox" id="dlgck"><span><b>${esc(dlg.check.label)}</b></span></label>` : ""}
+      return wrap(`<h2>${esc(dlg.title)}</h2><p>${dlg.html || esc(dlg.text)}</p>${dlg.check ? `<label class="pachoice"><input type="checkbox" id="dlgck"><span><b>${esc(dlg.check.label)}</b></span></label>` : ""}
         <div class="acts" style="justify-content:flex-end"><button class="btn" data-act="dlgx">${esc(dlg.no || "Cancel")}</button><button class="btn ${dlg.safe ? "primary" : "danger"}" data-act="${esc(dlg.act)}" data-id="${esc(dlg.id || "")}"${dlg.q ? ` data-q="${dlg.q}"` : ""} data-ok="1">${esc(dlg.ok)}</button></div>`, 440);
     }
     if (dlg.type === "ai") return this._aiHtml(dlg);
+    // 0.15.13: leaving a step (or the plan) while the glue waits for the user's OK: nothing is kept by itself
+    if (dlg.type === "glueleave") {
+      return wrap(`<h2>The glued edges aren't confirmed yet</h2><p>Glue Rooms moved the edges of your overlapping rooms. Keep them, or put the shapes back as they were.</p>
+        <div class="acts" style="justify-content:flex-end"><button class="btn" data-act="dlgx">Stay</button><button class="btn" data-act="glueleave" data-v="undo">Undo the glue</button><button class="btn primary" data-act="glueleave" data-v="ok">Looks good</button></div>`, 440);
+    }
+    // 0.15.12 (D7): the engine behind Auto-Shape, its credit and licence
+    if (dlg.type === "reshape") {
+      const R = RESHAPE;
+      return wrap(`<h2><ha-icon icon="mdi:creation" style="color:var(--primary-color)"></ha-icon> Auto-Shape</h2><p class="fhelp">Powered by ${esc(R.name)} · by ${esc(R.by)}</p>
+        <div class="rsabout"><b>${esc(R.name)} ${esc(R.version)}</b><span>${esc(R.what)}: walls, openings and rooms read from your floorplan picture.</span><small>Developed by ${esc(R.by)} · © ${R.year} ${esc(R.by)} · ${esc(R.license)}</small></div>
+        <div class="acts" style="justify-content:flex-end"><button class="btn primary" data-act="dlgx">Close</button></div>`, 440);
+    }
     if (dlg.type === "ident") return this._identReviewHtml(wrap);
     if (dlg.type === "delete") {
       const n = p ? Object.keys(p.positions || {}).length : 0;
@@ -57,7 +75,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (dlg.type === "bondask") {
       const A = this.byId.get(dlg.a) || { name: "This device" };
       const B = this.byId.get(dlg.b) || { name: "the other device" };
-      return `<div class="modal" data-act="modalbg"><div class="dialog bondask" role="dialog" aria-modal="true" style="max-width:480px"><h2>${esc(A.name)} is now on the same spot as ${esc(B.name)}</h2>
+      return `<div class="modal" data-act="modalbg"><div class="dialog bondask" role="dialog" aria-modal="true" style="max-width:440px"><h2>${esc(A.name)} is now on the same spot as ${esc(B.name)}</h2>
         <p>Is it the same device listed twice, several devices that are one thing (like bulbs in one lamp), or just placed close together?</p>
         <div class="acts" style="flex-wrap:wrap;flex-direction:column;align-items:stretch"><button class="btn" data-act="bondsame">Same device – one marker</button><button class="btn primary" data-act="bondyes">Bond them – several devices, one thing</button><button class="btn" data-act="bondno">Keep separate – just the same spot</button></div>
         <p style="font-size:12px;color:var(--df-sec);margin:4px 0 0">ⓘ The same device or a bond shows as one marker. You can undo it any time.</p></div></div>`;
@@ -82,7 +100,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const n = p ? Object.keys((this.work || {}).positions || {}).length : 0;
       return wrap(`<h2>Export “${esc(p.name)}”</h2><p>${n} placed device${n === 1 ? "" : "s"}. Choose a format:</p>
         <button class="opt" data-act="doexport" data-fmt="csv" style="text-align:left;background:transparent"><span><b>CSV spreadsheet</b><span>One row per device: name, area, connection, position (% of the image, and metres if measured), status. For Excel, inventory or network planning.</span></span></button>
-        <button class="opt" data-act="doexport" data-fmt="json" style="text-align:left;background:transparent"><span><b>Plan backup (JSON)</b><span>The whole plan: image, measurements, rooms and positions. Restore it with “Import a plan” when creating a new plan, also on another Home Assistant.</span></span></button>
+        <button class="opt" data-act="doexport" data-fmt="json" style="text-align:left;background:transparent"><span><b>Plan backup (JSON)</b><span>The whole plan: picture, measurements, rooms, devices, doors and windows, and its settings. Restore it with ⋮ → Restore from a backup, or with “Import a plan” when creating a new plan, also on another Home Assistant.</span></span></button>
         <button class="opt" data-act="doexport" data-fmt="png" style="text-align:left;background:transparent"><span><b>Picture (PNG)</b><span>The plan with the devices drawn on it and a legend. For printing or handing over to an installer.</span></span></button>
         ${p && p.site && this.property ? `<button class="opt" data-act="doexport" data-fmt="propjson" style="text-align:left;background:transparent"><span><b>The complete property (JSON)</b><span>Every plan of ${esc(this.property.name || "the property")} as plan backups in one file, with the property's settings. Restore a plan with “Import a plan”.</span></span></button>` : ""}
         <button class="opt" data-act="doexport" data-fmt="md" style="text-align:left;background:transparent"><span><b>AI description (Markdown)</b><span>This floor in plain words: rooms, how they connect (open space, passage, door, wall), left and right at each opening, directions, and where each device is. Paste it into ChatGPT, Claude or another AI agent's instructions.</span></span></button>
@@ -204,7 +222,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _addDashHtml() {
     const d = this.s.dialog;
     const p = this._plan();
-    const yaml = `type: custom:device-floorplan-card\nplan: ${p.id}`;
+    const yaml = `type: custom:device-floorplan-card\nplan: ${p.id}\nlive:\n  openings_as: realistic`; // ST-1: new cards Realistic
     if (!d.dashboards) return `<h2>Add to dashboard</h2><p>Loading your dashboards…</p>`;
     const opts = d.dashboards.map((x) => `<option value="${esc(x.key)}" ${x.key === d.key ? "selected" : ""} ${x.mode === "yaml" ? "disabled" : ""}>${esc(x.title)}${x.mode === "yaml" ? " (YAML mode)" : ""}</option>`).join("");
     let body = "";
@@ -277,11 +295,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ${nset ? `<text x="${nx}" y="${ny}" class="ct">N</text>` : ""}${arrows}</svg>`;
     const northBlock = p ? `<div class="fsec north"><div class="fsh"><ha-icon icon="mdi:compass-outline"></ha-icon><b>Plan orientation</b>${this._tip("north", ["North on the plan", "Optional. Where north is on this picture: AI assistants can then say “the north side of the kitchen” or which way a window faces. Click a direction on the compass, or choose it in the list."])}</div>
       <div class="fnrow">${compass}<label class="f" style="flex:1">North on the plan<select id="fnorth"><option value="" ${!nset ? "selected" : ""}>Not set</option>${dirs.map(([v, t]) => `<option value="${v}" ${nset && ang === Number(v) ? "selected" : ""}>${t}</option>`).join("")}</select><small class="fhelp">Optional: compass words for AI assistants.</small></label></div></div>` : "";
+    // 0.15.17 (openings design v1, decision 8): DF draws the doors and windows you set over the plan's own drawing of them
+    const om = (p && p.op_mask) || "auto";
+    const opBlock = p ? `<div class="fsec"><div class="fsh"><ha-icon icon="mdi:door"></ha-icon><b>Doors and windows</b></div><label class="f">Cover the plan's own drawing<select id="fopmask">${[["auto", "Automatic (colours from your picture)"], ["light", "Light"], ["dark", "Dark"], ["off", "Off"]].map(([v, t]) => `<option value="${v}" ${om === v ? "selected" : ""}>${t}</option>`).join("")}</select><small class="fhelp">DF draws each door and window you set. This hides the picture's own lines under it.</small></label></div>` : "";
     const importLink = !p ? `<div style="font-size:13px;color:var(--df-sec)">Have a backup? <button class="link" data-act="importplan">Import a plan from a file (.json)</button><input type="file" id="importfile" accept="application/json,.json" hidden></div>` : "";
     const fl = p && p.floor_id && this.floors.find((x) => x.floor_id === p.floor_id);
     const sub = p ? `${esc(p.name)}${fl && fl.level != null ? ` · Level ${fl.level}` : p.site ? " · the site plan" : p.kind === "view" ? " · a view" : ""}` : "";
     const imgTip = "A plan with a transparent background (PNG or WebP, nothing around the house) looks much better on the dashboard: the card's background shows around the house instead of a box.";
-    return `<div class="dialog stickyacts fdlg" role="dialog" aria-modal="${inline ? "false" : "true"}" data-form="${mode}" style="${inline ? "max-width:640px" : "max-width:660px"}">${f.fromIntro ? `<button class="link backlink" data-act="backintro">← Back to the intro</button>` : ""}
+    return `<div class="dialog stickyacts fdlg" role="dialog" aria-modal="${inline ? "false" : "true"}" data-form="${mode}" style="max-width:720px">${f.fromIntro ? `<button class="link backlink" data-act="backintro">← Back to the intro</button>` : ""}
       <div class="inchd"><span class="asi big"><ha-icon icon="${p && p.kind === "view" ? "mdi:map-outline" : "mdi:layers-outline"}"></ha-icon></span><span class="ast"><h2>${title}</h2>${sub ? `<small>${sub}</small>` : ""}</span>${inline ? "" : `<button class="small" data-act="closedlg" aria-label="Close">✕</button>`}</div>${intro}
       <div class="fsec"><div class="fsh"><ha-icon icon="mdi:cog-outline"></ha-icon><b>General</b></div>
       <div class="fgrid ${where === "level" ? "three" : ""} ${p ? "ceil" : ""}"><label class="f">Floorplan name<input type="text" id="fname" value="${esc(name)}" maxlength="60"></label>
@@ -291,7 +312,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ${where === "level" ? `<small class="fhelp">Level: 0 = ground floor, 1 = first floor, −1 = basement.</small>` : ""}</div>
       <div class="fsec"><div class="fsh"><ha-icon icon="mdi:image-outline"></ha-icon><b>Floorplan image</b>${this._tip("imgbg", ["Floorplan image", imgTip])}</div>${imageBlock}
       ${f.opaque ? `<div class="imgtip warn"><b>This image has a solid background.</b> ${imgTip}</div>` : ""}</div>
-      ${typeBlock}${northBlock}${importLink}<div class="err" id="formerr">${esc(f.err || "")}</div>
+      ${typeBlock}${northBlock}${opBlock}${importLink}<div class="err" id="formerr">${esc(f.err || "")}</div>
       <div class="acts">${inline ? "" : `<button class="btn" data-act="closedlg">Cancel</button>`}<button class="btn primary" data-act="saveform" ${f.busy ? "disabled" : ""}>${f.busy ? "Saving…" : p ? (f.image ? "Save with new image" : "Save") : "Create plan"}</button></div></div>`;
   },
 
@@ -364,7 +385,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     for (const d of physical) nHead.set(this._whatHead(d), (nHead.get(this._whatHead(d)) || 0) + 1);
     const groups = WHAT.map(([h]) => h).filter((h) => nHead.has(h));
     const ints = [...new Set(physical.map((d) => d.integration).filter(Boolean))].map((i) => [i, physical.filter((d) => d.integration === i).length]).sort((x, y) => y[1] - x[1] || this._intName(x[0]).localeCompare(this._intName(y[0])));
-    if (!f.ints) f.ints = ints.map(([i]) => i);
+    if (!f.ints) f.ints = ints.map(([i]) => i).filter((i) => !(f.intsOff || []).includes(i));
     this._setupOpts = { groups: WHAT.map(([h]) => h), conns, ints: ints.map(([i]) => i) }; // 0.15.7: Select all / Clear per list
     const keepSet = new Set(devs.filter((d) => this._setupKeep(d, f)).map((d) => d.id));
     // What Apply does (later): skip more; with "restore", skipped devices that match again come back.
@@ -372,6 +393,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const willSkip = again ? devs.filter((d) => !keepSet.has(d.id) && !placed.has(d.id) && !this.skipped.has(d.id)).length : 0;
     const back = again ? devs.filter((d) => keepSet.has(d.id) && this.skipped.has(d.id)).length : 0;
     const restore = !!f.restore && back > 0;
+    const changed = again && JSON.stringify(this._ruleOf(f)) !== JSON.stringify(this.inclusion); // 0.15.9: the choices themselves are saved
     const skippedAfter = again ? devs.filter((d) => (this.skipped.has(d.id) && !(restore && keepSet.has(d.id))) || (!keepSet.has(d.id) && !placed.has(d.id))).length : devs.length - keepSet.size;
     const included = devs.length - skippedAfter;
     const CICON = { zigbee: "mdi:zigbee", network: "mdi:wifi", bluetooth: "mdi:bluetooth", matter: "mdi:sitemap-outline", zwave: "mdi:z-wave", other: "mdi:cloud-outline" };
@@ -395,23 +417,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ? `${restore ? `<b>+${back}</b> come back · ` : ""}<b>${willSkip}</b> more will be skipped · placed devices are kept`
       : "Skipped devices can be included later. Your Home Assistant configuration remains unchanged.";
     const inner = `<div class="inchd"><span class="asi big"><ha-icon icon="mdi:filter-outline"></ha-icon></span><span class="ast"><h2>Device inclusion</h2><small>Choose which devices are included in your floorplan workspace.</small></span>${this._tip("inclusion")}</div>
-      <div class="incsec">${secHead("mdi:shape-outline", "Device categories", `<span class="incn">${f.groups.filter((g) => groups.includes(g)).length} of ${groups.length} selected</span><button class="link" data-act="setupall" data-key="groups">Select all</button><button class="link" data-act="setupnone" data-key="groups">Clear</button>`)}
+      <div class="incsec">${secHead("mdi:shape-outline", "Device categories", this._selTools(f.groups.filter((g) => groups.includes(g)).length, groups.length, "setupall", "setupnone", `data-key="groups"`))}
         <div class="incgrid">${groups.map(tile).join("")}</div></div>
-      <div class="incsec">${secHead("mdi:access-point-network", "Connection types", `<span class="incn">${f.conns.filter((c) => conns.includes(c)).length} of ${conns.length} selected</span><button class="link" data-act="setupall" data-key="conns">Select all</button><button class="link" data-act="setupnone" data-key="conns">Clear</button>`)}<div class="incchips">${conns.map(cchip).join("")}</div></div>
-      <div class="incsec">${secHead("mdi:filter-remove-outline", "Automatic exclusions", "", this._tip("autoskip", ["Automatic exclusions", "Devices that rarely belong on a plan start as skipped. Nothing changes in Home Assistant, and any of them can be restored later."]))}
+      <div class="incsec">${secHead("mdi:access-point-network", "Connection types", this._selTools(f.conns.filter((c) => conns.includes(c)).length, conns.length, "setupall", "setupnone", `data-key="conns"`))}<div class="incchips">${conns.map(cchip).join("")}</div></div>
+      <div class="incsec">${secHead("mdi:filter-remove-outline", "Skipped automatically", "", this._tip("autoskip", ["Skipped automatically", "Devices that rarely belong on a plan start as skipped. Nothing changes in Home Assistant, and any of them can be restored later."]))}
         ${sw("skipVirtual", "Virtual & software devices", "Browser sessions, cloud services and helpers")}
         ${sw("skipClients", "Phones, laptops & network clients", "Seen by your router, not installed in a room")}
         ${sw("skipNoArea", "Devices without an area", "No Home Assistant area assigned")}
         ${sw("skipUnavailable", "Unavailable devices", "Devices that are currently unavailable")}
         ${sw("skipHidden", "Hidden devices", "All associated entities are hidden in HA")}</div>
-      ${ints.length ? `<div class="incsec"><div class="inch"><button class="inch tog intog" data-act="setupints" aria-expanded="${intsOpen}"><ha-icon icon="mdi:puzzle-outline"></ha-icon><h3>Integrations</h3></button><span class="incn">${f.ints.filter((i) => ints.some(([x]) => x === i)).length} of ${ints.length} selected</span><button class="link" data-act="setupall" data-key="ints">Select all</button><button class="link" data-act="setupnone" data-key="ints">Clear</button><button class="small inchev" data-act="setupints" aria-expanded="${intsOpen}" aria-label="${intsOpen ? "Hide" : "Show"} integrations">${SVG.down}</button></div>
+      ${ints.length ? `<div class="incsec"><div class="inch"><button class="inch tog intog" data-act="setupints" aria-expanded="${intsOpen}"><ha-icon icon="mdi:puzzle-outline"></ha-icon><h3>Integrations</h3></button>${this._selTools(f.ints.filter((i) => ints.some(([x]) => x === i)).length, ints.length, "setupall", "setupnone", `data-key="ints"`)}<button class="small inchev" data-act="setupints" aria-expanded="${intsOpen}" aria-label="${intsOpen ? "Hide" : "Show"} integrations">${SVG.down}</button></div>
         ${intsOpen ? `<div class="incchips">${ints.map(ichip).join("")}</div>` : ""}</div>` : ""}
       <div class="incsec">${secHead("mdi:counter", "Your device selection", `<span class="incn">${devs.length} devices</span>`)}
         <div class="incsum" aria-live="polite"><div class="inct ok"><ha-icon icon="mdi:check-circle-outline"></ha-icon><b>${included}</b><small>Included devices</small></div><div class="inct"><ha-icon icon="mdi:eye-off-outline"></ha-icon><b>${skippedAfter}</b><small>Skipped devices</small></div></div>
         <div class="incbar"><i style="width:${pct}%"></i></div>
         ${again && back ? sw("restore", `Also bring back skipped devices that now match (${back})`, "Off: only more devices are skipped. Devices you skipped one by one stay skipped.") : ""}
         <p class="incwhat">${what}</p></div>
-      <div class="acts incacts">${this._isRecommended(f) ? `<span class="recok" title="${esc(REC_TIP)}">✓ Recommended settings</span>` : `<button class="link" data-act="setupdef" title="${esc(REC_TIP)}">Use recommended settings</button>`}<span style="flex:1"></span>${again ? `<button class="btn" data-act="dlgx">Cancel</button><button class="btn primary" data-act="setupapply" ${willSkip || restore ? "" : "disabled"}>Apply selection</button>` : `<button class="btn primary" data-act="setupdone">Continue</button>`}</div>`;
+      <div class="acts incacts">${this._isRecommended(f) ? `<span class="recok" title="${esc(REC_TIP)}">✓ Recommended settings</span>` : `<button class="link" data-act="setupdef" title="${esc(REC_TIP)}">Use recommended settings</button>`}<span style="flex:1"></span>${again ? `<button class="btn" data-act="dlgx">Cancel</button><button class="btn primary" data-act="setupapply" ${willSkip || restore || changed ? "" : "disabled"}>Apply selection</button>` : `<button class="btn primary" data-act="setupdone">Continue</button>`}</div>`;
     return again
       ? `<div class="modal" data-act="modalbg"><div class="dialog stickyacts incdlg" role="dialog" aria-modal="true" aria-label="Device inclusion">${inner}</div></div>`
       : `<div class="welcome"><div class="dialog stickyacts incdlg">${inner}</div></div>`;
@@ -433,10 +455,65 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       && ["skipVirtual", "skipClients", "skipNoArea", "skipUnavailable", "skipHidden"].every((k) => !!f[k]) && !f.restore;
   },
 
+  /** 0.15.9: Device inclusion is a rule that lasts (rule 13). What is saved is what is unticked, so a category, a
+   *  connection type or an integration that appears later counts as ticked. "cats" says the same categories in the
+   *  backend's names, for the notification about new devices. */
+  _ruleOf(f) {
+    const heads = WHAT.map(([h]) => h);
+    const catHead = (c) => (WHAT.find(([, o]) => o.some(([k]) => k === `${c}:`)) || WHAT.find(([, o]) => o.some(([k]) => k.startsWith(`${c}:`))) || WHAT[WHAT.length - 1])[0];
+    const groups = heads.filter((h) => !f.groups.includes(h));
+    const auto = {};
+    for (const k of ["skipVirtual", "skipClients", "skipNoArea", "skipUnavailable", "skipHidden"]) auto[k] = !!f[k];
+    return {
+      groups,
+      conns: CONN_ORDER.filter((c) => !f.conns.includes(c)),
+      ints: f.ints ? ((this._setupOpts || {}).ints || []).filter((i) => !f.ints.includes(i)) : f.intsOff || [],
+      cats: [...new Set(WHAT.flatMap(([, o]) => o.map(([k]) => k.split(":")[0])))].filter((c) => groups.includes(catHead(c))),
+      auto,
+    };
+  },
+
+  /** The dialog's choices from the saved rule: as they were left. */
+  _setupFromRule(r) {
+    return { conns: CONN_ORDER.filter((c) => !(r.conns || []).includes(c)), groups: WHAT.map(([h]) => h).filter((h) => !(r.groups || []).includes(h)), ints: null, intsOff: r.ints || [], ...this._setupAuto(), ...(r.auto || {}) };
+  },
+
+  _setupAuto() {
+    return { skipVirtual: true, skipClients: true, skipNoArea: true, skipUnavailable: true, skipHidden: true };
+  },
+
+  async _saveRule(rule) {
+    try {
+      this.inclusion = (await this._ws("setup/rule", { rule })).inclusion || rule;
+    } catch (err) {
+      this._saveError(err);
+    }
+  },
+
+  /** A device of a kind that is unticked in Device inclusion (category, connection type or integration). */
+  _ruleOff(d) {
+    const r = this.inclusion;
+    if (!r || d.virtual || (d.loose && !d.physical)) return false;
+    if (!d.loose && (d.conns.length ? d.conns : ["other"]).every((c) => (r.conns || []).includes(c))) return true;
+    return (!!d.integration && (r.ints || []).includes(d.integration)) || (r.groups || []).includes(this._whatHead(d));
+  },
+
+  /** Devices added to Home Assistant later: one of an unticked kind is skipped by itself, without a "New" mark.
+   *  Never a device on a plan, and never one the Editor has listed before (so Restore lasts). */
+  _ruleSkipNew() {
+    if (!this.setupDone || !this.inclusion) return;
+    this._headCache = null;
+    const placed = this._placedAnywhere();
+    const ids = this.devices.filter((d) => !this.seen.has(d.id) && !this.skipped.has(d.id) && !placed.has(d.id) && !d.split && this._ruleOff(d)).map((d) => d.id);
+    if (!ids.length) return;
+    for (const id of ids) { this.skipped.add(id); this.seen.add(id); }
+    this._ws("devices/skip", { device_ids: ids, skipped: true }).catch((e) => this._saveError(e));
+  },
+
   _setupDefaults() {
     const conns = CONN_ORDER.slice();
     const groups = WHAT.map(([h]) => h).filter((h) => !["Media", "Other"].includes(h));
-    return { conns, groups, ints: null, skipVirtual: true, skipClients: true, skipNoArea: true, skipUnavailable: true, skipHidden: true };
+    return { conns, groups, ints: null, ...this._setupAuto() };
   },
 
   _setupKeep(d, f) {

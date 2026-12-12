@@ -50,3 +50,13 @@ The **⚙** on the far right of the header: **Build your property** / **Manage p
 When you build a property from a detailed site plan (Option 1), the site plan's Home Assistant floor moves to the new house floorplan, and the site plan keeps no floor. Its rooms (garden, driveway, pool…) stay on the site plan.
 
 If you like, give those outdoor areas their own Home Assistant floor, for example **Outside** (Settings → Areas, labels & zones in Home Assistant). Then link the site plan to it in its **Floor settings**. Its lists will then offer the outdoor areas first, and voice or automations can name it like any other floor.
+
+## Send a floor to Sextant
+
+With [Sextant](https://github.com/davidcoulson/sextant) **2026.12.8.1 or newer**, **Settings & tools → Send to Sextant** sends the open floor to Sextant's own import: the floor's picture and scale (measure the floor first), its rooms (small gaps under 30 cm between rooms are closed in what is sent; your plan stays as drawn), anchor points that line up the floors of your house (*DF anchor 1–3*, the same points on every floor), and the Bluetooth proxies placed on it (an approximate place isn't sent).
+
+- You always see first what Sextant would create, update, remove or skip, then press **Send**.
+- What Sextant already had (drawn in Sextant: the same room, anchor or proxy) is **skipped**, unless you tick **Take over what is already in Sextant**: then DF updates it, and from then on it is DF's.
+- Only what changed since the last send goes again; Sextant's whole layout is kept before every send (**Undo last send**).
+- Changed in Sextant: a proxy DF sent that you move in Sextant moves in DF too (Undo); new room shapes ask first.
+- Sextant refuses a floor name with a slash or ending like a file name (*.png*), and two rooms with the same name on one floor: DF tells you before sending.

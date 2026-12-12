@@ -21,7 +21,9 @@ Click a light on the plan (step *Place devices*). Its card has a small section *
 
 **Colour**, for lamps that don't report one (a plain bulb behind a relay): **Auto** follows the bulb (smart bulbs show their real colour; others warm white), the **warm ↔ cool slider** picks a white, the **colour swatch** any colour. The preview on the plan changes with it, and the card uses it for the glow and the marker.
 
-A light in a room with a [room shape](/using/rooms#room-shapes-optional) stays inside that shape.
+The walls stop a light the same way in every room, with or without a [room shape](/using/rooms#room-shapes-optional): it falls in straight lines from the lamp, and a doorway lets a soft wedge of light through.
+
+**Move the light, or split the device.** The dot in the middle of a light moves it away from its marker, for a light that shines a little away from where its device sits; one marker stays, at the device. While they are apart a dotted line joins them and the section says how far the light is, with **Bring it back**; dropping the light on its marker glues them again, and they move together. When you want to tap the light itself where it is (a ceiling light switched from the wall or from another room), or one device drives several lights, [split the device](/together/split) instead: its light part is the light, and you move that part.
 
 Or type the size: **Radius** (or *Width* / *Height* for panels) in metres when the plan is measured, else in % of the plan. *automatic* in the section's corner means you haven't changed it yet.
 

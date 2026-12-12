@@ -1,6 +1,12 @@
 Object.assign(DeviceFloorplanPanel.prototype, {
 
   async _onClick(e) {
+    // LN-1: in the Home Assistant app a link to one of HA's own pages opens in place (the app has no tabs)
+    const lnk = e.target && e.target.closest && e.target.closest("a[data-ha]");
+    if (lnk && dfInApp()) {
+      e.preventDefault();
+      return this._navigate(lnk.getAttribute("href"));
+    }
     // 0.15.9: the top layer closes first: with an info pop-up open, a click outside it only closes the pop-up
     if (this.s.itip && !(e.target.closest && e.target.closest(".ipop, .itip"))) {
       this.s.itip = null;
@@ -44,7 +50,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (inert) return this._render();
     }
     // 0.15.8: an editor opened in place (the "What is it?" row, a Why panel) closes on a click outside it
-    if ((this.s.whatOpen || this.s.idWhy) && !e.target.closest(".iwhat, .idline, .idwhy, .idblock, [data-act='whatopen'], [data-act='idwhy']")) {
+    if ((this.s.whatOpen || this.s.idWhy) && !e.target.closest(".iwhat, .idwhy, .idblock, [data-act='whatopen'], [data-act='idwhy']")) {
       this.s.whatOpen = null;
       this.s.idWhy = null;
       if (inert) return this._render();
@@ -56,7 +62,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!el) return;
     const act = el.dataset.act;
     if (this.s.menu && e.target.closest(".menu")) this.s.menu = null;
-    if (["colorby", "names", "groupby", "allfloors", "queue", "guidebox", "setupchk", "setupauto", "formimg", "dashkey", "dashwhere", "dashview", "dashplan", "dashscope", "dashside", "replacedev", "bondtap", "bondshow", "phvalue", "phone", "what", "lighttypes", "dashsrc", "aishare", "roomdev"].includes(act)) return;
+    if (["colorby", "names", "groupby", "allfloors", "queue", "setupchk", "setupauto", "formimg", "dashkey", "dashwhere", "dashview", "dashplan", "dashscope", "dashside", "replacedev", "bondtap", "bondshow", "phvalue", "phone", "what", "lighttypes", "dashsrc", "aishare", "roomdev"].includes(act)) return;
     if (act === "modalbg") {
       // Only a press that also started on the backdrop closes it (a drag from inside
       // the dialog, selecting text or moving a line, ends here too).
@@ -107,6 +113,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._flushSave();
         break;
       case "plan":
+        if (s.glued && el.dataset.id !== s.planId) {
+          s.dialog = { type: "glueleave", go: { plan: el.dataset.id } };
+          this._render();
+          break;
+        }
         this._openPlan(el.dataset.id);
         this._render();
         break;
@@ -144,24 +155,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           this._toast(sum.length ? `Saved · ${sum.join(" · ")}` : "Saved", false);
           await this._load();
         }
-        this._render();
-        break;
-      }
-      case "proplink": {
-        const d = s.dialog;
-        if (!d || d.type !== "prop") break;
-        const pid = (this.shadowRoot.getElementById("proplinkplan") || {}).value;
-        const p = this.plans.find((x) => x.id === pid);
-        if (!p) break;
-        const nm = ((this.shadowRoot.getElementById("proplinkname") || {}).value || "").trim() || p.name;
-        d.linked = [...(d.linked || []), { plan_id: p.id, building: nm.slice(0, 40) }];
-        this._render();
-        break;
-      }
-      case "propunlink": {
-        const d = s.dialog;
-        if (!d || d.type !== "prop") break;
-        d.linked = (d.linked || []).filter((_, i) => i !== Number(el.dataset.v));
         this._render();
         break;
       }
@@ -407,7 +400,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "mkhelp":
-        s.dialog = { type: "mkhelp" };
+      case "ophelp": // 0.15.16 (D-33): the guide of Doors & windows, from its Legend's ⓘ and the gear menu
+        s.dialog = { type: act };
         s.menu = null;
         this._render();
         break;
@@ -736,11 +730,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "rbauto":
-        if (s.dialog && s.dialog.type === "robot") this._rbAuto(s.dialog);
+        if (s.dialog && s.dialog.type === "robot") Object.assign(s.dialog, { hand: true }) && this._rbAuto(s.dialog);
         this._render();
         break;
       case "rbop":
-        if (s.dialog && s.dialog.type === "robot") this._rbOp(s.dialog, el.dataset.op, Number(el.dataset.v));
+        if (s.dialog && s.dialog.type === "robot") Object.assign(s.dialog, { hand: true }) && this._rbOp(s.dialog, el.dataset.op, Number(el.dataset.v));
         this._render();
         break;
       case "rbsave":
@@ -820,6 +814,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "doexport":
         await this._export(el.dataset.fmt);
         break;
+      case "restore": { // 0.15.19 (B-1): the backup replaces this plan in place
+        s.menu = null;
+        const inp = document.createElement("input");
+        Object.assign(inp, { type: "file", accept: "application/json,.json" });
+        inp.addEventListener("change", () => this._restoreAsk(inp.files && inp.files[0]));
+        inp.click();
+        this._render();
+        break;
+      }
+      case "restoredo":
+        s.dialog = null;
+        this._render();
+        await this._restorePlan();
+        break;
       case "importplan": {
         const inp = this.shadowRoot.getElementById("importfile");
         if (inp) {
@@ -866,18 +874,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         await this._addToDashboard();
         break;
       case "opendash":
-        s.dialog = null;
-        this._navigate(el.dataset.path);
+        this._openTab(el.dataset.path); // LN-1: a new tab; the Editor and this window stay
         break;
       case "opendevice": {
         const p = this._plan();
-        s.dialog = null;
-        if (p && p.device_id) this._navigate(`/config/devices/device/${p.device_id}`);
+        if (p && p.device_id) this._openTab(`/config/devices/device/${p.device_id}`); // LN-1
         break;
       }
       case "copyyaml":
         try {
-          await navigator.clipboard.writeText(`type: custom:device-floorplan-card\nplan: ${s.planId}`);
+          await navigator.clipboard.writeText(`type: custom:device-floorplan-card\nplan: ${s.planId}\nlive:\n  openings_as: realistic`);
           el.textContent = "Copied ✓";
         } catch (_e) {
           el.textContent = "Select the text above and copy it";
@@ -888,15 +894,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "layerreset":
-        s.layers = { refs: true, rooms: true, devices: true };
-        lsSet("layers", s.layers);
+        // 0.15.16 (H16): this step's layers back to their defaults; the other steps keep theirs
+        s.layers = { ...LAYERS_DEFAULT };
         s.layersOpen = true;
         this._render();
         break;
       case "layer":
-        if (["lightshapes", "roomdev"].includes(el.dataset.key)) s.layers = { ...s.layers, [el.dataset.key]: s.layers[el.dataset.key] !== true };
+        if (LAYERS_OPT_IN.includes(el.dataset.key)) s.layers = { ...s.layers, [el.dataset.key]: s.layers[el.dataset.key] !== true };
         else s.layers = { ...s.layers, [el.dataset.key]: s.layers[el.dataset.key] === false };
-        lsSet("layers", s.layers);
         s.layersOpen = true;
         this._render();
         break;
@@ -991,8 +996,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       }
-      case "sxsend": // Send to Sextant (hidden dialog, opened only by _sxOpen())
+      case "sxopen": // 0.15.11: Send to Sextant (Settings & tools, with Sextant 2026.12.8.1+)
+        await this._sxOpen();
+        break;
+      case "sxsend":
         await this._sxSend();
+        break;
+      case "sxadopt":
+        await this._sxAdopt();
+        break;
+      case "sxroomstake":
+        s.dialog = null;
+        await this._sxRoomsTake();
+        this._render();
         break;
       case "sxundo":
         await this._sxUndo();
@@ -1073,18 +1089,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "dodelete":
         await this._deletePlan();
         break;
-      case "resetsetup":
-        await this._flushSave();
-        await this._ws("setup/reset");
-        this.setupDone = false;
-        s.setup = null;
-        s.dialog = null;
-        this._render();
-        break;
       case "whatplan":
         // Again later: everything ticked; only network clients and virtual / software devices (e.g. room devices of
         // a room-presence integration) pre-selected for skipping. Devices on a plan are never touched.
-        s.setup = { ...this._setupDefaults(), groups: WHAT.map(([h]) => h), conns: CONN_ORDER.slice(), skipVirtual: true, skipNoArea: false, skipUnavailable: false, skipHidden: false };
+        // 0.15.9: with the choices saved, the dialog opens as it was left.
+        s.setup = this.inclusion ? this._setupFromRule(this.inclusion) : { ...this._setupDefaults(), groups: WHAT.map(([h]) => h), conns: CONN_ORDER.slice(), skipVirtual: true, skipNoArea: false, skipUnavailable: false, skipHidden: false };
         s.dialog = { type: "whatplan" };
         s.listMenu = null;
         s.setupInts = false;
@@ -1098,13 +1107,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const real = this.devices.filter((d) => !d.loose || d.physical);
         const ids = real.filter((d) => !this._setupKeep(d, f) && !placed.has(d.id) && !this.skipped.has(d.id)).map((d) => d.id);
         const back = f.restore ? real.filter((d) => this._setupKeep(d, f) && this.skipped.has(d.id)).map((d) => d.id) : [];
+        const rule = this._ruleOf(f);
         s.dialog = null;
         s.setup = null;
         if (ids.length || back.length) this._pushUndo();
         if (ids.length) await this._setSkipped(ids, true);
         if (back.length) await this._setSkipped(back, false);
+        await this._saveRule(rule);
         this._render();
-        this._toast(`${back.length ? `${back.length} back on the list · ` : ""}${ids.length} skipped. Devices on a plan were kept.`);
+        this._toast(ids.length || back.length ? `${back.length ? `${back.length} back on the list · ` : ""}${ids.length} skipped. Devices on a plan were kept.` : "Device inclusion saved.", ids.length + back.length > 0);
         break;
       }
       case "setupall":
@@ -1134,11 +1145,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "tool":
         this._setTool(el.dataset.tool);
         break;
-      case "guidetog":
-        s.guideOpen = !s.guideOpen;
-        lsSet("guideOpen", s.guideOpen);
-        this._render();
-        break;
       case "planlist": {
         const r = el.getBoundingClientRect();
         s.menu = s.menu && s.menu.type === "plans" ? null : { type: "plans", x: Math.max(8, r.right - 300), y: r.bottom + 6 };
@@ -1146,13 +1152,71 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       }
       case "guide":
-        s.guide = !s.guide;
-        lsSet("guide", s.guide);
+        // "?" opens the Quick Guide at the current activity, expands a minimised one, or closes an open one
+        if (s.qgOpen && s.qgMin) s.qgMin = false;
+        else Object.assign(s, { qgOpen: !s.qgOpen, qgMin: false });
+        Object.assign(s, { qgShow: null, qgDot: false, wn: null });
         this._render();
         break;
+      case "qgclose":
+        // What's New closes on its own: the guide stays as it was (open, minimised or closed)
+        if (s.wn) s.wn = null;
+        else s.qgOpen = false;
+        this._render();
+        break;
+      case "qgmin":
+        // 0.15.7: minimised = the header with the live status; it stays so until the user expands it
+        s.qgMin = !s.qgMin;
+        if (!s.qgMin) s.qgDot = false;
+        this._render();
+        break;
+      case "qgshow":
+        // an activity that is not the current one: its details open under it, one at a time (again: closed)
+        s.qgShow = s.qgShow === el.dataset.id ? null : el.dataset.id;
+        this._render();
+        break;
+      // WN-1: What's New (03n-whatsnew.js)
+      case "wnx":
+        s.wn = null;
+        this._render();
+        break;
+      case "wnitem": {
+        const i = Number(el.dataset.i);
+        s.wnOpen = (s.wnOpen == null ? 0 : s.wnOpen) === i ? -1 : i;
+        this._render();
+        break;
+      }
+      case "wnsec":
+        s.wnSec = { ...(s.wnSec || { n: true }), [el.dataset.k]: !(s.wnSec || { n: true })[el.dataset.k] };
+        this._render();
+        break;
+      case "wnmore": {
+        const sc = this.shadowRoot.getElementById("wnscroll");
+        if (sc) sc.scrollBy({ top: sc.clientHeight * 0.8, behavior: "smooth" });
+        break;
+      }
+      case "wngo":
+        s.wn = null;
+        this._setTool(el.dataset.tool);
+        break;
+      case "whatsnew":
+        // 0.15.7: What's New from Settings & tools, any time and on any step
+        lsSet("qgNews", QG_NEWS);
+        Object.assign(s, { menu: null, wn: "menu", wnOpen: 0, wnSec: { n: true } });
+        this._render();
+        break;
+      case "pinx": {
+        // 0.15.6: the × on a selected room name: off the plan at once, with Undo in the notice
+        this._roomOff(el.dataset.id);
+        break;
+      }
       case "skip1":
         lsSet(`skip1_${s.planId}`, true);
         this._setTool("rooms");
+        break;
+      case "dwskipstep": // 0.15.14 (H6): Doors & windows skipped on this plan (remembered, like Measure's skip)
+        lsSet(`skip3_${s.planId}`, true);
+        this._setTool("place");
         break;
       case "placingdetails":
         s.sel = s.placing;
@@ -1160,6 +1224,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       case "stopplace":
         Object.assign(s, { placing: null, placingRoom: null, placingBox: null, hover: null });
+        this._rdHide();
         this._render();
         break;
       case "pop":
@@ -1172,7 +1237,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "lgtog":
-        s.legendOpen = s.legendOpen === false;
+        s.legendOpen = s.legendOpen === false; // LG-3: undefined = open, so the first press folds it
         this._render();
         break;
       case "fchk": {
@@ -1189,11 +1254,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       }
-      case "fdrop":
-        this._fresh = null;
-        s[el.dataset.key] = s[el.dataset.key].filter((x) => x !== el.dataset.val);
-        this._render();
-        break;
       case "listmenu":
         s.listMenu = !s.listMenu;
         s.gmenu = null;
@@ -1234,22 +1294,24 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (!(this.work.shapes || {})[id]) this._change(() => { this.work.shapes = { ...(this.work.shapes || {}), [id]: this._shapeRect(id) }; });
         else this._render();
         break;
-      case "rowskip": {
-        const d = this.byId.get(id);
-        if (!d) break;
-        this._pushUndo();
-        await this._setSkipped([id], true);
-        this._render();
-        this._toast(`${d.name} skipped · Restore it from the Skipped group`);
-        break;
-      }
       case "rowunskip":
         await this._unskip(id);
         break;
       case "optsopen":
-        s.optsHidden = false;
-        s.collapsed["opts:all"] = false;
-        this._scrollOpts = true;
+        // 0.15.8: the energy notice is a switch: open and bring into view, then closed and back to the top
+        if (!s.optsHidden && s.collapsed["opts:all"] === false) {
+          s.collapsed["opts:all"] = true;
+          this._scrollOpts = "top";
+        } else {
+          s.optsHidden = false;
+          s.collapsed["opts:all"] = false;
+          this._scrollOpts = true;
+        }
+        this._render();
+        break;
+      case "nboff":
+        // a notice closed for this visit; it is back the next time the Editor opens while it still applies
+        s.nbOff[el.dataset.v] = true;
         this._render();
         break;
       case "optshide":
@@ -1279,12 +1341,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "popnone":
         this._fresh = null;
         s[s.pop] = ["__none__"];
-        this._render();
-        break;
-      case "fclear":
-        this._fresh = null;
-        s[el.dataset.key] = [];
-        if (s.pop === el.dataset.key) s.pop = null;
         this._render();
         break;
       case "tools":
@@ -1472,7 +1528,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const aid = el.dataset.id;
         if (s.shapeEdit === aid) { s.shapeEdit = null; this._render(); break; }
         s.shapeEdit = aid;
-        if (!(this.work.shapes || {})[aid]) this._change(() => { this.work.shapes = { ...(this.work.shapes || {}), [aid]: this._shapeRect(aid) }; });
+        // 0.15.3: the room's outline from the picture when the reader finds one, else the four-corner shape
+        if (!(this.work.shapes || {})[aid]) this._change(() => { if (!this._rdPropose(aid)) this.work.shapes = { ...(this.work.shapes || {}), [aid]: this._shapeRect(aid) }; });
         else this._render();
         break;
       }
@@ -1480,91 +1537,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (s.shapeEdit) this._change(() => (this.work.shapes[s.shapeEdit] = this._shapeRect(s.shapeEdit)));
         break;
       case "shapedel":
-        if (s.shapeEdit) {
-          const aid = s.shapeEdit;
-          s.shapeEdit = null;
-          this._change(() => delete this.work.shapes[aid]);
-        }
+        if (s.shapeEdit) this._shapeOff(s.shapeEdit);
         break;
-      case "shconn": {
-        const open = el.getAttribute("aria-expanded") !== "true";
-        s.shConn = open;
-        lsSet("shConn", open);
-        this._render();
-        break;
-      }
       case "shapedone":
-        s.shapeEdit = null;
-        lsSet("shConnSeen", true); // 0.14.9.15: the connections guide opens by itself only in the first shape session
-        this._render();
+        this._shapeDone();
         break;
       case "phusesopen":
         s.phUses = s.phUses === el.dataset.id ? null : el.dataset.id;
         this._render();
         break;
-      case "openroll": {
-        const pos = this.work.positions[el.dataset.key];
-        if (pos && pos.opening) this._change(() => (pos.opening.roll = el.dataset.roll));
-        break;
-      }
-      case "openas": {
-        const pos = this.work.positions[s.sel];
-        if (pos) this._change(() => (pos.as = el.dataset.as));
-        break;
-      }
-      case "opendraw": {
-        const pos = this.work.positions[s.sel];
-        if (!pos) break;
-        const W = this._realW();
-        const half = W ? (0.5 / W) * 100 : 3; // about 1 m long, horizontal, through the marker
-        const c = (v) => Math.round(Math.min(100, Math.max(0, v)) * 1000) / 1000;
-        this._change(() => (pos.opening = { x1: c(pos.x - half), y1: c(pos.y), x2: c(pos.x + half), y2: c(pos.y) }));
-        break;
-      }
-      case "openswap": {
-        const g = this._openGeo(s.sel);
-        if (!g) break;
-        if (g.kind === "own") {
-          const pos = this.work.positions[s.sel];
-          this._change(() => (pos.opening.swap ? delete pos.opening.swap : (pos.opening.swap = true)));
-        } else if (g.kind === "link") {
-          const pos = this.work.positions[s.sel];
-          this._change(() => (pos.opening.side = (pos.opening.side || 1) === 1 ? -1 : 1));
-        } else {
-          const bp = this.work.positions[g.base];
-          this._change(() => (bp.opening.swap ? delete bp.opening.swap : (bp.opening.swap = true)));
-        }
-        break;
-      }
-      case "openmerge": {
-        const g = this._openGeo(s.sel);
-        const pos = this.work.positions[s.sel];
-        if (!g || !pos || g.kind === "own") break;
-        this._change(() => {
-          const side = pos.opening && pos.opening.side === -1 ? -1 : 1;
-          pos.opening = { link: g.base, side };
-          if (!g.merged) pos.opening.merge = true;
-        });
-        break;
-      }
-      case "openownbar": {
-        const g = this._openGeo(s.sel);
-        const pos = this.work.positions[s.sel];
-        if (!g || !pos) break;
-        const W = (this._vpW || 800) * (s.z || 1), H = (this._vpH || 500) * (s.z || 1);
-        const o = g.geo;
-        const dx = ((o.x2 - o.x1) * W) / 100, dy = ((o.y2 - o.y1) * H) / 100;
-        const L = Math.hypot(dx, dy) || 1;
-        const ox = ((-dy / L) * 14 * (g.side || 1) * 100) / W, oy = ((dx / L) * 14 * (g.side || 1) * 100) / H;
-        const c = (v) => Math.round(Math.min(100, Math.max(0, v)) * 1000) / 1000;
-        this._change(() => (pos.opening = { x1: c(o.x1 + ox), y1: c(o.y1 + oy), x2: c(o.x2 + ox), y2: c(o.y2 + oy) }));
-        break;
-      }
-      case "opendel": {
-        const pos = this.work.positions[s.sel];
-        if (pos) this._change(() => delete pos.opening);
-        break;
-      }
       case "airtype": {
         const pos = this.work.positions[s.sel];
         if (!pos) break;
@@ -1588,6 +1569,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (pos && pos.light) this._change(() => delete pos.light.color);
         break;
       }
+      case "lightback": {
+        // 0.15.10: the light back on its marker (glued: they move together)
+        const pos = this.work.positions[el.dataset.id];
+        if (pos && pos.light) this._change(() => { delete pos.light.cx; delete pos.light.cy; });
+        this._render();
+        break;
+      }
       case "splitopen":
         s.splitOpen = s.sel;
         this._render();
@@ -1597,14 +1585,58 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.placing = null;
         this._render();
         break;
-      case "splitdel": {
-        const key = el.dataset.id;
-        const of = this.work.positions[key] && this.work.positions[key].of;
-        this._change(() => delete this.work.positions[key]);
-        const it = this.byId.get(key);
-        if (it && it.split) { this.byId.delete(key); this.devices = this.devices.filter((x) => x !== it); }
-        if (s.sel === key) s.sel = of || null;
-        this._toast("Shown with the device again: it is at the device's spot");
+      case "splitdel": // older path (Advanced rows): the same as "partoff", without a question
+        this._toast(this._partsOff([el.dataset.id]) ? "Unsplit: one marker again, with its light" : "Removed from the plan: it stays a part and can be placed again");
+        this._render();
+        break;
+      case "partoff": { // 0.15.11: a part's card or Device parts: Unsplit (1:1) or Remove from the plan (several)
+        const key = id;
+        const part = this.byId.get(key);
+        const of = (this.work.positions[key] || {}).of;
+        const ctl = this.byId.get(of);
+        const one = this._oneToOne(of);
+        if (!el.dataset.ok) {
+          s.dialog = one
+            ? { type: "confirm", act: "partoff", id: key, title: `Unsplit ${ctl ? ctl.name : "this device"}?`, html: `${nm(part ? part.name : "The part")} merges with ${nm(ctl ? ctl.name : "its device")}, as one marker. Nothing changes in Home Assistant.`, ok: "Unsplit" }
+            : { type: "confirm", act: "partoff", id: key, title: `Remove ${part ? part.name : "this part"} from the plan?`, html: `Goes back to ${nm(ctl ? ctl.name : "its device")}'s list of parts, ready to place again. Nothing changes in Home Assistant.`, ok: "Remove from the plan" };
+          this._render();
+          break;
+        }
+        s.dialog = null;
+        this._toast(this._partsOff([key]) ? `Unsplit: ${ctl ? ctl.name : "the device"} is one marker again, with its light` : `${part ? part.name : "The part"} removed from the plan: it stays a part`);
+        this._render();
+        break;
+      }
+      case "partssel": // the selection for "Remove parts from the plan…" (opens / Cancel)
+        s.partsSel = s.partsSel && s.partsSel.ctrl === (id || s.sel) ? null : { ctrl: id || s.sel, keys: [] };
+        this._render();
+        break;
+      case "partspick": {
+        const P = s.partsSel;
+        if (P) P.keys = P.keys.includes(id) ? P.keys.filter((k) => k !== id) : [...P.keys, id];
+        this._render();
+        break;
+      }
+      case "partspickall":
+      case "partspicknone":
+        if (s.partsSel) s.partsSel.keys = act === "partspickall" ? this._splitSpots(s.partsSel.ctrl) : [];
+        this._render();
+        break;
+      case "partsoffsel": {
+        const P = s.partsSel;
+        const ctl = P && this.byId.get(P.ctrl);
+        if (!P || !P.keys.length) break;
+        const n = P.keys.length, all = n === this._splitSpots(P.ctrl).length && n > 1;
+        if (!el.dataset.ok) {
+          s.dialog = { type: "confirm", act: "partsoffsel", title: `Remove ${all ? `all ${n}` : n} part${n === 1 ? "" : "s"} of ${ctl ? ctl.name : "the controller"} from the plan?`, text: `${n === 1 ? "It stays a part" : "They stay parts"} of it and can be placed again. Nothing changes in Home Assistant.`, ok: n === 1 ? "Remove part" : "Remove parts" };
+          this._render();
+          break;
+        }
+        s.dialog = null;
+        this._partsOff(P.keys);
+        s.partsSel = null;
+        this._toast(`${n} part${n === 1 ? "" : "s"} removed from the plan · they stay parts`);
+        this._render();
         break;
       }
       case "boxadd": // a split device's box, or (SPEC-APPLIANCE-BONDS §4) a bond member placed apart: data-id
@@ -1636,12 +1668,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "clearf":
         this._fresh = null;
         // 0.15 #3: Clear all resets the filters; the view stays.
-        Object.assign(s, { conn: [], type: [], newOnly: false, pop: null, roomOnly: null });
+        Object.assign(s, { conn: [], type: [], newOnly: false, goneOnly: false, pop: null, roomOnly: null });
         this._render();
         break;
       case "clearall":
         this._fresh = null;
-        Object.assign(s, { conn: [], type: [], newOnly: false, q: "", pop: null, roomOnly: null, allFloors: false });
+        Object.assign(s, { conn: [], type: [], newOnly: false, goneOnly: false, q: "", pop: null, roomOnly: null, allFloors: false });
         this._render();
         break;
       // 0.15 #3: the Explorer's views (one at a time, remembered per plan); Type / Connection stay.
@@ -1668,6 +1700,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.newOnly = false;
         this._render();
         break;
+      case "showgone": // GN-1: they are on the plan, so the list shows the Placed view (To place would hide them)
+        s.status = ["placed", "approx"];
+        s.viewBy[s.planId] = s.status;
+        Object.assign(s, { goneOnly: true, pop: null, roomOnly: null });
+        this._render();
+        break;
+      case "gonex":
+        s.goneOnly = false;
+        this._render();
+        break;
       // The hidden-filters chips.
       case "qx":
         s.q = "";
@@ -1692,6 +1734,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "group": {
         const key = el.dataset.key;
         s.collapsed[key] = el.dataset.open === "1";
+        // R-3: the room last opened in Doors & windows is the one numbered (one room at a time)
+        if (/^dw[ro]:/.test(key) && el.dataset.open !== "1" && key.slice(4) !== "-" && key !== "dwr:skip") s.dwFocRoom = key.slice(4);
         this._render();
         break;
       }
@@ -1725,7 +1769,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       }
       case "pickroom":
-        Object.assign(s, { placingRoom: id, placing: null });
+        // 0.15.8: picking a room to place ends whatever was selected or being adjusted
+        Object.assign(s, { placingRoom: id, placing: null, shapeEdit: null, roomHl: null, hover: null });
         this._render();
         break;
       case "ignore": {
@@ -1748,26 +1793,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         });
         break;
       case "unpin":
-        // 0.14.9.8: asks first (names the room and the outcome); Undo works after.
-        if (!el.dataset.ok) {
-          s.rmenu = null;
-          s.dialog = { type: "confirm", act: "unpin", id, title: `Take ${this._areaName(id)}'s pin off the plan?`, text: "Its name leaves the plan; its devices and its shape stay. Drag the room back any time.", ok: "Take the pin off" };
-          this._render();
-          break;
-        }
-        s.dialog = null;
-        this._change(() => delete this.work.anchors[id]);
+        // 0.15.6: at once, like the × on the name and like dragging it onto the list; Undo is in the notice
+        this._roomOff(id);
         break;
       case "rshapedel":
-        if (!el.dataset.ok) {
-          s.rmenu = null;
-          s.dialog = { type: "confirm", act: "rshapedel", id, title: `Remove ${this._areaName(id)}'s shape?`, text: "Light is no longer kept inside the room and devices are auto-placed near its pin. Undo brings the shape back.", ok: "Remove the shape" };
-          this._render();
-          break;
-        }
-        s.dialog = null;
-        if (s.shapeEdit === id) s.shapeEdit = null;
-        this._change(() => delete this.work.shapes[id]);
+        s.rmenu = null;
+        this._shapeOff(id);
         break;
       case "roomhl":
         // 0.14.9.9: a pinned room's row highlights its shape on the plan; click again (or Esc) to clear.
@@ -1929,7 +1960,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       case "iall": {
         const on = el.dataset.v === "1";
-        this._setOpen(["pos", "show", "light", "air", "open", "looks", "mobile", "adv", "bond", "ph"], on);
+        this._setOpen([...((this._isecSeen && this._isecSeen.get(this._isecItem())) || new Map()).keys()], on); // H21
         this._render();
         break;
       }
@@ -1946,8 +1977,254 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.kidsOpen = s.kidsOpen === s.sel ? null : s.sel;
         this._render();
         break;
-      case "entset":
-        this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id, view: "settings" }, bubbles: true, composed: true }));
+      // 0.15.13: Doors & windows (step 3), devices first
+      case "dwview":
+        s.dwViewBy = { ...(s.dwViewBy || {}), [s.planId]: el.dataset.v };
+        this._render();
+        break;
+      case "dwgorooms":
+        this._setTool("rooms");
+        break;
+      case "dwrev":
+        s.dwRev = !s.dwRev;
+        this._render();
+        break;
+      case "dwdev": {
+        // a device: its room opens on the plan (its openings stand out); a connected one shows its opening
+        const row = this._dwDevices().find((x) => x.key === id);
+        if (row && row.on) {
+          s.sel = `op:${row.on}`;
+          s.dwDev = null;
+        } else s.dwDev = s.dwDev === id ? null : id;
+        this._render();
+        break;
+      }
+      case "dwsel":
+        s.sel = `op:${id}`;
+        s.dwNew = null;
+        this._render();
+        break;
+      case "dwchip":
+      case "dwplus": {
+        // D-8: connecting keeps the user where they are (a chip in the list, "+" in the card); the opening flashes
+        const opId = act === "dwplus" ? String(s.sel || "").slice(3) : el.dataset.op;
+        const row0 = this._dwRow(id);
+        // 0.15.16 (D-26): a device left out by Device inclusion comes back into the list when it is assigned
+        const dv0 = row0 && (row0.d || row0.of);
+        if (dv0 && this.skipped.has(dv0.id)) await this._setSkipped([dv0.id], false);
+        // D-26: a device found by the search on another opening moves here (one opening per device), with Undo
+        const from = row0 && row0.on && row0.on !== opId ? this._dwName(this._dwGet(row0.on)) : "";
+        let nid = null;
+        this._change(() => {
+          nid = this._dwConnect(opId, [id]);
+          // AO-1 (John 12 Dec 16:20): assigning from a device's chip opens that door or window's card for fine-tuning;
+          // closing it returns to the devices ("+" in the card stays in the card)
+          if (nid) s.sel = `op:${nid}`;
+        });
+        if (nid) this._scrollOpts = "top"; // AO-1 (John 17:24): the card opens at the top of the explorer: go there
+        if (act !== "dwplus") s.dwDev = null;
+        s.dwHl = null;
+        this._dwToastAssigned(nid, [id], from);
+        break;
+      }
+      case "dwkeepop": {
+        // Dismiss (D-14): nothing is assigned and DF doesn't suggest these again (the user's bars are kept as they are)
+        const opId = el.dataset.op, gs = this._dwSugg().filter((q) => q.op.id === opId);
+        if (s.dwDraft && s.dwDraft.op0 === opId) s.dwDraft = null;
+        this._change(() => {
+          const sk = this._dwSkip();
+          for (const g of gs) for (const k of g.keys) {
+            if (g.why === "bar") { if (!sk.bars.includes(k)) sk.bars.push(k); } else if (!sk.sug.includes(`${k}>${opId}`)) sk.sug.push(`${k}>${opId}`);
+          }
+        });
+        s.dwHl = null;
+        this._toast(gs.some((g) => g.why === "bar") ? "Kept as is. Your bars show on your dashboard as before" : "Dismissed. DF won't suggest these again");
+        break;
+      }
+      case "dwaddfor":
+        // D-2: "+ Its opening": + Opening with this device (a click on the plan proposes it, Create & connect)
+        Object.assign(s, { dwAdd: id, dwNew: null, sel: null, dwDev: null });
+        this._render();
+        break;
+      case "dwskip":
+        this._change(() => {
+          const sk = this._dwSkip();
+          if (!sk.devs.includes(id)) sk.devs.push(id);
+        });
+        if (s.dwDev === id) s.dwDev = null;
+        this._toast("Moved to Not on an opening, at the end of the list");
+        break;
+      case "dwunskip":
+        this._change(() => {
+          const sk = this._dwSkip();
+          sk.devs = sk.devs.filter((k) => k !== id);
+        });
+        break;
+      case "dwkind":
+      case "dwkindq": {
+        // the user says what it is (kc 2, D-18): in its card, or answering the question after assigning
+        const sug = act === "dwkind" && el.closest("[data-dwsug]") && s.dwDraft;
+        if (sug) {
+          // S-1: in an opened suggestion, the draft
+          if (DW_ICON[el.dataset.k]) Object.assign(s.dwDraft.o, { k: el.dataset.k });
+          this._dwFill(s.dwDraft.o);
+          this._render();
+          break;
+        }
+        const oid = act === "dwkindq" ? el.dataset.op : sug ? this._dwOpEl(el) : String(s.sel || "").slice(3), k = el.dataset.k;
+        if (!DW_ICON[k]) break;
+        this._change(() => {
+          const nid = this._dwKeep(oid);
+          if (nid) {
+            // S-1: in an opened suggestion the kind is set, and Assign confirms it
+            Object.assign(this._dwStore()[nid], { k, kc: 2 });
+            this._dwFill(this._dwStore()[nid]); // 0.15.17: a movement that fits, which way a door opens
+          }
+        });
+        if (act === "dwkindq") {
+          s.toast = null;
+          this._renderToast();
+        } else this._setOpen(["dwkind"], true); // O-11: a section you work in stays open
+        break;
+      }
+      case "dwset": // 0.15.17: the opening's card or an opened suggestion (S-1): what it is, shutter, inside
+        this._dwEdit(el.dataset.f, el.dataset.v, null, el.closest("[data-dwsug]") ? this._dwOpEl(el) : null);
+        break;
+      case "dwmv": // S-1: a device one group up or down (dragging does the same, 11-bindroot)
+        this._dwMv(this._dwOpEl(el), id, el.dataset.v);
+        break;
+      case "dwswapg":
+        this._dwSwapG(this._dwOpEl(el), el.dataset.v);
+        break;
+      case "dwgoop": // C-2: from a device's card in Place devices to its door or window
+        this._setTool("doors");
+        s.sel = `op:${id}`;
+        this._render();
+        break;
+      case "dwsugopen":
+        this._dwSugOpen(el.dataset.op);
+        break;
+      case "dwupone": {
+        // MG-1: Upgrade a sure one at once (nothing to check), with Undo
+        const opId = el.dataset.op, nm = this._dwName(this._dwGet(opId) || {});
+        const r = this._dwUpgrade(opId);
+        s.dwHl = null;
+        if (!this._dwSugg().length) s.dwRev = false;
+        if (r) this._toast(`${nm} upgraded`, true);
+        else this._render();
+        break;
+      }
+      case "dwrmbars": {
+        // MG-1 (rule 30): the old "✕ Remove the bar": at once, with Undo
+        const opId = el.dataset.op;
+        if (s.dwDraft && s.dwDraft.op0 === opId) s.dwDraft = null;
+        this._change(() => this._dwRmBars(opId));
+        s.dwHl = null;
+        this._toast("Bars removed", true);
+        break;
+      }
+      case "dwupgo":
+        // MG-1: "Explore your openings": Doors & windows, with the suggestions (the bars first) open
+        s.dialog = null;
+        if (s.tool !== "doors") this._setTool("doors"); // (a step change closes what belonged to the last one)
+        s.dwRev = true;
+        if (s.nbOff) delete s.nbOff.dwsug;
+        this._render();
+        break;
+      case "dwupghelp":
+        s.dialog = { type: "dwupg" };
+        this._render();
+        break;
+      case "dwassign": {
+        const wasBar = !!s.dwDraft && String(s.dwDraft.op0).startsWith("u:"), r = this._dwSugAssign();
+        s.dwHl = null;
+        if (!this._dwSugg().length) s.dwRev = false;
+        if (r && wasBar) this._toast(`${this._dwName(this._dwGet(r[0]) || {})} upgraded`, true); // MG-1
+        else if (r) this._dwToastAssigned(r[0], r[1]);
+        break;
+      }
+      case "dwprev": // the preview only
+        s.dwPrev = { id: String(s.sel || "").slice(3), v: el.dataset.v }; // O-15: per opening; another one starts on its own state
+        this._render();
+        break;
+      case "dwren":
+        s.dwRename = String(s.sel || "").slice(3);
+        this._render();
+        setTimeout(() => {
+          const inp = this.shadowRoot.getElementById("dwrenin");
+          if (inp) { inp.focus(); inp.select(); }
+        }, 60);
+        break;
+      case "dwrenok":
+        this._dwRenameSave((this.shadowRoot.getElementById("dwrenin") || {}).value);
+        break;
+      case "dwsnap": {
+        // 0.15.16 (D-32): into the middle of the nearest wall (looking further than while dragging); rooms again
+        const id0 = String(s.sel || "").slice(3);
+        let ok = false;
+        this._change(() => {
+          const id = this._dwKeep(id0), o = id && this._dwStore()[id];
+          if (!o) return;
+          ok = this._dwSnap(o, 6); // OB-3: a short reach (it went to the bath at 12)
+          if (ok) Object.assign(o, { mv: 1 }, this._dwRooms(o, this._dwDevRoom(o)));
+          this._dwSync(id, true);
+          s.sel = `op:${id}`;
+        });
+        if (!ok) this._toast("No wall close enough. Drag it nearer to its wall first.", false);
+        break;
+      }
+      case "dwinfo": {
+        // D-16: which device is this? Home Assistant's more-info window for the entity it gives the door or window
+        const row = this._dwRow(id);
+        if (row) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: row.ent.eid }, bubbles: true, composed: true }));
+        break;
+      }
+      case "dwother":
+        s.dwOther = !s.dwOther;
+        s.dwQ = "";
+        this._render();
+        break;
+      case "dwdetach": {
+        const oid = String(s.sel || "").slice(3);
+        this._change(() => this._dwDetach(oid, el.dataset.e));
+        this._toast("Unassigned. The device stays where it is");
+        break;
+      }
+      case "dwremove": {
+        const oid = String(s.sel || "").slice(3);
+        const o = this._dwGet(oid);
+        if (!o) break;
+        this._change(() => {
+          this._dwRemove(oid);
+          s.sel = null;
+        });
+        this._toast(`${this._dwName(o)} removed`);
+        break;
+      }
+      case "dwadd":
+        Object.assign(s, { dwAdd: true, dwNew: null, sel: null, dwDev: null });
+        this._render();
+        break;
+      case "dwaddcancel":
+        s.dwAdd = false;
+        this._render();
+        break;
+      case "dwnewkind":
+        if (s.dwNew && DW_ICON[el.dataset.k]) {
+          s.dwNew.k = el.dataset.k;
+          this._render();
+        }
+        break;
+      case "dwnewcancel":
+        s.dwNew = null;
+        this._render();
+        break;
+      case "dwnewok":
+        this._dwCreate();
+        break;
+      case "reshapeabout": // 0.15.12 (D7)
+        s.dialog = { type: "reshape" };
+        this._render();
         break;
       case "partsall": {
         const d = this.byId.get(s.sel);
@@ -1955,48 +2232,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       }
-      case "partsconn": {
-        // 0.15.3: the lines show while the controller or a part is selected; this hides / shows them (per controller)
-        const dev = id || s.sel;
-        s.partsHide = { ...(s.partsHide || {}), [dev]: !(s.partsHide || {})[dev] };
-        this._render();
-        break;
-      }
       case "partsall2":
         s.partsAll = s.partsAll === id ? null : id;
         this._render();
         break;
-      case "partsmenu":
-        s.partsMenu = s.partsMenu === id ? null : id;
-        this._render();
-        break;
-      case "partsoff": {
-        const d = this.byId.get(s.sel);
-        if (!d) break;
-        const keys = this._splitSpots(d.id);
-        if (!keys.length || !confirm(`Take all ${keys.length} parts of ${d.name} off the plan? The controller stays where it is.`)) break;
-        this._change(() => { for (const k of keys) delete this.work.positions[k]; });
-        for (const k of keys) {
-          const it = this.byId.get(k);
-          if (it && it.split) { this.byId.delete(k); this.devices = this.devices.filter((x) => x !== it); }
-        }
-        s.partsMenu = null;
-        this._toast(`${keys.length} parts taken off the plan · Undo brings them back`);
-        this._render();
-        break;
-      }
       case "desel":
         this._fromRow = s.sel;
         s.sel = null;
         s.placing = null;
         this._render();
         break;
-      case "unbond": {
-        const sel = s.sel;
-        this._change(() => this._unbond(sel));
-        this._toast("Unbonded: it has its own marker again");
-        break;
-      }
       case "bondsugg": {
         const ids = String(el.dataset.ids || "").split(",").filter((x) => this.byId.get(x));
         const lead = s.sel;
@@ -2021,7 +2266,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const b = this._bondOf(id);
         const d = this.byId.get(id);
         if (!el.dataset.ok) {
-          s.dialog = { type: "confirm", act: "bout", id, title: `Remove ${d ? d.name : "this device"} from the bond?`, text: `It gets its own marker at the same spot. The other ${b ? b[1].length - 1 : ""} devices stay bonded.`.replace("  ", " "), ok: "Remove from bond" };
+          const rest = b ? b[1].length - 1 : 0;
+          s.dialog = { type: "confirm", act: "bout", id, title: `Take ${d ? d.name : "this device"} out of the bond?`, text: `It keeps its own marker at the same spot. ${rest > 1 ? `The other ${rest} devices stay bonded.` : "The bond ends: the other device keeps its own marker too."}`, ok: "Take out" };
           this._render();
           break;
         }
@@ -2269,6 +2515,30 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       }
+      case "autoshape": {
+        // 0.15.5 Auto-Shape: the room shapes from the picture, for every room name on the plan
+        if (!this._rdNow()) {
+          // 0.15.8: nothing can be read: every name on the plan counts as "No shape found", so Draw shape is there
+          this._change(() => {
+            const Rd = this._rdState(), sh0 = this.work.shapes || {};
+            Rd.none = this._rdIds().filter((k) => !sh0[k]);
+            Rd.sig = this._rdSig();
+          });
+          this._toast("This plan's picture can't be read here: draw the shapes by hand (Draw shape in the list)", false);
+          break;
+        }
+        let n = 0;
+        this._change(() => (n = this._rdPropose()));
+        s.shaped = { plan: s.planId, n, none: this._rdStand().none, top: this._undo[this._undo.length - 1] };
+        if (!s.qgOpen || s.qgMin) s.qgDot = true; // the guide has something new to say; it stays closed or minimised
+        this._render();
+        break;
+      }
+      case "autoundo":
+        this._undoAct();
+        s.shaped = null;
+        this._render();
+        break;
       case "glueundo":
         this._undoAct();
         s.glued = 0;
@@ -2278,6 +2548,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.glued = 0;
         this._render();
         break;
+      case "glueleave": {
+        // 0.15.13: the user's answer when leaving with the glue unconfirmed
+        const go = (s.dialog && s.dialog.go) || {};
+        s.dialog = null;
+        if (el.dataset.v === "undo") this._undoAct();
+        s.glued = 0;
+        if (go.plan) {
+          this._openPlan(go.plan);
+          this._render();
+        } else if (go.tool) this._setTool(go.tool);
+        else this._render();
+        break;
+      }
       case "zhabond": {
         const d = this.byId.get(s.sel);
         const mem = this._zhaGroupsOf(d) || [];
@@ -2308,33 +2591,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       }
       case "remove": {
+        // 0.15.11: "Remove from the plan" = it leaves the plan, nothing else changes. A bond has none (Unbond); a
+        // controller leaves alone, its placed parts stay on the plan (they act where they are).
         const d = this.byId.get(s.sel);
         const sel = s.sel;
-        const wb = this._bondOf(sel);
-        if (wb && s.memberView !== sel) {
-          if (!el.dataset.ok) {
-            s.dialog = { type: "confirm", act: "remove", title: `Remove ${this._bondName(wb)} from the plan?`, text: `All ${wb[1].length} devices leave the plan; they stay in the device list and in Home Assistant.`, ok: "Remove from plan" };
-            this._render();
-            break;
-          }
-          s.dialog = null;
+        // 0.15.16 (H19): a real box with several parts on the plan leaves with them
+        if (this._boxHeld(d)) this._removeWithParts(sel);
+        else
           this._change(() => {
-            for (const m of wb[1]) delete this.work.positions[m];
-            delete this.work.bonds[wb[0]];
+            this._unbond(sel);
+            delete this.work.positions[sel];
           });
-          s.sel = null;
-          this._render();
-          this._toast(`${this._bondName(wb)} taken off the plan`);
-          break;
-        }
-        this._change(() => {
-          for (const k of this._splitSpots(sel)) delete this.work.positions[k];
-          this._unbond(sel);
-          delete this.work.positions[sel];
-        });
         s.sel = d ? sel : null;
         this._render();
-        this._toast(`${d ? d.name : "Removed device"} taken off the plan`);
+        this._toast(`${d ? d.name : "Device"} removed from the plan`);
         break;
       }
       case "skipone": {

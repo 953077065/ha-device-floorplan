@@ -1,3 +1,7 @@
+/** 0.15.13: what belongs to one step and ends when the user leaves it (the selection, a shape being edited, menus,
+ *  pop-ups, highlights, a measure line or a placement under way). */
+const STEP_STATE = { sel: null, shapeEdit: null, roomHl: null, rmenu: null, m1: null, m2: null, mh: null, ask: false, placing: null, placingRoom: null, placingBox: null, pop: null, refSel: null, fan: null, partsSel: null, kidsOpen: null, memberView: null, whatOpen: null, idWhy: null, menu: null, listMenu: null, vmore: null, itip: null, hover: null, dwDev: null, dwNew: null, dwAdd: false, dwHl: null, dwOther: false, dwRev: false, dwDropOp: null, dwDropAt: null, dwUntick: null, dwFlash: null, dwHlDev: null, dwRename: null, dwQ: "", dwFinding: null, dwDraft: null, dwFocRoom: null };
+
 class DeviceFloorplanPanel extends HTMLElement {
   constructor() {
     super();
@@ -21,8 +25,9 @@ class DeviceFloorplanPanel extends HTMLElement {
     this.s = {
       planId: lsGet("plan", null),
       tool: "place",
-      guide: lsGet("guide", true),
-      guideOpen: lsGet("guideOpen", false),
+      qgOpen: false, // 0.15.6: the Quick Guide (opens by itself on the first visit to a step)
+      qgMin: false, // 0.15.7: minimised to its header; stays so until the user expands it
+      nbOff: {}, // 0.15.8: Device Explorer notices closed for this visit
       more: lsGet("more", false),
       colorBy: lsGet("colorBy", "conn"),
       names: lsGet("names", "hover"),
@@ -32,6 +37,7 @@ class DeviceFloorplanPanel extends HTMLElement {
       type: [],
       status: [], // 0.15 #3: the Explorer's view (navigation, one at a time), not a filter
       newOnly: false,
+      goneOnly: false, // GN-1: the list shows only devices on the plan that Home Assistant no longer provides
       viewBy: {},
       q: "",
       pop: null,
@@ -62,7 +68,17 @@ class DeviceFloorplanPanel extends HTMLElement {
       optsHidden: lsGet("optsHidden", false),
       sideW: lsGet("sideW", 360),
       placingBox: null,
-      layers: lsGet("layers", { refs: true, rooms: true, devices: true }),
+      // 0.15.16 (H16): each step keeps its own layer choices. s.layers is the open step's set: reading and
+      // writing it reads and writes that step's set only, and a write is remembered (per browser).
+      layersBy: layersByStep(),
+      get layers() {
+        const by = this.layersBy;
+        return by[this.tool] || (by[this.tool] = { ...LAYERS_DEFAULT });
+      },
+      set layers(v) {
+        this.layersBy = { ...this.layersBy, [this.tool]: v };
+        lsSet("layersBy", this.layersBy);
+      },
       refSel: null,
       refLen: "",
       menu: null,
@@ -78,6 +94,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     this._watchConn(hass);
+    this._sxWatch(hass && hass.connection); // 0.15.11: changes made in Sextant to DF's items
     if (first) {
       this._init();
     } else this._hydrateSoon();
@@ -93,6 +110,10 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("keydown", this._onKey);
+    // 0.15.14 (H1): coming back leaves the Editor as clean as a fresh load (a press lost while away)
+    if (!this._onVis) this._onVis = () => document.visibilityState === "visible" && this._freshInput();
+    document.addEventListener("visibilitychange", this._onVis);
+    this._freshInput();
     // 0.12.6: the card's picture renderer, so the Editor previews pictures exactly as the card draws them.
     if (!window.__dfcPic) import(`${STATIC}/device-floorplan-card.js?v=${VERSION}`).then(() => this._render && this.work && this._render()).catch(() => {});
     if (this._vp && this._ro) this._ro.observe(this._vp.parentElement);
@@ -112,17 +133,56 @@ class DeviceFloorplanPanel extends HTMLElement {
       }
     };
     conn.addEventListener("ready", this._onReady);
+    // 0.15.16 (H15): a device, entity, area or floor (LN-1: made in the tab DF opened) added or changed in Home Assistant shows up without a page refresh: one
+    // reload of the device list a few seconds after a burst of registry changes, keeping selection and open sections
+    if (typeof conn.subscribeEvents === "function") {
+      const on = () => {
+        clearTimeout(this._regT);
+        this._regT = setTimeout(() => this._reloadDevices(), 3000);
+      };
+      this._regUnsub = [];
+      for (const ev of ["device_registry_updated", "entity_registry_updated", "area_registry_updated", "floor_registry_updated"]) conn.subscribeEvents(on, ev).then((u) => this._regUnsub && this._regUnsub.push(u)).catch(() => {});
+    }
+  }
+
+  /** H15: the device list again (Device inclusion applies to new devices as before), nothing else changes. */
+  async _reloadDevices() {
+    if (!this.work || this.s.loading) return;
+    try {
+      const dv = await this._ws("devices");
+      this._applyDevices(dv);
+      this._ruleSkipNew();
+      this._render();
+    } catch (_e) { /* the next change tries again */ }
   }
 
   _unwatchConn() {
+    if (this._sxUnwatch) this._sxUnwatch();
+    clearTimeout(this._regT);
+    for (const u of this._regUnsub || []) { try { u(); } catch (_e) { /* the connection is gone */ } }
+    this._regUnsub = null;
     if (this._conn && this._onReady && typeof this._conn.removeEventListener === "function") this._conn.removeEventListener("ready", this._onReady);
     this._conn = null;
     this._onReady = null;
   }
 
+  /** H1: no press, pinch or drag left over from before (a pointerup lost while the tab was hidden made the next
+   *  press a pinch), then a fresh draw. */
+  _freshInput() {
+    this._gesture = null;
+    if (this._pointers) this._pointers.clear();
+    this._pinch = null;
+    this._listDrag = null;
+    this._listHover = null;
+    const gh = this.shadowRoot && this.shadowRoot.getElementById("dragghost");
+    if (gh) gh.innerHTML = "";
+    if (this._app && this.work) this._render();
+  }
+
   disconnectedCallback() {
     this._unwatchConn();
     window.removeEventListener("keydown", this._onKey);
+    if (this._onVis) document.removeEventListener("visibilitychange", this._onVis);
     if (this._ro) this._ro.disconnect();
     this._flushSave();
   }
@@ -165,6 +225,9 @@ class DeviceFloorplanPanel extends HTMLElement {
     } catch (_e) {
       seen = false;
     }
+    // 0.15.6: What's New is for a user who was here before; a first-time user never sees this version's
+    this._wasHere = seen;
+    if (!seen) lsSet("qgNews", QG_NEWS);
     if (!seen && !this.s.error) this._showIntro();
   }
 
@@ -179,7 +242,10 @@ class DeviceFloorplanPanel extends HTMLElement {
     if (el) el.remove();
     el = document.createElement("device-floorplan-intro");
     el.setAttribute("image-base", `${STATIC}/intro/`);
-    el.style.cssText = "position:relative;z-index:var(--z-intro, 80)"; // 0.14.9.11: above the side panel and dialogs
+    if (this.plans && this.plans.length) el.setAttribute("returning", ""); // H18: only Close for someone with plans
+    // 0.14.9.11: above the side panel and dialogs. 0.15.16 (H17): only the layer; the intro keeps its own full-screen,
+    // fixed placement (an inline position made it a 0-high box at the end of the page: no backdrop, window low)
+    el.style.setProperty("z-index", "var(--z-intro, 80)");
     el.setAttribute("guide-url", `${STATIC}/guide/sketch.html`);
     el.addEventListener("intro-action", (e) => {
       el.remove();
@@ -197,6 +263,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     const [st, dv] = await Promise.all([this._ws("state"), this._ws("devices")]);
     this._applyState(st);
     this._applyDevices(dv);
+    this._ruleSkipNew();
     if (!this.plans.find((p) => p.id === this.s.planId)) this.s.planId = this.plans[0] ? this.plans[0].id : null;
     this._openPlan(this.s.planId, true);
   }
@@ -208,6 +275,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     this.mainEntity = st.main_entity || {};
     this.deviceOpts = st.device_opts || {};
     this.setupDone = !!st.setup_done;
+    this.inclusion = st.inclusion || null; // 0.15.9: Device inclusion as a rule that lasts
     this.aiShare = !!st.ai_share; // 0.13.9.5
     this.property = st.property || null; // 0.15
     this.backendVersion = st.version || null; // 0.15: running integration's version (restart banner)
@@ -267,7 +335,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     this.s.planId = planId;
     lsSet("plan", planId);
     const plan = this._plan();
-    this.work = plan ? { positions: clone(plan.positions) || {}, anchors: clone(plan.anchors) || {}, refs: clone(plan.refs) || [], hidden_rooms: clone(plan.hidden_rooms) || [], bonds: clone(plan.bonds) || {}, bond_meta: clone(plan.bond_meta) || {}, phantoms: clone(plan.phantoms) || {}, shapes: clone(plan.shapes) || {} } : null;
+    this.work = plan ? Object.fromEntries(Object.entries(PLAN_WORK).map(([k, d]) => [k, clone(plan[k] ?? d)])) : null;
     this._undo = [];
     this._redo = [];
     if (this._adoptSamePos) this._adoptSamePos(); // 0.15.3
@@ -382,6 +450,14 @@ class DeviceFloorplanPanel extends HTMLElement {
     if (this._otherFloorPlan(d)) return "elsewhere";
     if (this._inHiddenRoom(d)) return "hiddenroom";
     return "unplaced";
+  }
+
+  /** GN-1 (John 12 Dec 14:38): a device Home Assistant no longer provides: every entity of it is gone, or only kept
+   *  from before (HA marks it restored: its integration was removed or isn't loading). */
+  _isGone(d) {
+    const hs = (this._hass && this._hass.states) || {};
+    const es = [d.entity_id, d.main_entity, ...(d.entities || []).map((x) => (x && x.entity_id) || x)].filter((e) => typeof e === "string");
+    return es.length > 0 && es.every((e) => !hs[e] || (hs[e].attributes || {}).restored === true);
   }
 
   _isNew(d) {
@@ -526,6 +602,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     if (s.type.length && !s.type.some((t) => this._inType(d, t))) return false;
     if (st === "hiddenroom" && !s.withHidden && !s.status.includes("hiddenroom")) return false;
     if (s.newOnly && !(this._isNew(d) && st !== "skipped")) return false;
+    if (s.goneOnly && !(this._isGone(d) && this.work && this.work.positions[d.id])) return false; // GN-1
     // 0.12.1: phones / watches feed a person (inputs, not markers): not offered for placing; one already placed stays.
     if (d.integration === "mobile_app" && !(d.category && (this.deviceOpts[d.id] || {}).category) && (st === "unplaced" || st === "new")) return false;
     if (s.status.length && !s.withHidden) {
@@ -550,12 +627,13 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   _filtering() {
     const s = this.s;
-    return !!(s.conn.length || s.type.length || s.newOnly || s.q);
+    return !!(s.conn.length || s.type.length || s.newOnly || s.goneOnly || s.q);
   }
 
   // ------------------------------------------------------------ undo + save
   _snap() {
-    return { positions: clone(this.work.positions), anchors: clone(this.work.anchors), refs: clone(this.work.refs), hidden_rooms: clone(this.work.hidden_rooms), bonds: clone(this.work.bonds || {}), bond_meta: clone(this.work.bond_meta || {}), phantoms: clone(this.work.phantoms || {}), shapes: clone(this.work.shapes || {}), skipped: [...this.skipped] };
+    // 0.15.22 (MG-1): every key the plan stores (PLAN_WORK), so a new one can't be left out of Undo
+    return { ...Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, clone(this.work[k] ?? PLAN_WORK[k])])), skipped: [...this.skipped] };
   }
 
   _pushUndo(snap) {
@@ -566,14 +644,7 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   _restore(snap) {
     const before = new Set(this.skipped);
-    this.work.positions = snap.positions;
-    this.work.anchors = snap.anchors;
-    this.work.refs = snap.refs;
-    this.work.hidden_rooms = snap.hidden_rooms || [];
-    this.work.bonds = snap.bonds || {};
-    this.work.bond_meta = snap.bond_meta || {};
-    this.work.phantoms = snap.phantoms || {};
-    this.work.shapes = snap.shapes || {};
+    for (const k of Object.keys(PLAN_WORK)) this.work[k] = snap[k] ?? clone(PLAN_WORK[k]);
     const after = new Set(snap.skipped);
     const nowSkipped = [...after].filter((x) => !before.has(x));
     const nowUnskipped = [...before].filter((x) => !after.has(x));
@@ -634,10 +705,13 @@ class DeviceFloorplanPanel extends HTMLElement {
     const phantoms = {};
     for (const [k, v] of Object.entries(this.work.phantoms || {})) phantoms[k] = { ...v, members: (v.members || []).filter((id) => this.work.positions[id]) };
     this.work.phantoms = phantoms;
-    const body = { plan_id: plan.id, positions: this.work.positions, anchors: this.work.anchors, refs: this.work.refs, hidden_rooms: this.work.hidden_rooms, bonds, bond_meta: bondMeta, phantoms, shapes: this.work.shapes || {} };
+    const body = { plan_id: plan.id, ...Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, this.work[k] ?? PLAN_WORK[k]])), bonds, bond_meta: bondMeta, phantoms, reader: this._rdTidy() };
+    // build B: what the dashboard card needs to draw each opening as the Editor does (worked out here, where the picture
+    // and the rooms are known)
+    body.openings = Object.fromEntries(Object.entries(body.openings || {}).map(([id, o]) => [id, { ...o, dr: this._dwDerived({ ...o, id }) }]));
     try {
       const res = await this._ws("plan/update", body);
-      Object.assign(plan, { positions: res.positions, anchors: res.anchors, refs: res.refs, hidden_rooms: res.hidden_rooms, bonds: res.bonds || {}, bond_meta: res.bond_meta || {}, phantoms: res.phantoms || {}, shapes: res.shapes || {}, frame_eff: res.frame_eff || {} });
+      Object.assign(plan, Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, res[k] ?? PLAN_WORK[k]])), { frame_eff: res.frame_eff || {} });
       if (this._saveT === null && this.s.save === "busy") this.s.save = "ok";
     } catch (err) {
       this._saveError(err);
@@ -673,8 +747,9 @@ class DeviceFloorplanPanel extends HTMLElement {
     }
   }
 
-  _toast(text, withUndo = true) {
-    this.s.toast = { text, undo: withUndo };
+  /** acts (0.15.15, D-18): one question in the message, [[action, label, { data }]] buttons next to Undo. */
+  _toast(text, withUndo = true, acts = null) {
+    this.s.toast = { text, undo: withUndo, acts };
     clearTimeout(this._toastT);
     this._toastT = setTimeout(() => {
       this.s.toast = null;
@@ -708,6 +783,11 @@ class DeviceFloorplanPanel extends HTMLElement {
     const [d1, d2] = this._stepsDone();
     if (!d1) return "measure";
     if (!d2) return "rooms";
+    // 0.15.14 (H6): four steps. Doors & windows is finished when its tick is on, when it was skipped on this plan, or
+    // when the plan has no door or window devices
+    // MG-1: a plan whose devices are already placed (an existing user) opens in Place devices, as it did
+    const placed = Object.values((this.work && this.work.positions) || {}).some((q) => q && !q.approx);
+    if (!placed && !lsGet(`skip3_${plan.id}`, false) && !this._gluePending() && !this._dwDone() && this._dwDevices().some((x) => !x.skip)) return "doors";
     return "place";
   }
 
@@ -730,11 +810,19 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   _setTool(tool) {
     if (tool === "measure" && this._imageType() === "angled") return;
-    if (tool === "place" && this._gluePending()) {
-      this._toast("Glue the Rooms first (step 2)", false);
+    if ((tool === "place" || tool === "doors") && this._gluePending()) {
+      this._toast("Glue the rooms first in Mark rooms", false);
       return;
     }
-    Object.assign(this.s, { tool, roomHl: null, rmenu: null, m1: null, m2: null, mh: null, ask: false, placing: null, placingRoom: null, pop: null, refSel: null, fan: null, z: 1, g: 1, tx: 0, ty: 0 });
+    // 0.15.13 (John 10 Dec): a change DF made that waits for the user's OK (the glue) is never kept by itself:
+    // leaving asks (Looks good / Undo the glue / Stay)
+    if (this.s.glued && tool !== this.s.tool) {
+      this.s.dialog = { type: "glueleave", go: { tool } };
+      this._render();
+      return;
+    }
+    // leaving a step ends everything that belongs to it (one list; shape edits are already saved)
+    Object.assign(this.s, { tool, ...STEP_STATE, z: 1, g: 1, tx: 0, ty: 0 });
     this._render();
   }
 }

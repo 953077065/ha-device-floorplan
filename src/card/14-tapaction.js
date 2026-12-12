@@ -236,6 +236,24 @@ Object.assign(DeviceFloorplanCard.prototype, {
     }
     const bar = t.closest("[data-bar]");
     if (bar) return this._moreInfo(bar.dataset.bar);
+    const olk = t.closest("[data-oplk]"); // LK-2: the lock badge of a drawn door
+    if (olk) return this._opLockRun(olk.dataset.oplk, false);
+    const opn = t.closest("[data-op]");
+    // 0.15.20 (build B): a drawn door or window: its popup (its shutters, sensors, lock); OM-1: or the tap it was given
+    if (opn) return this._opRun(opn.dataset.op, false);
+    // PP-1: Lock / Unlock in the door's popup; the sensors line remembers being opened
+    const otb = t.closest("[data-optab]"); // FM-1: Shutter · Inside
+    if (otb) {
+      (this._opTab = this._opTab || {})[otb.dataset.op] = otb.dataset.optab;
+      return this._update(true);
+    }
+    const lkc = t.closest("[data-lockcmd]");
+    if (lkc) {
+      if (this._isPreview()) return this._toast(dfT("toast.would_press", { b: entName(this._hass, lkc.dataset.e) }));
+      return this._hass.callService("lock", lkc.dataset.lockcmd, { entity_id: lkc.dataset.e });
+    }
+    const fsum = t.closest("details[data-opfold] > summary");
+    if (fsum) (this._opFold = this._opFold || {})[fsum.parentElement.dataset.opfold] = !fsum.parentElement.open;
     const cv = t.closest("[data-cov]");
     if (cv) return this._coverCmd(cv.dataset.cov, cv.dataset.cmd);
     const hlk = t.closest("[data-hl]");
@@ -398,6 +416,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
   /** The marker's own action ("Open ›" in the info card, a tap); 0.12.6: also a chosen long press (pre "hold_"). */
   _runAction(s, act = this._tapAction(s), pre = "") {
     if (act === "none") return;
+    // GN-1: a device Home Assistant no longer provides says so, and where to remove it (a long press still opens HA's details)
+    if (!pre && s.item && this._rpT() == null && devGone(this._hass, s.item)) return this._toast(dfT("toast.gone", { d: this._dev(s.item.id).name || s.item.name || dfT("this_device") }));
     // 0.12.1: an unavailable device says so instead of trying to switch.
     if (act === "toggle") {
       const sts = (s.ents || []).map((e) => this._hass.states[e]).filter(Boolean);
@@ -468,6 +488,23 @@ Object.assign(DeviceFloorplanCard.prototype, {
       if (this._rp.t != null && this._rp.t < Date.now() - this._rpSpan()) this._rpLive(false);
       return this._rpLoad();
     }
+    if (t && t.classList && t.classList.contains("shrng")) {
+      // PP-1: the shutter follows the finger while it is dragged; the position is sent as for the slider below
+      const hf = t.closest(".ophalf"), v = Number(t.value);
+      if (hf) {
+        const sl = hf.querySelector(".opsl"), hd = hf.querySelector(".ophd"), ed = hf.querySelector(".opedge");
+        if (hf.classList.contains("cvc")) {
+          // IC-1: a curtain gathers to its side
+          const w = Math.max(14, 100 - v);
+          if (sl) sl.style.width = `${w}%`;
+          if (hd) hd.style[hf.classList.contains("r") ? "right" : "left"] = `${w}%`;
+          return;
+        }
+        if (sl) sl.style.height = `${100 - v}%`;
+        if (hd) hd.style.top = `${Math.min(100 - v, 88)}%`;
+        if (ed) ed.style.top = `${100 - v}%`;
+      }
+    }
     if (t && t.dataset && t.dataset.covpos) {
       clearTimeout(this._covT);
       this._covT = setTimeout(() => this._hass.callService("cover", "set_cover_position", { entity_id: t.dataset.covpos, position: Number(t.value) }), 350);
@@ -490,7 +527,9 @@ Object.assign(DeviceFloorplanCard.prototype, {
 
   /** Hold / right-click: Home Assistant's details (graphs for a phantom). In Edit markers it's only simulated. */
   _holdEl(t) {
-    if (t.dataset.bh) this._barHold(t);
+    if (t.dataset.oplk) this._opLockRun(t.dataset.oplk, true); // LK-2
+    else if (t.dataset.op) this._opRun(t.dataset.op, true); // OM-1
+    else if (t.dataset.bh) this._barHold(t);
     else if (t.dataset.k) this._hold(t.dataset.k);
     else if (t.dataset.airent) this._moreInfo(t.dataset.airent);
     else if (t.dataset.touch) this._touchHold(t.dataset.touch, t.dataset.ent); // 0.12.6: the device's own long press
@@ -628,7 +667,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const root = this.shadowRoot;
     const hit = root.elementFromPoint ? root.elementFromPoint(x, y) : null;
     if (!hit || !hit.closest || hit.closest(".pop, .lmenu, .dock, .lcorner, .fcorner, .lslot")) return { text: "", el: null };
-    const el = hit.closest("[data-k],[data-appl],[data-bar],[data-person],[data-ghost],[data-airent]");
+    const el = hit.closest("[data-k],[data-appl],[data-bar],[data-oplk],[data-op],[data-person],[data-ghost],[data-airent]");
     let text = "";
     if (el && el.dataset.k) {
       const s = this._specs && this._specs.get(el.dataset.k);

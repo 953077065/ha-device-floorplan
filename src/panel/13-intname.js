@@ -108,6 +108,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const [st, dv] = await Promise.all([this._ws("state"), this._ws("devices")]);
       this._applyState(st);
       this._applyDevices(dv);
+      this._ruleSkipNew();
       const plan = this._plan();
       if (plan && this.work) {
         // Keep unsaved work; only move positions of new parts to their parent.
@@ -219,11 +220,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: ent }, bubbles: true, composed: true }));
   },
 
-  /** 0.15 step 2: a Home Assistant page (device page…) in a new browser tab; the Editor stays as it is. */
+  /** LN-1 (rule 34, John 12 Dec 10:31): everything that leaves DF (a dashboard, a device page, HA's settings, the docs)
+   *  opens in a new browser tab, so the Editor stays as it is. Exceptions, checked here once: the Home Assistant app
+   *  (no tabs: a new window would open outside it, not signed in) and blocked pop-ups go there in place. */
   _openTab(path) {
+    if (dfInApp() && String(path).startsWith("/")) return this._navigate(path);
     const w = window.open(path, "_blank");
     if (w) w.opener = null;
-    else this._navigate(path); // pop-ups blocked: as before
+    else this._navigate(path); // pop-ups blocked: in place
   },
 
   _navigate(path) {

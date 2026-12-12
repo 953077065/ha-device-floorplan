@@ -4,10 +4,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _onDown(e) {
     // 0.15.9: with an info pop-up open, pressing outside it does nothing else (the click then closes it)
     if (this.s.itip && !(e.target.closest && e.target.closest(".ipop, .itip"))) return;
-    const grip = e.target.closest && e.target.closest("[data-shgrip]");
+    if (e.target.closest && e.target.closest(".pinx")) return; // 0.15.6: the × on a room name is a plain button
+    const grip = e.target.closest && !e.target.closest("button") && e.target.closest("[data-shgrip]");
     if (grip) {
-      const box = grip.closest(".shbox");
-      this._gesture = { kind: "shbox", start: { x: e.clientX, y: e.clientY }, x0: box.offsetLeft, y0: box.offsetTop, el: box, moved: false };
+      const box = grip.closest(".shbox"), br = box.getBoundingClientRect();
+      this._gesture = { kind: "shbox", start: { x: e.clientX, y: e.clientY }, x0: br.left - this._qgShift(box), y0: br.top, el: box, moved: false };
       e.preventDefault();
       return;
     }
@@ -42,23 +43,68 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const phm = !modal && e.target.closest("[data-ph]");
     const lhd = !modal && e.target.closest("[data-lh]");
     const start = { x: e.clientX, y: e.clientY };
-    // Room shape (#111): corners, edge "+", toolbox grip.
+    // 0.15.13: Doors & windows: the round ends of the selected or new opening; "+ Opening": a click proposes one
+    // 0.15.14 (D-7): the divider between two shutters' parts of the selected opening
+    const dwv = s.tool === "doors" && e.target.closest("[data-dwdiv]");
+    if (dwv) {
+      e.preventDefault();
+      this._gesture = { kind: "dwdiv", i: Number(dwv.dataset.dwdiv), id: String(s.sel || "").slice(3), start, moved: false, snap: this._snap() };
+      try { this._vp.setPointerCapture(e.pointerId); } catch (_e) { /* fine */ }
+      return;
+    }
+    const dwe = s.tool === "doors" && e.target.closest("[data-dwend]");
+    if (dwe) {
+      e.preventDefault();
+      this._dwEndStart(dwe.dataset.dwend, start);
+      try { this._vp.setPointerCapture(e.pointerId); } catch (_e) { /* fine */ }
+      return;
+    }
+    if (s.tool === "doors" && s.dwAdd && !e.target.closest("button,input,select")) {
+      e.preventDefault();
+      this._pointers.delete(e.pointerId);
+      this._dwPropose(this._pt(e), typeof s.dwAdd === "string" ? s.dwAdd : null); // "+ Its opening": with its device
+      return;
+    }
+    // 0.15.12: Doors & windows: a press on a door or window opens its card. 0.15.16 (D-31): dragging its line moves it
+    // (the new opening's too); it settles into the middle of the wall it is on (D-32; Alt: free)
+    const opl = s.tool === "doors" && !mk && e.target.closest("[data-op]");
+    if (opl) {
+      e.preventDefault();
+      const isNew = opl.dataset.op === "__new" && s.dwNew, dft = !!s.dwDraft && opl.dataset.op === s.dwDraft.op;
+      if (dft) {
+        // MG-1: an opened suggestion's line moves its draft (fitted before Assign / Upgrade)
+        const o = s.dwDraft.o;
+        this._gesture = { kind: "dwmove", id: "__draft", p0: this._pt(e), geo: { x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 }, start, moved: false, snap: this._snap() };
+        try { this._vp.setPointerCapture(e.pointerId); } catch (_e) { /* fine */ }
+        return;
+      }
+      if (!isNew) {
+        s.sel = `op:${opl.dataset.op}`;
+        s.dwNew = null;
+      }
+      s.dwDev = null;
+      const o = isNew ? s.dwNew : this._dwGet(opl.dataset.op);
+      if (o) this._gesture = { kind: "dwmove", id: isNew ? null : opl.dataset.op, p0: this._pt(e), geo: { x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 }, start, moved: false, snap: this._snap() };
+      try { this._vp.setPointerCapture(e.pointerId); } catch (_e) { /* fine */ }
+      this._render();
+      return;
+    }
     const shc = e.target.closest("[data-shc]");
     const shp = e.target.closest("[data-shp]");
     const she = e.target.closest("[data-she]");
-    if (she && !shc && !shp && s.shapeEdit && (this.work.shapes || {})[s.shapeEdit]) {
+    if (she && !shc && !shp && s.tool === "rooms" && s.shapeEdit && (this.work.shapes || {})[s.shapeEdit]) {
       e.preventDefault();
       const i = Number(she.dataset.she);
       this._gesture = { kind: "she", i, start, p0: this._pt(e), orig: clone(this.work.shapes[s.shapeEdit]), moved: false, snap: this._snap() };
       return;
     }
     // 0.15.2: "+" on a side: a click adds a corner there (as before); a drag sideways bends the side into an arc.
-    if (shp && s.shapeEdit) {
+    if (shp && s.tool === "rooms" && s.shapeEdit) {
       e.preventDefault();
       this._gesture = { kind: "shbend", i: Number(shp.dataset.shp), start, moved: false, snap: this._snap() };
       return;
     }
-    if (shc && s.shapeEdit) {
+    if (shc && s.tool === "rooms" && s.shapeEdit) {
       e.preventDefault();
       this._gesture = { kind: "shc", i: Number(shc.dataset.shc), start, moved: false, snap: this._snap() };
       return;
@@ -76,34 +122,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         return;
       }
     }
-    // 0.7.3: press on a bar (not its ends) and drag: the whole bar moves, its twins follow.
-    if (!modal && s.tool === "place" && !mk && !cl && !pin && !phm && !lhd && !e.target.closest("[data-oh],[data-ah],[data-th],button,input,select")) {
-      const p = this._pt(e);
-      const W = (this._vpW || 800) * (s.z || 1), H = (this._vpH || 500) * (s.z || 1);
-      let best = null;
-      for (const [k, q] of Object.entries(this.work.positions)) {
-        const o = q.opening;
-        if (!o || o.x1 == null || !this._openingEnt(k)) continue;
-        const ax = (o.x1 * W) / 100, ay = (o.y1 * H) / 100, bx = (o.x2 * W) / 100, by = (o.y2 * H) / 100, px = (p.x * W) / 100, py = (p.y * H) / 100;
-        const L = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
-        const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L));
-        const d = Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)));
-        if (d < 9 && (!best || d < best.d)) best = { k, d };
-      }
-      if (best) {
-        e.preventDefault();
-        this._gesture = { kind: "obmove", id: best.k, start, p0: p, orig: { ...this.work.positions[best.k].opening }, moved: false, snap: this._snap() };
-        try { this._vp.setPointerCapture(e.pointerId); } catch (_e) { /* fine */ }
-        return;
-      }
-    }
     if (rh) this._gesture = { kind: "rh", i: Number(rh.dataset.rh), end: rh.dataset.end, start, moved: false, snap: this._snap() };
     else if (rl) this._gesture = { kind: "rl", i: Number(rl.dataset.refl), start, moved: false, snap: this._snap(), orig: clone(this.work.refs[Number(rl.dataset.refl)]), p0: this._pt(e) };
     else if (mh) this._gesture = { kind: "mh", which: mh.dataset.mh, start, moved: false };
     else if (pin) this._gesture = { kind: "pin", id: pin.dataset.pin, el: pin, start, moved: false, snap: this._snap() };
     else if (bx) this._gesture = { kind: "box", id: bx.dataset.box, el: bx, start, moved: false, snap: this._snap() };
     else if (!modal && e.target.closest("[data-ah]")) this._gesture = { kind: "ah", which: e.target.closest("[data-ah]").dataset.ah, id: this.s.sel, start, moved: false, snap: this._snap() };
-    else if (!modal && e.target.closest("[data-oh]")) this._gesture = { kind: "oh", which: e.target.closest("[data-oh]").dataset.oh, id: this.s.sel, start, moved: false, snap: this._snap() };
     else if (!modal && e.target.closest("[data-pich]")) this._gesture = { kind: "pich", which: e.target.closest("[data-pich]").dataset.pich, id: this._bodyId(this.s.sel), start, moved: false, snap: this._snap() };
     else if (!modal && e.target.closest("[data-th]")) this._gesture = { kind: "th", id: this._bodyId(this.s.sel), start, moved: false, snap: this._snap() };
     else if (lhd) this._gesture = { kind: "lh", which: lhd.dataset.lh, id: this._lightLead(this.s.sel), el: lhd, start, moved: false, snap: this._snap() };
@@ -137,9 +161,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const g = this._gesture;
     const inside = this._vp.contains(e.target) || (g && g.kind !== "bg");
     if (!g) {
-      if (!inside) return;
+      if (!inside) {
+        if (s.placingRoom) this._rdHide();
+        return;
+      }
       if ((s.placing || s.placingRoom || s.placingBox) && e.pointerType !== "touch") {
-        s.hover = this._pt(e);
+        // 0.15.8: a tapped room name is carried like a dragged one: target mark, help lines, the held line
+        s.hover = s.placingRoom && !EPTS[s.placingRoom] ? this._rdShow(this._pt(e), e.altKey, s.placingRoom) : this._pt(e);
         const gh = this.shadowRoot.getElementById("ghost");
         if (gh) {
           gh.dataset.x = s.hover.x;
@@ -147,7 +175,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           this._layout();
         } else this._renderOverlay();
       } else if (s.tool === "measure" && s.m1 && !s.m2) {
-        s.mh = this._snapPoint(s.m1, this._pt(e), e.shiftKey);
+        s.mh = this._snapPoint(s.m1, this._pt(e), e.altKey);
+        s.mAlt = e.altKey;
         this._renderOverlay();
       }
       return;
@@ -158,7 +187,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (g.kind === "rh") {
       const r = this.work.refs[g.i];
       const other = g.end === "a" ? { x: r.bx, y: r.by } : { x: r.ax, y: r.ay };
-      const p = this._snapPoint(other, this._pt(e), e.shiftKey);
+      const p = this._snapPoint(other, this._pt(e), e.altKey);
       if (g.end === "a") Object.assign(r, { ax: p.x, ay: p.y });
       else Object.assign(r, { bx: p.x, by: p.y });
       s.refSel = null;
@@ -216,35 +245,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._renderOverlay();
       return;
     }
-    if (g.kind === "oh") {
-      let p = this._pt(e);
-      const pos = this.work.positions[g.id];
-      if (!pos || !pos.opening) return;
-      const o = pos.opening;
-      const other = g.which === "1" ? [o.x2, o.y2] : [o.x1, o.y1];
-      // 0.15.2: straight only when nearly straight (as room corners): within a few pixels of the other end's row
-      // or column; otherwise the bar keeps its angle (walls at an angle). Alt: never snaps.
-      const W = (this._vpW || 800) * (this.s.z || 1), H = (this._vpH || 500) * (this.s.z || 1);
-      const tol = 9; // px on screen
-      let horiz = false, vert = false;
-      if (!e.altKey) {
-        if (Math.abs((p.y - other[1]) * H) / 100 < tol) { p = { x: p.x, y: other[1] }; horiz = true; }
-        else if (Math.abs((p.x - other[0]) * W) / 100 < tol) { p = { x: other[0], y: p.y }; vert = true; }
-      }
-      // 0.7.2: and to the ends of other bars, so bars of the same opening get the same length.
-      if (!e.altKey) {
-        for (const [k, q] of Object.entries(this.work.positions)) {
-          if (k === g.id || !q.opening || q.opening.x1 == null) continue;
-          for (const [ex, ey] of [[q.opening.x1, q.opening.y1], [q.opening.x2, q.opening.y2]]) {
-            if (horiz && Math.abs((ex - p.x) * W) / 100 < 10) p = { x: ex, y: p.y };
-            else if (vert && Math.abs((ey - p.y) * H) / 100 < 10) p = { x: p.x, y: ey };
-            else if (!horiz && !vert && Math.hypot(((ex - p.x) * W) / 100, ((ey - p.y) * H) / 100) < 10) p = { x: ex, y: ey };
-          }
-        }
-      }
-      const c = (v) => Math.round(Math.min(100, Math.max(0, v)) * 1000) / 1000;
-      if (g.which === "1") Object.assign(o, { x1: c(p.x), y1: c(p.y) });
-      else Object.assign(o, { x2: c(p.x), y2: c(p.y) });
+    if (g.kind === "dwend") {
+      g.alt = e.altKey; // O-17: the box beside it says what Alt does
+      this._dwEndMove(g, this._pt(e), e.altKey);
+      this._renderOverlay();
+      return;
+    }
+    if (g.kind === "dwmove") {
+      if (!g.moved && Math.hypot(e.clientX - g.start.x, e.clientY - g.start.y) < 4) return;
+      g.alt = e.altKey;
+      this._dwLineMove(g, this._pt(e), e.altKey);
+      this._renderOverlay();
+      return;
+    }
+    if (g.kind === "dwdiv") {
+      this._dwDivMove(g, this._pt(e));
       this._renderOverlay();
       return;
     }
@@ -306,32 +321,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return;
     }
     if (g.kind === "shbox") {
-      const x = g.x0 + e.clientX - g.start.x;
-      const y = g.y0 + e.clientY - g.start.y;
-      g.el.style.left = `${x}px`;
-      g.el.style.right = "auto";
-      g.el.style.top = `${y}px`;
-      s.shapeBox = { x, y };
+      // 0.15.7: a window of the Editor: anywhere on the screen, and never out of it
+      s.qgBox = { x: g.x0 + e.clientX - g.start.x, y: g.y0 + e.clientY - g.start.y };
+      this._qgPlace();
       return;
     }
-    if (g.kind === "shmove" || g.kind === "obmove") {
+    if (g.kind === "shmove") {
       const p = this._pt(e);
       let dx = p.x - g.p0.x, dy = p.y - g.p0.y;
       const r3 = (v) => Math.round(v * 1000) / 1000;
-      if (g.kind === "shmove") {
-        // Keep the whole shape on the plan.
-        const xs = g.orig.map((q) => q[0]), ys = g.orig.map((q) => q[1]);
-        dx = Math.max(-Math.min(...xs), Math.min(100 - Math.max(...xs), dx));
-        dy = Math.max(-Math.min(...ys), Math.min(100 - Math.max(...ys), dy));
-        this.work.shapes[g.aid] = g.orig.map((q) => [r3(q[0] + dx), r3(q[1] + dy), ...dfPtRest(q)]);
-        this._render();
-      } else {
-        const o = g.orig;
-        dx = Math.max(-Math.min(o.x1, o.x2), Math.min(100 - Math.max(o.x1, o.x2), dx));
-        dy = Math.max(-Math.min(o.y1, o.y2), Math.min(100 - Math.max(o.y1, o.y2), dy));
-        Object.assign(this.work.positions[g.id].opening, { x1: r3(o.x1 + dx), y1: r3(o.y1 + dy), x2: r3(o.x2 + dx), y2: r3(o.y2 + dy) });
-        this._renderOverlay();
-      }
+      // Keep the whole shape on the plan.
+      const xs = g.orig.map((q) => q[0]), ys = g.orig.map((q) => q[1]);
+      dx = Math.max(-Math.min(...xs), Math.min(100 - Math.max(...xs), dx));
+      dy = Math.max(-Math.min(...ys), Math.min(100 - Math.max(...ys), dy));
+      this.work.shapes[g.aid] = g.orig.map((q) => [r3(q[0] + dx), r3(q[1] + dy), ...dfPtRest(q)]);
+      this._render();
       return;
     }
     if (g.kind === "she") {
@@ -402,7 +406,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       g.el.classList.remove("approx");
       this._layout();
     } else if (g.kind === "pin") {
-      const p = this._pt(e);
+      // 0.15.3: a room name is aimed at the middle of its room (target mark, help lines, ruler; Alt = free)
+      const p = EPTS[g.id] ? this._pt(e) : this._rdShow(this._pt(e), e.altKey, g.id);
+      g.el.style.opacity = ".45";
+      g.el.classList.add("drag"); // its × hides while it is dragged
       this.work.anchors[g.id] = { x: p.x, y: p.y };
       g.el.dataset.x = p.x;
       g.el.dataset.y = p.y;
@@ -410,7 +417,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     } else if (g.kind === "mh") {
       const p = this._pt(e);
       const other = g.which === "a" ? s.m2 : s.m1;
-      const sp = this._snapPoint(other, p, e.shiftKey);
+      const sp = this._snapPoint(other, p, e.altKey);
       if (g.which === "a") s.m1 = sp;
       else s.m2 = sp;
       this._renderOverlay();
@@ -468,7 +475,38 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return;
     }
     clearTimeout(this._bondT);
-    if (g.kind === "ah" || g.kind === "lh" || g.kind === "oh" || g.kind === "th" || g.kind === "pich") {
+    if (g.kind === "dwdiv") {
+      if (g.moved) {
+        this._pushUndo(g.snap);
+        this._scheduleSave();
+      }
+      this._render();
+      return;
+    }
+    if (g.kind === "dwend" || g.kind === "dwmove") {
+      // a new opening is not on the plan yet (no undo step); a stored one is, and the bars it made follow it
+      if (g.id === "__draft") {
+        if (g.moved && s.dwDraft) s.dwDraft.mv = true; // MG-1: kept by Assign / Upgrade
+        this._render();
+        return;
+      }
+      if (g.moved && !s.dwNew) {
+        const st = this._dwStore()[g.id];
+        // D-22: the user checked its size; D-30 / D-32: its rooms are worked out again where it now is
+        if (st) Object.assign(st, { mv: 1 }, this._dwRooms(st, this._dwDevRoom(st)));
+        this._dwSync(g.id, true);
+        this._pushUndo(g.snap);
+        this._scheduleSave();
+      } else if (g.kept && !g.moved) this._restore(clone(g.snap));
+      this._render();
+      return;
+    }
+    if (g.kind === "ah" || g.kind === "lh" || g.kind === "th" || g.kind === "pich") {
+      // 0.15.10: the light's centre dropped onto its marker: glued again (they move together)
+      if (g.kind === "lh" && g.which === "c" && g.moved) {
+        const pos = this.work.positions[g.id], l = pos && pos.light;
+        if (l && Number.isFinite(l.cx) && this._lightAway(pos) < 18) { delete l.cx; delete l.cy; this._toast("The light is on its marker again: they move together"); }
+      }
       if (g.moved) {
         this._pushUndo(g.snap);
         this._scheduleSave();
@@ -521,6 +559,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     this._clearDrop();
     if ((g.kind === "mk" || g.kind === "pin") && g.moved && g.out) {
+      this._rdHide();
       this._dropHint(null);
       this._restore(clone(g.snap));
       if (g.side) {
@@ -534,13 +573,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           const d = this.byId.get(g.id);
           this._scheduleSave();
           this._render();
-          this._toast(`${d ? d.name : "Device"} removed from plan`);
+          this._toast(`${d ? d.name : "Device"} removed from the plan`);
         } else {
+          // 0.15.8: a room leaves the plan with its shape (as with the × and the list's menu)
           delete this.work.anchors[g.id];
+          if (this.work.shapes) delete this.work.shapes[g.id];
+          if (s.shapeEdit === g.id) s.shapeEdit = null;
+          if (s.roomHl === g.id) s.roomHl = null;
           const a = this.areaById.get(g.id);
           this._scheduleSave();
           this._render();
-          this._toast(EPTS[g.id] ? `${EPTS[g.id][0]} taken off the plan` : `${a ? a.name : "Room"} pin taken off the plan`);
+          this._toast(EPTS[g.id] ? `${EPTS[g.id][0]} removed from the plan` : `${a ? a.name : "Room"} removed from the plan`);
         }
       } else this._render(); // anywhere else outside the plan: snaps back
       return;
@@ -563,12 +606,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       return;
     }
-    if (g.kind === "shmove" || g.kind === "obmove") {
+    if (g.kind === "shmove") {
       if (g.moved) {
         this._pushUndo(g.snap);
         this._scheduleSave();
-      } else if (g.kind === "shmove") s.shapeEdit = g.aid; // a click on a shape: edit it
-      else s.sel = g.id; // a click on a bar: its sensor
+      } else Object.assign(s, { shapeEdit: g.aid, roomHl: null }); // a click on a shape: edit it
       this._render();
       return;
     }
@@ -604,9 +646,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return;
     }
     if (g.kind === "pin") {
+      this._rdHide();
+      if (g.el) g.el.style.opacity = "";
       if (g.moved) {
         this._pushUndo(g.snap);
+        this._rdPinned(g.id); // 0.15.3: placed with the crosshair: it is the centre of its room
         this._scheduleSave();
+        this._render();
+      } else if (s.tool === "rooms" && !EPTS[g.id] && !s.shapeEdit) {
+        // 0.15.6: a tap selects the room name (and shows its ×); a second tap lets go
+        s.roomHl = s.roomHl === g.id ? null : g.id;
         this._render();
       }
       return;
@@ -625,6 +674,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (g.kind === "bg") {
       this._vp.classList.remove("panning");
       if (g.moved && s.z > 1) return; // that was a pan, not a click
+      // 0.15.7: a tap on the plan outside every room lets go: of the selected room name and of the shape being
+      // adjusted (same as Done). Decided here, where a tap and the end of a drag are told apart.
+      if (!g.moved && s.tool === "rooms" && !s.placingRoom && !s.placingBox && (s.roomHl || s.shapeEdit)) {
+        this._shapeDone();
+        return;
+      }
       this._bgClick(e);
     }
   },
@@ -685,18 +740,22 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const p = this._pt(e);
     if (s.placingRoom) {
       const room = s.placingRoom;
+      const q = EPTS[room] ? p : this._rdShow(p, e.altKey, room); // 0.15.3: onto the middle when the click is close to it
+      this._rdHide();
       this._change(() => {
-        this.work.anchors[room] = { x: p.x, y: p.y };
+        this.work.anchors[room] = { x: q.x, y: q.y };
+        this._rdPinned(room);
       });
       const next = !EPTS[room] && this._roomsForPlan().find((r) => !r.pos && !r.ignored && r.area_id !== room);
-      s.placingRoom = s.queue && next ? next.area_id : null;
+      s.placingRoom = next ? next.area_id : null; // 0.15.8: after a tap the next room always follows; Stop or Esc ends it
+      s.hover = null;
       this._render();
       return;
     }
     if (s.placingBox) {
       const [id, eid] = s.placingBox.split("|");
       const pt = { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 };
-      if (this.work.positions[id] && eid) this._change(() => (this.work.positions[`entity:${eid}`] = { ...pt, of: id }));
+      if (this.work.positions[id] && eid) this._change(() => (this.work.positions[`entity:${eid}`] = { ...pt, of: id, ...this._partLight(id, eid) }));
       else if (this.work.positions[id]) this._change(() => (this.work.positions[id].box = pt));
       s.placingBox = null;
       this._render();
@@ -719,7 +778,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       if (!s.m1 || s.m2) Object.assign(s, { m1: p, m2: null, mh: null, ask: false, skipAuto: false, lenInput: "" });
       else {
-        Object.assign(s, { m2: this._snapPoint(s.m1, p, e.shiftKey), mh: null });
+        Object.assign(s, { m2: this._snapPoint(s.m1, p, e.altKey), mh: null });
         // With one direction measured, offer its estimate for this line (#38): overwrite or keep.
         const est = this._scale().x ? this._distM(s.m1, s.m2) : null;
         s.lenInput = est ? est.toFixed(2) : "";
@@ -769,6 +828,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _onDragStart(e) {
+    const mv = e.target.closest && e.target.closest("[data-dwmv]");
+    if (mv) {
+      this._dwMvDrag = { key: mv.dataset.dwmv, op: this._dwOpEl(mv) };
+      try {
+        e.dataTransfer.setData("text/plain", mv.dataset.dwmv);
+        e.dataTransfer.effectAllowed = "move";
+      } catch (_e) { /* fine */ }
+      return;
+    }
     const row = e.target.closest && e.target.closest("[data-dev],[data-room]");
     if (!row) return;
     this._listDrag = row.dataset.dev ? { dev: row.dataset.dev } : { room: row.dataset.room };
@@ -804,13 +872,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _onDrop(e) {
     if (!this._vp || !e.target.closest || !e.target.closest("[data-vp]") || !this._listDrag) return;
     e.preventDefault();
-    const p = this._pt(e);
     const ld = this._listDrag;
+    const p = ld.room && !EPTS[ld.room] ? this._rdShow(this._pt(e), e.altKey, ld.room) : this._pt(e);
+    this._rdHide();
     this._listDrag = null;
     if (ld.room) {
       this._change(() => {
         this.work.anchors[ld.room] = { x: p.x, y: p.y };
+        this._rdPinned(ld.room);
       });
+      return;
+    }
+    if (this.s.tool === "doors") {
+      // 0.15.12: onto a door or window (decision 2: the opening takes it; the device keeps or gets a place)
+      this._listHover = null;
+      this.s.dwDropOp = null;
+      this.s.dwDropAt = null;
+      this._dwDrop(ld.dev, p);
       return;
     }
     const d = this.byId.get(ld.dev);

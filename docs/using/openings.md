@@ -1,39 +1,71 @@
-# Doors, windows and shutters
+# Doors & windows
 
-Instead of a round marker on the wall, a door, window or shutter can show as a **bar along its opening**: you see at a glance what is open, without markers crowding the walls.
+Your doors, windows, shutters, curtains and locks come together in one place. On the dashboard you see them move, check how they are, and control them from the floorplan.
 
-## Draw an opening
+Doors & windows is step 3 of the Floorplan Editor: **Measure → Mark rooms → Doors & windows → Place devices**. The step is optional: skip it and your plan works as before.
 
-1. In **Place devices**, click the door or window sensor, or the shutter (a cover).
-2. In its card, **🪟 Opening on the plan** → **Draw it on the plan**. A bar appears through the marker.
-3. Drag its **two ends** to where the opening starts and ends. They snap straight along the wall; hold **Alt** for any angle. The bar doesn't have to touch the marker: put the sensor where it really is and the bar on the window.
-4. Choose what it is: **Door**, **Window** or **Shutter**. Device Floorplan guesses from the device class and the name (*shutter*, *roller*, *blind*…); change it if it's wrong.
+## Find your openings
 
-Press and hold the **middle of the bar** and drag to move the whole bar (pressing right on the marker still moves the marker). **Remove the bar** brings the marker back.
+DF reads the doors, windows and passages (open floor between rooms) from your plan's picture, and which way a door opens where the picture shows its swing. They are listed by room; each one is a **suggestion** until you confirm it.
 
-## Two sensors, one opening
+- **+ Opening** adds one DF didn't find.
+- **Drag its round ends** along the wall to fit it. Openings snap straight (within a few degrees); hold **Alt** (⌥) for any angle. **Snap to wall** puts it on the nearest gap in the wall.
+- **Passages** are hidden unless you turn them on in **Layers → Passages**.
 
-A window often has a contact sensor *and* a shutter. You draw the bar once:
+## Say what it is
 
-- **Put both sensors on the same spot** (drop one onto the other and keep them separate, no need to bond). Draw the bar for one of them; the other gets a **twin bar**: the same length, a few pixels beside it, and it follows when you move or resize the bar.
-- **Switch side** puts the twin on the other side: on top or below, or left or right of a vertical bar (for example window inside, shutter outside).
-- Sensors in different places, like a window sensed from both sides, are paired with **Next to…** in the second sensor's card.
-- **Combine into one bar** (a shutter and a contact of the same window): one bar instead of two, driven by the shutter, and daylight follows the shutter only. If the shutter says closed but the contact says open, the bar pulses orange-red.
-- **Draw its own bar** gives a twin its own handles again.
-- Bars you draw separately snap to each other's ends while you drag, so they line up.
+Open an opening's card:
 
-## On the card
+- **What it is:** door, window, garage door, gate or passage, with ready-made presets.
+- **How it moves:** hinged, sliding, tilting, up-and-over (garage) or swinging (gate); one or two panels; for a door, solid or glass; which room it opens into.
+- **Outside:** a shutter (roller, sliding or hinged; one or two).
+- **Inside:** a curtain or a roller blind (light-filtering or blackout).
 
-| | Open | Closed |
-|---|---|---|
-| **Door / window** | Light blue bar | Nothing |
-| **Shutter with a contact** (manual) | White outlined bar | Nothing; the room gets darker by day |
-| **Electric shutter** (with a position) | White outline, filled as far as it's closed; the fill follows it while it moves | Full white, fading away after about 2 seconds; the room gets darker by day |
+The preview in the card shows it as the dashboard will draw it.
 
-- Bars show in **Live** and **Security**. In Live the marker of a drawn opening steps aside: the bar is the signal. Tap a bar for its details and controls.
-- **Shutters without a bar** show in Live only while they move; their position is in the popup and in the room's daylight.
-- **Daylight by day** (needs room [shapes](./rooms.md)): a **window** always lets daylight in, a **shutter** by how far it's open, a **door** doesn't count. A room with 3 of its 4 light sources closed is fairly dark; a room without any (a corridor, an entrance) takes the average of the rooms its shape **touches or overlaps**. Light doesn't pass a gap between shapes: that's a wall. To let a corridor share light with a bedroom, make the two shapes **touch in the doorway**. Card editor → Day & night → *Closed shutters darken their room by day*.
-- A door and a shutter on the same opening each get their own bar.
+## Connect its devices
+
+Contact sensors, the motor of a garage door or gate, shutters, curtains and blinds, and locks belong to an opening.
+
+- DF suggests which devices go where. Tap a device's chip to assign it to that opening; its card opens so you can check which part it is (the door, the left shutter, the curtain inside…).
+- You can also drag a device onto an opening, or use **+** in the opening's card.
+- An appliance's door (a dishwasher, a dryer) is never an opening: it stays with its appliance.
+
+**An opening without a device** can follow a neighbouring one: it shows open or closed with it, so every window of a room looks alike.
+
+**Cover the plan's own drawing:** Floor settings → Doors and windows. *Automatic* takes the colours from your picture; *Light*, *Dark* or *Off* are there too. It keeps the drawn door from sitting on the picture's door.
+
+## Your existing bars
+
+If you drew bars on your openings before, they keep working and look exactly as before.
+
+- When you're ready, the Device Explorer shows **Your doors and windows are ready for an upgrade · Explore**.
+- In Doors & windows, **From your existing bars** comes first. Upgrade a bar to an opening, or **Keep as is**.
+- Your devices stay where they are and your bonds are kept. The dashboard keeps the **Classic** look until you choose **Realistic**.
+
+## On the dashboard
+
+**Card editor → Live → Doors & windows show as:**
+
+| | |
+|---|---|
+| **Realistic** | Doors, windows and shutters as they are: a door swings, a sliding door slides into the wall, a window tilts, shutters and garage doors roll, curtains draw. New cards start as Realistic. |
+| **Classic** | Bars, as before: a light blue bar while a door or window is open, a white bar for a shutter's closed part. |
+
+- **Tap an opening** for its window: a headline of how it is now, the shutters or garage door in a frame you can drag, the curtains and blinds inside in their own tab, **Control both** for two of a kind, the lock with Lock / Unlock, and the sensors in one line.
+- **Moving:** every part moves smoothly. A motor that reports its position only when it stops still moves on the plan, at the speed DF learnt from its last move; the real position always wins.
+- **The lock** is a badge on the frame: a filled lock on green when locked, an open lock on amber when unlocked, dark grey while its state isn't known. It taps like the lock's marker.
+- **Markers:** the devices of a drawn opening step aside. Each drawn door or window has its own settings in **Card editor → Edit markers**: Show on the plan in…, Shown as (Drawn / Icon), Tap, Long press.
+- **Light:** a lamp's light passes a window, a glass door or an open door into the room on the other side (it needs a room there) and stays in that room. **Closed shutters darken their room by day** (Card editor → Day & night).
+
+## Security alerts
+
+**Card editor → Security:**
+
+- **Alert me when doors or windows are open:** Always, At night (sunset to sunrise), or During specific hours (From / Until, also across midnight). With the alarm armed, an open door or window is always an alert; outside your hours, it is one when everyone is away.
+- **Also show alerts in:** other overlays that show the alert too, for example Live. Security always does.
+
+An alert is one per opening, whatever is open: its area in the wall in red, with a steady border and a slowly breathing glow. A closed shutter whose contact says open pulses faster. **Layers → Legend** in Security explains the drawings.
 
 ::: tip A sensor that works the other way round
 A contact that is *closed* when the door is open (or a doorbell that closes when it rings) is best turned around in Home Assistant: **Settings → Devices & services → Helpers → Create helper → Template → Template binary sensor** with this state:
@@ -42,5 +74,5 @@ A contact that is *closed* when the door is open (or a doorbell that closes when
 {{ is_state('binary_sensor.your_sensor', 'off') }}
 ```
 
-Then put the helper on the plan; automations and history see it the right way too.
+Then use the helper; automations and history see it the right way too.
 :::

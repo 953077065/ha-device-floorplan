@@ -209,6 +209,8 @@ class Home:
             "doors": [],
             "windows": [],
             "to": to,
+            # 0.15.9: what the reading of the picture found between two rooms
+            "read_links": payload.get("links") or [],
         }
         # Rooms with a drawn shape (the only ones whose walls we know); pins alone give a room's place.
         for aid, a in payload["areas"].items():
@@ -390,6 +392,30 @@ class Home:
                     continue
                 A["links"][B["area_id"]] = link
                 B["links"][A["area_id"]] = link
+        # 0.15.9: what the reading of the picture found between two rooms (a door, open floor). Read rooms end at their
+        # wall faces, so their shapes alone say "shared wall"; the opening is the connection.
+        for v in P.get("read_links") or []:
+            if not isinstance(v, list) or len(v) < 3:
+                continue
+            A, B = P["rooms"].get(v[0]), P["rooms"].get(v[1])
+            if not A or not B or not A["poly"] or not B["poly"]:
+                continue
+            have = A["links"].get(B["area_id"])
+            if have and have["type"] in WALKABLE:
+                continue
+            boxes = [b for b in (v[3] if len(v) > 3 else []) if isinstance(b, list) and len(b) >= 4]
+            pts = [P["to"]((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in boxes]
+            spans = [(P["to"](b[0], b[1]), P["to"](b[2], b[3])) for b in boxes]
+            length = max((max(abs(q[0] - p[0]), abs(q[1] - p[1])) for p, q in spans), default=0.0)
+            door = next((d for d in P["doors"] if any(hypot(d["at"][0] - q[0], d["at"][1] - q[1]) <= tol["door"] for q in pts)), None)
+            link = {
+                "type": "open_space" if v[2] == "open" else "door" if door else "passage",
+                "length": length,
+                "door": door["entity"] if door else None,
+                "pts": pts,
+            }
+            A["links"][B["area_id"]] = link
+            B["links"][A["area_id"]] = link
         # What each piece of wall looks onto (outside / opening to X / wall to X).
         for A in shaped:
             for s in A["samples"]:

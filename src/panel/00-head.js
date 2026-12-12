@@ -5,7 +5,7 @@
  */
 
 const WS = "device_floorplan";
-const VERSION = "0.15.2";
+const VERSION = "0.16.0";
 
 /** Colour temperature (K) → rgb (Tanner Helland approximation), for light colours (#112). */
 function kelvinRgb(k) {
@@ -144,7 +144,7 @@ const WHAT = [
   ["Energy", [["energy:meter", "Meter"], ["energy:solar", "Solar"], ["energy:battery", "Battery"], ["energy:", "Other energy"]]],
   ["People & cars", [["moving:phone", "Phone / watch"], ["moving:car", "Car"], ["moving:", "Other (people & cars)"]]],
   ["Water & garden", [["garden:valve", "Irrigation / valve"], ["garden:plant", "Plant sensor"], ["garden:", "Other garden"]]],
-  ["Controls", [["buttons:controller", "Controller"], ["buttons:panel", "Control panel"], ["buttons:remote", "Remote / button"], ["lights:wall_switch", "Wall switch"], ["buttons:", "Other control"]]],
+  ["Controls", [["buttons:controller", "Controller"], ["buttons:virtual", "Virtual controller (no box)"], ["buttons:panel", "Control panel"], ["buttons:remote", "Remote / button"], ["lights:wall_switch", "Wall switch"], ["buttons:", "Other control"]]],
   ["Other", [["helpers:service", "Software service"], ["helpers:room", "Room presence (software)"], ["helpers:", "Helper / entity"], ["other:", "Something else"]]],
 ];
 const WHAT_LABEL = Object.fromEntries(WHAT.flatMap(([, o]) => o));
@@ -179,7 +179,7 @@ const TIP_TEXT = {
   split: ["Split", "For a device that controls something elsewhere (e.g. a relay switching a light in another room). The light gets its own marker where it shines; the device stays where it is.", "split"],
   dashsrc: ["Look and settings from", "Copies its overlays, look, rooms and people from one of your Floorplan cards. The plans come from above.", ""],
   skip: ["Skip", "Leaves it off the plan. Nothing changes in Home Assistant; Restore brings it back.", ""],
-  rooms: ["Rooms", "Drag each room onto the plan and drop it in the middle of that room, or click a room and then the plan. To move a pin, drag the room's name on the plan. Click a placed room to see its shape highlighted. Rooms that are not on this plan: hide them with the eye button.", ""],
+  rooms: ["Rooms", "Drag each room's pin to the centre of the room, then press Auto-Shape for the room shapes. Hide a room that is not on this plan with the eye. The ? next to the steps opens the Quick Guide.", ""],
   inclusion: ["Device inclusion", "Choose which kinds of devices go on your list. The rest is skipped: nothing is deleted or changed in Home Assistant, and every skipped device can be restored from the Device Explorer (More → Skipped). Devices already on a plan are never skipped here.", ""],
   legend: ["Legend", "The ring colour is the connection (or the status). A double ring: a device with two connections. A dashed ring: placed automatically, an approximate spot; drag it to where it really is. Click a chip to show only those; hover it to see them on the plan.", ""],
   measure: ["Measurements", "Click the start and end of something you know on the plan, then type its real length. Drag the ends of a line to adjust it. One horizontal and one vertical measurement give the scale.", ""],
@@ -212,6 +212,32 @@ const errText = (e) => (e && e.code === "unknown_command" ? RESTART_MSG : null) 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** 0.15.12 (UI rule 17): a name inside a sentence (device, part, room, floor) stands out one way: medium weight. */
+const nm = (s) => `<b class="nm">${esc(s)}</b>`;
+/** 0.15.16 (H14, rule 25): DF's own terms inside a sentence stand out (semibold, normal colour), through one helper,
+ *  so no text can miss one. Takes HTML (already escaped) and marks the terms in its text, never inside a tag. "DF"
+ *  itself too (John 11 Dec). Used by the Quick Guide, the guide line, notices, card footer notes and help lines. */
+// TX-1 (John 11 Dec 18:49): + Split part(s), Bonded devices, bonds, Phantom device(s), the styles, and "Device Floorplan"
+// inside a sentence (as a title it is the logo, dfName). The style names are marked where they are written (a device
+// may be called "Classic …"). Longer terms first, so "Split parts" wins over "Split part".
+const DF_TERMS = ["Device Floorplan", "Device Explorer", "Device inclusion", "Mark rooms", "Place devices", "Doors &amp; windows", "Doors & windows", "Auto-Shape", "Auto-place", "Not on an opening", "Create &amp; assign", "Create & assign", "Snap to wall", "Split parts", "Split part", "Bonded devices", "bonds", "Phantom devices", "Phantom device", "Layers", "DF"];
+const DF_TERM_RE = new RegExp(`(?<![\\w-])(${DF_TERMS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![\\w-])`, "g");
+/** TX-1: the sentences (paragraphs) of a piece of HTML get dfTerms: used by the shared pieces whose bodies mix sentences
+ *  with lists of names (the dialog frame, the card sections), so a new text there is marked without being remembered. */
+const dfTermsP = (html) => String(html).replace(/(<p\b[^>]*>)([\s\S]*?)(<\/p>)/g, (_m, a, b, c) => a + dfTerms(b) + c);
+function dfTerms(html) {
+  let skip = 0; // inside a button, link or bold text: already a control or already marked
+  return String(html).split(/(<[^>]*>)/).map((part, i) => {
+    if (i % 2) {
+      const m = /^<(\/?)(button|a|b|strong|h\d)\b/i.exec(part);
+      if (m) skip = Math.max(0, skip + (m[1] ? -1 : 1));
+      return part;
+    }
+    return skip ? part : part.replace(DF_TERM_RE, '<b class="dft">$1</b>');
+  }).join("");
+}
+/** 0.15.16 (rule 25): a step named in a sentence that asks the user to go there now: a blue link that goes there. */
+const dfGo = (tool, label) => `<button class="link dfgo" data-act="tool" data-tool="${tool}">${label}</button>`;
 
 /** 0.7.4: TV glow: the light leaves the whole screen (a line) and widens into the room.
  *  x/y in % of the image; reach r in % of the width; spread a in degrees; it faces (tx, ty). */
@@ -262,6 +288,25 @@ function screenPoly(x, y, x2, y2, r, a, ratio, tx, ty) {
   return { pts: P.map(([px, py]) => [px, py * ratio]), from: [mx, my * ratio], to: [mx + nx * r, (my + ny * r) * ratio] };
 }
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
+// 0.15.19 (B-1): what a plan holds that the Editor edits, with its empty value: one list for opening a plan, saving it
+// and its backup, so nothing stored can be left out of a backup again (RELEASE-RULES rule 2)
+const PLAN_WORK = { positions: {}, anchors: {}, refs: [], hidden_rooms: [], bonds: {}, bond_meta: {}, phantoms: {}, shapes: {}, reader: {}, openings: {}, op_skip: {}, op_legacy: {} };
+// the plan's own settings a backup restores (its place in the house, the picture and the robots' history are not)
+const PLAN_SETTINGS = ["image_type", "frame", "north", "ceiling", "op_mask", "robots", "pace", "pace_default", "anchors_centered"];
+
+/** 0.15.16 (H16): the layer choices of each step. Choices saved by an older build (one set for all steps) are copied
+ *  into every step once, so nobody loses them. */
+/** LN-1: DF runs inside the Home Assistant app (iOS / Android / macOS companion), which has no browser tabs. */
+const dfInApp = () => /Home ?Assistant\//i.test(navigator.userAgent || "") || !!(window.externalApp || (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.getExternalAuth));
+const LAYERS_DEFAULT = { refs: true, rooms: true, devices: true };
+/** Layers that are off unless switched on (one list for the menu, its count and the eye). PS-1: Passages. */
+const LAYERS_OPT_IN = ["lightshapes", "roomdev", "walls", "passages"];
+function layersByStep() {
+  const by = lsGet("layersBy", null);
+  if (by && typeof by === "object") return by;
+  const old = lsGet("layers", null) || LAYERS_DEFAULT;
+  return Object.fromEntries(["measure", "rooms", "doors", "place"].map((t) => [t, { ...old }]));
+}
 
 function lsGet(key, dflt) {
   try {
@@ -340,7 +385,7 @@ function download(name, blob) {
   }, 1000);
 }
 
-const REC_TIP = "All categories except Media and Other · all connections and integrations · all automatic exclusions on. Only changes the choices here: nothing is applied until you press Apply / Continue.";
+const REC_TIP = "All categories except Media and Other · all connections and integrations · everything under Skipped automatically on. Only changes the choices here: nothing is applied until you press Apply / Continue.";
 
 const STYLE = `
 /* 0.14.9.11: ONE layer order for the editor. Use these, never a bare number. */
@@ -356,7 +401,7 @@ const STYLE = `
   /* 0.15 #4: ONE colour per device status, everywhere (markers, legend, Explorer, Inspector). Amber = attention. */
   --st-todo: var(--df-primary); --st-ok: var(--df-ok); --st-ap: var(--df-warn); --st-else: #64748b; --st-skip: var(--df-sec);
   /* 0.15.2: Device parts = slate (#607d8b; lighter on dark themes), never the room palette, the bond blue or red. */
-  --df-parts: color-mix(in srgb, #607d8b 78%, var(--primary-text-color)); }
+  --df-parts: #b64e79; } /* 0.15.11: deep rose (John's pick), only for Device parts */
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -364,7 +409,9 @@ svg.fill { fill: currentColor; stroke: none; }
 .app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 header { display:flex; flex-wrap:nowrap; align-items:center; gap: 8px 16px; padding: 8px 12px 8px 4px; background: var(--app-header-background-color, var(--df-card)); color: var(--app-header-text-color, var(--primary-text-color)); border-bottom: 1px solid var(--df-div); }
 header h1 { margin:0; font-size: 20px; font-weight: 400; white-space: nowrap; }
-header h1 .ver { font-size: 12px; color: var(--df-sec); font-weight: 400; margin-left: 4px; }
+header h1 .ver { font-size: 11px; line-height: 1.1; color: var(--df-sec); font-weight: 400; }
+/* 0.15.20 (H22, John 11:20): the version under the name */
+header h1 .dfnv { display:inline-flex; flex-direction:column; line-height:1.1; vertical-align:middle; }
 .menu-btn { width:40px; height:40px; border:0; background:transparent; border-radius:50%; cursor:pointer; display:flex; align-items:center; justify-content:center; }
 .tabs { display:flex; gap:4px; flex-wrap:nowrap; align-items:center; flex:1 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; padding:4px 24px 4px 0; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
 .tabs::-webkit-scrollbar { display:none; }
@@ -395,13 +442,34 @@ header.cut .tabsall { display:flex; }
 .stepsep { align-self:center; color: var(--df-sec); opacity:.6; font-size:16px; padding:0 2px; }
 .autobtn ha-icon { --mdc-icon-size:18px; display:flex; }
 .toolbar .btn svg, .acts .btn svg { width:18px; height:18px; fill:none; stroke: currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.steps { display:flex; gap:4px; background: var(--primary-background-color); border-radius:10px; padding:4px; flex-wrap:wrap; }
+/* 0.15.16 (H13): a tint of the page over the card, so it is never black in a dark theme; the badge ring uses it too */
+.steps { --df-stepbg: color-mix(in srgb, var(--primary-background-color) 55%, var(--df-card)); display:flex; gap:4px; background: var(--df-stepbg); border-radius:10px; padding:4px; flex-wrap:wrap; }
 .step { display:flex; align-items:center; gap:8px; border:0; background:transparent; border-radius:7px; padding:7px 12px; font-size:14px; cursor:pointer; }
 .step.on { background: var(--df-card); color: var(--df-primary); font-weight:500; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 .step[disabled] { opacity:.4; cursor:not-allowed; }
 .num { width:20px; height:20px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; background: var(--df-div); color: var(--primary-text-color); }
 .step.on .num { background: var(--df-primary); color:#fff; }
-.num.done { background: var(--df-ok) !important; color:#fff !important; }
+/* 0.15.15 (H9): a finished step = its Quick Guide icon in grey with a small green ✓ (a green circle, white tick, a ring
+   in the bar's colour); the current step keeps its blue number, with the badge when finished. Blue = where I am. */
+.num { position:relative; }
+.stok { position:absolute; right:-4px; bottom:-4px; width:12px; height:12px; border-radius:50%; background: var(--df-ok); color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px var(--df-stepbg, var(--primary-background-color)); }
+.stok svg { width:9px; height:9px; fill:none; stroke:currentColor; stroke-width:3.4; }
+.step.on .stok { box-shadow:0 0 0 2px var(--df-card); }
+.stico { position:relative; display:inline-flex; color: var(--df-sec); --mdc-icon-size:21px; }
+.stico .stok { right:-5px; bottom:-5px; }
+.step.mini { padding:7px 9px; transition: background-color .18s ease; }
+.step.mini:hover { background: color-mix(in srgb, var(--df-card) 70%, transparent); }
+.step { transition: background-color .18s ease, padding .18s ease; }
+.dfname b { font-weight:700; }
+.dfname { font-weight:400; } /* TX-1 (rule 31): the name as a logo: D and F heavier, the rest regular, in every header */
+@media (min-width: 701px) {
+  .toolbar { flex-wrap:nowrap; }
+  .toolbar > * { flex:none; }
+  .toolbar > .rguide { flex:1 1 auto; }
+  .steps { flex-wrap:nowrap; }
+  .rguide .rgt b, .rguide .rgt small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rguide .btn { flex:none; white-space:nowrap; }
+}
 /* 0.14.9.14: one status style: icon + text on one line, no background. */
 .stat { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:500; white-space:nowrap; color: var(--df-sec); }
 .stat svg, .stat .stati { width:16px; height:16px; flex:none; }
@@ -409,19 +477,7 @@ header.cut .tabsall { display:flex; }
 .stat .stati { border-radius:50%; border:2px solid currentColor; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:700; }
 .stat.ok { color: var(--df-ok); } .stat.warn { color:#b45309; } .stat.tp { color: var(--st-todo); }
 .grabbed { display:inline-flex; align-items:center; gap:12px; min-height:36px; }
-.placing { display:flex; align-items:center; gap:10px; font-size:13px; color:#fff; background: var(--df-primary); border-radius:8px; padding:5px 6px 5px 12px; }
-.placing button { border:0; background:#fff; color: var(--df-primary); border-radius:6px; padding:5px 10px; font-size:12px; font-weight:500; cursor:pointer; }
-.placing label { display:flex; align-items:center; gap:4px; font-size:12px; }
-.guide { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin: 8px 0 0 16px; /* 0.15 #14: the plan area's side spacing */ padding:8px 12px; border-radius:12px; background: color-mix(in srgb, var(--df-primary) 8%, var(--df-card)); border:1px solid color-mix(in srgb, var(--df-primary) 25%, transparent); }
-.guide.open { align-items:flex-start; padding:10px 14px; }
-.guide .guidetog { margin-left:auto; color: var(--df-primary); }
-.guide .badge { width:28px; height:28px; border-radius:50%; background: var(--df-primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; flex:none; }
-.guide .badge.done { background: var(--df-ok); }
-.guide .txt { flex: 1 1 360px; min-width:0; display:flex; flex-direction:column; gap:3px; }
-.guide .t1 { font-size:14px; font-weight:500; }
-.guide .t2 { font-size:13px; line-height:1.45; }
-.guide .t3 { font-size:12px; line-height:1.4; color: var(--df-sec); }
-.guide .acts { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.rguide .rgq { display:flex; align-items:center; gap:4px; font-size:12px; color: var(--df-sec); white-space:nowrap; }
 .btn { border:1px solid var(--df-div); background: var(--df-card); border-radius:8px; padding:7px 12px; font-size:13px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
 .btn:hover { background: var(--df-hover); }
 .btn.primary { border:0; background: var(--df-primary); color:#fff; font-weight:500; }
@@ -622,21 +678,29 @@ main { flex:1; min-height:0; display:flex; gap:12px; padding:12px 0 12px 16px; o
 .insp .prt .pmain { flex:1; min-width:0; display:flex; flex-direction:column; }
 .insp .prt .pnm { font-size:13px; font-weight:500; display:flex; align-items:center; gap:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .insp .prt .pmain small { font-size:12px; color: var(--df-sec); }
-.insp .ren { --mdc-icon-size:15px; color: var(--primary-color); padding:0 2px !important; min-height:0; }
 .insp .prt .pok { --mdc-icon-size:16px; color: var(--success-color, #43a047); flex:none; }
 .insp .prt .pdot { width:9px; height:9px; border-radius:50%; background: var(--warning-color, #ffa000); flex:none; margin:0 3px; }
 .insp .prt .link { font-size:12.5px; }
 .insp .pmore { font-size:12.5px; margin-top:4px; }
-.insp .pfoot { display:flex; align-items:center; gap:8px; margin-top:8px; }
-.insp .pfoot .link { display:inline-flex; align-items:center; gap:4px; --mdc-icon-size:16px; font-size:12.5px; }
-.insp .pfoot .link:not(.on)[data-act="partsconn"] { color: var(--df-sec); }
-.insp .pmenu { display:flex; justify-content:flex-end; margin-top:4px; }
+.insp .pfoot { display:flex; flex-direction:column; align-items:stretch; gap:10px; margin-top:10px; }
+.insp .pfoot .btn.pwide { justify-content:center; display:inline-flex; align-items:center; gap:6px; --mdc-icon-size:16px; }
+.insp .pfoot .psel { display:flex; align-items:center; gap:10px; }
+.insp .prt .btn.sm { padding:3px 12px; font-size:12.5px; min-height:0; }
+.insp .prt .pck { width:16px; height:16px; margin:0; flex:none; }
+.insp .prt .pico.ico { width:32px; height:32px; border-radius:8px; justify-content:center; align-items:center; background: var(--df-hover, rgba(127,127,127,.12)); }
+.insp .prt { min-height:44px; } .insp .prt .pnm { min-height:22px; }
+/* 0.15.11: one action at the bottom of a card (and in Device parts): icon + red label, a grey line under it */
+.iactw { display:flex; flex-direction:column; align-items:flex-start; gap:1px; }
+.iact { background:none; border:0; padding:4px 0; margin:0; color: var(--error-color, #b3261e); display:inline-flex; align-items:center; gap:8px; font:inherit; font-size:14px; cursor:pointer; --mdc-icon-size:18px; }
+.iact:hover span, .iact:focus-visible span { text-decoration:underline; }
+.iactn { color: var(--df-sec); font-size:12px; line-height:1.4; margin-left:26px; }
+b.nm { font-weight:500; color: var(--primary-text-color); } /* 0.15.12: a name in a sentence */
+.qgft .qgabout { padding:0; min-height:0; font:inherit; color:inherit; text-decoration:underline dotted; }
+.rsabout { display:flex; flex-direction:column; gap:4px; border-top:1px solid var(--divider-color); padding-top:12px; margin:8px 0 4px; }
+.rsabout small { color: var(--df-sec); }
+.insp .ift.ift1 { display:block; }
 /* 0.15.4 device identification */
-.insp .iddot, .idline .iddot { display:inline-block; width:7px; height:7px; border-radius:50%; background: var(--df-primary); margin-right:5px; vertical-align:1px; flex:none; }
-.insp .idline { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; font-size:12.5px; color: var(--df-sec); }
-.insp .idline b { color: var(--primary-text-color); font-weight:600; }
-.insp .idline .link { font-size:12.5px; padding:0 2px; }
-.insp .idline.quiet { margin-top:2px; }
+.insp .iddot { display:inline-block; width:7px; height:7px; border-radius:50%; background: var(--df-primary); margin-right:5px; vertical-align:1px; flex:none; }
 .insp .idwhy { margin-top:6px; padding:8px 10px; border:1px solid var(--df-div); border-radius:10px; background: var(--df-card); font-size:12.5px; display:flex; flex-direction:column; gap:3px; }
 .insp .idwh { display:flex; align-items:center; gap:8px; margin-bottom:2px; }
 .idconf { font-size:11px; padding:1px 7px; border-radius:999px; }
@@ -647,13 +711,6 @@ main { flex:1; min-height:0; display:flex; gap:12px; padding:12px 0 12px 16px; o
 .insp .idr ha-icon { color: var(--df-ok); }
 .insp .idfx { color: var(--df-sec); margin-top:2px; }
 .insp .idft { display:flex; align-items:center; gap:6px; margin-top:4px; color: var(--df-sec); font-size:12px; --mdc-icon-size:14px; }
-/* 0.15.7: the suggestions banner: same width as "N new devices", Review aligned, ✕ inside (in the banners' right gutter) */
-/* (doubled class names: an older .newbar rule further down has the same weight) */
-button.newbar[data-act="shownew"], .newbar.idbanner { position:relative; padding:8px 34px 8px 10px; }
-.newbar.idbanner { margin-top:6px; }
-.newbar.idbanner .idmain { flex:1; display:flex; align-items:center; gap:8px; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; padding:0; --mdc-icon-size:20px; }
-.newbar.idbanner .idico { color: var(--df-primary); --mdc-icon-size:18px; width:20px; flex:none; display:flex; justify-content:center; }
-.newbar.idbanner .idx { position:absolute; right:6px; top:50%; transform:translateY(-50%); }
 .ipop.long { width:420px; max-width:90vw; }
 /* 0.15.8: Advanced → Identification (the review's row reused) */
 .insp .idblock { display:flex; flex-direction:column; gap:6px; padding:8px 0; border-top:1px solid var(--df-div); }
@@ -735,13 +792,8 @@ button.newbar[data-act="shownew"], .newbar.idbanner { position:relative; padding
 .idrow .idn { flex:1; min-width:0; display:flex; flex-direction:column; }
 .idrow .idn small { color: var(--df-sec); font-size:12px; }
 .idrow .idn small.idfx { color: var(--df-primary); }
-.insp .whatchip .wpen { --mdc-icon-size:14px; color: var(--primary-color); margin-left:4px; vertical-align:-2px; }
-.insp .cby { border:1px solid var(--df-div); border-left:3px solid var(--df-parts); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
-.insp .cbyh { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); }
-.insp .cbyr { display:flex; align-items:center; gap:8px; }
-.insp .cbyn { flex:1; min-width:0; display:flex; flex-direction:column; }
-.insp .cbyn small { color: var(--df-sec); }
-.insp .cby .link { align-self:flex-start; padding:0; }
+.insp .prt .phere { color: var(--df-parts); font-size:11px; font-weight:600; white-space:nowrap; }
+.insp .prt .pico.ico { display:inline-flex; --mdc-icon-size:18px; }
 .insp .ichip { font-size:11.5px; padding:2px 8px; border-radius:999px; background: color-mix(in srgb, var(--df-sec) 12%, transparent); color: var(--df-sec); white-space:nowrap; }
 .insp .ichipw { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
 .insp .ichip.ok { background: color-mix(in srgb, var(--df-ok, #43a047) 16%, transparent); color: var(--df-ok, #2e7d32); }
@@ -797,7 +849,7 @@ button.newbar[data-act="shownew"], .newbar.idbanner { position:relative; padding
 .insp .lclr span { font-size:12px; color: var(--df-sec); min-width:56px; text-align:right; }
 .insp .ift { border-top:1px solid var(--df-div); padding:10px 12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 header h1 { display:flex; align-items:center; gap:8px; }
-header h1 .logo { width:28px; height:28px; }
+header h1 .logo { width:32px; height:32px; }
 .plancard { flex: 1 1 auto; min-width:0; min-height:0; background: var(--df-card); border:1px solid var(--df-div); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; }
 .canvas { position:relative; flex:1 1 0; min-height:220px; background: var(--primary-background-color); border-radius:8px; overflow:hidden; }
 .viewport { position:absolute; left:50%; top:50%; transform: translate(-50%, -50%); overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; }
@@ -808,6 +860,7 @@ header h1 .logo { width:28px; height:28px; }
 .viewport.cross { cursor: crosshair; }
 .stage { position:absolute; inset:0; transform-origin:0 0; }
 .stage img { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; }
+.stage img.wallsov { image-rendering: pixelated; }
 .stage svg.ov { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
 .layer { position:absolute; inset:0; pointer-events:none; }
 .stage .houseov { position:absolute; pointer-events:none; }
@@ -830,6 +883,8 @@ header h1 .logo { width:28px; height:28px; }
 .mk.dragging { cursor: grabbing; z-index: 6; pointer-events:none; }
 .mk .count.bondc { background: var(--df-ok); }
 .mk .count.stk { background: #6b7280; }
+.mk .count.spl { left:0; right:auto; background: var(--df-parts); --mdc-icon-size:11px; } /* 0.15.10: a member of a split device */
+.lgbadge.spl { background: var(--df-parts); --mdc-icon-size:11px; }
 .mk.approx::before { content:''; position:absolute; left:50%; top:50%; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%; background: radial-gradient(circle, rgba(245,158,11,.6) 45%, rgba(245,158,11,0) 70%); pointer-events:none; }
 .mk.droptgt { z-index: 7; }
 .mk.droptgt .ring { transform: scale(1.45); transition: transform .15s; box-shadow: 0 0 0 4px var(--df-card), 0 0 0 7px var(--df-primary); }
@@ -858,6 +913,7 @@ header h1 .logo { width:28px; height:28px; }
 .details .mem .cring { width:22px; height:22px; border-radius:50%; border:2px solid var(--c1); display:flex; align-items:center; justify-content:center; --mdc-icon-size:13px; flex:none; background: var(--df-card); }
 .details .mem .link { padding:0; text-align:left; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .details .mem .mst { font-size:12px; color: var(--df-sec); white-space:nowrap; }
+.details .mem .mnm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; } /* 0.15.11: automatic bond rows */
 .details .mem .small { width:24px; height:24px; }
 .details input.nmin { font: inherit; font-size:15px; font-weight:500; border:1px solid transparent; border-radius:6px; padding:2px 4px; margin-left:-4px; width:100%; background:transparent; color: inherit; box-sizing:border-box; }
 .details input.nmin:hover, .details input.nmin:focus { border-color: var(--df-div); background: var(--df-card); outline:none; }
@@ -913,9 +969,18 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .lsec { display:flex; flex-direction:column; gap:6px; border:1px solid color-mix(in srgb, #f59e0b 45%, transparent); background: color-mix(in srgb, #f59e0b 8%, var(--df-card)); border-radius:10px; padding:8px 10px; }
 .details .lsec .lh { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:500; }
 .details .lsec .lh small { font-weight:400; color: var(--df-sec); margin-left:auto; }
-.details .lchips { display:flex; flex-wrap:wrap; gap:4px; }
-.details .lchips button { border:1px solid var(--df-div); background: var(--df-card); color: inherit; border-radius:14px; padding:3px 10px; font: inherit; font-size:12px; cursor:pointer; }
-.details .lchips button.on { border-color:#f59e0b; background: color-mix(in srgb, #f59e0b 22%, var(--df-card)); font-weight:500; }
+:is(.details, .dwsugb) .lchips { display:flex; flex-wrap:wrap; gap:4px; }
+:is(.details, .dwsugb) .lchips button { border:1px solid var(--df-div); background: var(--df-card); color: inherit; border-radius:14px; padding:3px 10px; font: inherit; font-size:12px; cursor:pointer; }
+:is(.details, .dwsugb) .lchips button.on { border-color:#f59e0b; background: color-mix(in srgb, #f59e0b 22%, var(--df-card)); font-weight:500; }
+/* 0.15.17: the opening's card (openings design v1) */
+.dwpv { margin:0 0 8px; } .dwpv .dwptabs { margin-bottom:6px; } .dwprev { width:100%; height:auto; display:block; }
+.dwfld { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 4px; } .dwfld > span { font-size:12px; color:var(--df-sec); min-width:72px; }
+.dwfld select { font:inherit; font-size:13px; padding:3px 6px; border-radius:6px; border:1px solid var(--df-div); background:var(--df-card); color:inherit; }
+.dwmvs { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:6px; }
+.dwmv { display:flex; flex-direction:column; align-items:center; gap:2px; padding:4px; border:1px solid var(--df-div); border-radius:8px; background:var(--df-card); color:inherit; font:inherit; cursor:pointer; }
+.dwmv.on { border-color:#f59e0b; background: color-mix(in srgb, #f59e0b 14%, var(--df-card)); } .dwmv small { font-size:11px; }
+.optl { display:block; width:auto; height:auto; }
+.dwchk { display:flex; align-items:center; gap:6px; font-size:13px; }
 .details .lsz { display:flex; gap:8px; align-items:center; font-size:12px; color: var(--df-sec); flex-wrap:wrap; }
 .details .lsz input { width:64px; font: inherit; font-size:13px; border:1px solid var(--df-div); border-radius:6px; padding:4px 6px; background: var(--df-card); color: var(--primary-text-color); }
 .ovbtn ha-icon { --mdc-icon-size: 22px; display:flex; }
@@ -948,11 +1013,14 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .pin.dim { opacity:.75; pointer-events:none; }
 .ghost { position:absolute; display:flex; align-items:center; gap:6px; pointer-events:none; transform: translate(-12px,-12px); }
 .ghost .c { width:24px; height:24px; border-radius:50%; border:2.5px dashed var(--df-primary); background: color-mix(in srgb, var(--df-card) 80%, transparent); }
+.ghost.gpin svg { width:14px; height:14px; } .ghost.gpin { transform: translate(-50%, -50%); gap:2px; font-size:12px; font-weight:500; color: var(--df-primary); background: var(--df-card); border:1.5px solid var(--df-primary); border-radius:12px; padding:3px 8px 3px 4px; white-space:nowrap; opacity:.92; }
 .ghost .n { font-size:12px; background: var(--df-primary); color:#fff; padding:2px 7px; border-radius:6px; white-space:nowrap; }
-.mh { position:absolute; width:26px; height:26px; margin:-13px 0 0 -13px; border-radius:50%; border:3px solid #c2410c; background: rgba(255,255,255,.8); pointer-events:auto; cursor:grab; touch-action:none; }
+.mh { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; border:3px solid #c2410c; background:#fff; /* O-17: one handle */ pointer-events:auto; cursor:grab; touch-action:none; }
 .mbox { position:absolute; transform: translate(-50%, -135%); display:flex; align-items:center; gap:8px; background:#c2410c; color:#fff; padding:6px 10px; border-radius:8px; white-space:nowrap; pointer-events:auto; box-shadow:0 2px 8px rgba(0,0,0,.25); font-size:13px; }
 .mbox input { width:64px; border:0; border-radius:6px; padding:5px 6px; font: inherit; color:#1c1c1c; background:#fff; color-scheme: light; }
 .mbox input::placeholder { color:#8a8f94; }
+.mbox .mhint { opacity:.85; font-size:12px; }
+.mbox.dwbox { pointer-events:none; }
 .mbox .x { background:transparent; color:#fff; padding:2px 4px; font-size:15px; line-height:1; }
 .mbox button { border:0; background:#fff; color:#9a3412; border-radius:6px; padding:5px 10px; font-size:12px; font-weight:500; cursor:pointer; }
 .mbox .lk { background:transparent; color:#fff; text-decoration:underline; padding:0; }
@@ -1001,6 +1069,8 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .pin.fade { opacity:.3; pointer-events:none; }
 .pin.lbl { background:transparent; border:0; box-shadow:none; padding:0; font-weight:500; color: var(--primary-text-color); text-shadow: 0 0 3px var(--df-card), 0 0 3px var(--df-card), 0 0 2px var(--df-card); transform: translate(-50%, -50%); }
 .mk.fade { opacity:.2; pointer-events:none; }
+.mk.fade.dwf, .pici.fade.dwf { opacity:.6; } /* 0.15.15 (D-13): Doors & windows: its devices faded only a bit */
+.igone { color: var(--df-warn, #b26a00); }
 .mk.missing .ring { border-color: var(--df-sec); border-style: dotted; color: var(--df-sec); font-weight:700; }
 .rh { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; border:2.5px solid var(--df-primary); background: var(--df-card); pointer-events:auto; cursor:grab; touch-action:none; z-index:3; }
 .reflbl.edit { pointer-events:auto; cursor:pointer; border:1px solid color-mix(in srgb, var(--df-primary) 50%, transparent); }
@@ -1084,8 +1154,128 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .details .sub { font-size:12px; color: var(--df-sec); margin-top:2px; }
 .details .acts { display:flex; flex-wrap:wrap; gap:6px; }
 .stage svg.ov line.she { pointer-events: stroke; cursor: move; touch-action:none; }
+.stage svg.ov line.opl { pointer-events: stroke; cursor: pointer; }
+.stage svg.ov rect.opl { pointer-events: all; fill: transparent; stroke: none; cursor: pointer; } /* OB-5: a drawn opening's whole drawing */
+.dwprops { display:flex; flex-direction:column; gap:6px; margin:0 12px 8px; padding:6px; border-radius:0 0 8px 8px; background: var(--df-tint); } /* 0.15.15 (D-15, D-19): the notice's groups, under it, in its tint */
+.dwprop { display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--divider-color); border-radius:10px; background: var(--card-background-color); }
+.dwprop .dwpi { display:inline-flex; color: var(--secondary-text-color); --mdc-icon-size:20px; }
+.dwprop .dwpt { flex:1; min-width:0; display:flex; flex-direction:column; }
+.dwprop .dwpt b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dwprop .dwpt small { color: var(--secondary-text-color); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* 0.15.14 (D-9): suggestions by opening */
+.dwpg { display:flex; flex-direction:column; gap:0; padding:0 0 6px; border-radius:8px; background: var(--df-card); overflow:hidden; }
+.dwpgh, .dwpd { display:flex; align-items:center; gap:8px; min-width:0; }
+/* 0.15.21 (S-1): an opened suggestion and an opening's devices in groups */
+button.dwpgh { width:100%; border:0; font:inherit; color:inherit; text-align:left; cursor:pointer; }
+.dwpg.on { box-shadow: 0 0 0 1.5px var(--df-primary); }
+.dwsugb { padding:8px 10px 0; display:flex; flex-direction:column; gap:6px; }
+.dwgrps { display:flex; flex-direction:column; gap:6px; }
+.dwgrp { border-radius:8px; background: color-mix(in srgb, var(--df-sec) 6%, var(--df-card)); padding:6px; border:1.5px solid transparent; }
+.dwgrp.over { border-color: var(--df-primary); }
+.dwgrp.pool { border-style:dashed; border-color: var(--df-div); background: transparent; }
+.dwgh { display:flex; align-items:center; gap:8px; font-size:13px; padding:0 2px 4px; }
+.dwgh b { font-weight:500; }
+.dwgh .dwpi { display:inline-flex; color: var(--df-primary); --mdc-icon-size:18px; }
+.dwgrp > .lchips { margin:0 2px 6px; }
+.dwgr { background: var(--df-card); border-radius:6px; padding:2px 4px; margin-top:4px; }
+.dwgr .grip { cursor:grab; color: var(--df-sec); display:inline-flex; --mdc-icon-size:18px; }
+.dwside { font-weight:500; color: var(--primary-text-color); }
+.dwgr .small { width:26px; min-width:26px; height:28px; padding:0; }
+.dwgr .dwdm { flex:1; min-width:0; }
+.dwgr .grip { width:14px; }
+.dwarr { --mdc-icon-size:16px; }
+.dwarr[disabled] { opacity:.3; }
+.dwgempty { margin:2px 4px; font-size:12px; color: var(--df-sec); }
+.dwswap { font-size:12px; }
+.dwok1 { display:flex; align-items:center; gap:8px; justify-content:space-between; margin:6px 0; padding:6px 8px; border-radius:8px; background: color-mix(in srgb, #f59e0b 12%, var(--df-card)); }
+.dwpgh { padding:6px 10px; background: color-mix(in srgb, var(--df-primary) 8%, var(--df-card)); }
+.dwpgh b { flex:1; min-width:0; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dwpn { color: var(--df-sec); font-size:12px; white-space:nowrap; }
+.dwpd, .dwpnote, .dwpb { margin-left:10px; margin-right:10px; }
+.dwpgh .dwpi { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:8px; background: var(--df-tint); color: var(--df-primary); --mdc-icon-size:18px; }
+.dwpd { padding:2px 0; }
+.dwpd .ico.av { width:28px; height:28px; }
+.dwpg .dwpt { flex:1; min-width:0; display:flex; flex-direction:column; }
+.dwpg .dwpt b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dwpg .dwpt small { color: var(--secondary-text-color); font-size:12px; }
+.dwpnote { margin:4px 0 0; font-size:12px; color: var(--secondary-text-color); }
+.dwpb { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin-top:4px; }
+.nbchev { --mdc-icon-size:20px; color: var(--df-sec); display:inline-flex; }
+/* D-2: recommended openings first; "+ Its opening" */
+.dwchip.rec { border-color: color-mix(in srgb, var(--df-primary) 55%, var(--divider-color)); font-weight:500; }
+.dwchip.add { border-style:dashed; color: var(--df-primary); }
+/* D-8: what was just connected flashes green; the drop target and "New opening here" while dragging */
+@keyframes dwfl { 0% { background: color-mix(in srgb, var(--df-ok, #2e7d32) 28%, transparent); } 100% { background: transparent; } }
+.dwfl { animation: dwfl 1.5s ease-out; }
+@keyframes dwfll { 0%, 60% { stroke-opacity:.55; } 100% { stroke-opacity:0; } }
+.stage svg.ov line.dwflash { animation: dwfll 1.5s ease-out forwards; }
+.dwlab.dwnewat { background: var(--df-card); color: var(--df-primary); border:1.5px dashed var(--df-primary); margin-top:0; }
+.ohd.dwdiv { border-color:#2e7d32; border-radius:3px; width:10px; height:18px; margin:-9px 0 0 -5px; cursor:ew-resize; }
+.lgln { flex:none; width:auto; height:auto; } /* 0.15.16 (H11b): its own size (the plan's widths), not the 18 px of every svg */
+.lgbadge.dwok { background:#fff; color:#2e7d32; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+.lgbadge.dwsg { background:#fff; color: var(--df-primary); border:1px solid var(--df-primary); padding:0 6px; }
+span.lginfo { cursor:help; }
+/* 0.15.15 (H11): the other layers' swatches, as the plan draws them */
+.lgmk { width:18px; height:18px; border-radius:50%; border:2px solid var(--df-sec); background: var(--df-card); opacity:.6; flex:none; display:inline-flex; align-items:center; justify-content:center; color: var(--df-sec); --mdc-icon-size:11px; box-sizing:border-box; }
+.dft { font-weight:600; color:inherit; } /* 0.15.16 (H14, rule 25): a DF term in a sentence */
+.link.dfgo { font:inherit; font-weight:400; padding:0; } /* a step to go to now: blue, underline on hover (.link) */
+.lgmk.ap { border:2px dashed var(--st-ap); opacity:1; } /* 0.15.16 (H11b): an approximate place, as on the plan */
+.lgwall { width:16px; height:12px; border-radius:2px; background: rgba(3,169,244,.59); flex:none; }
+.lgbadge.dwnum, .dwnum { width:16px; height:16px; border-radius:50%; background: var(--df-card); color: var(--df-primary); border:1.5px solid var(--df-primary); font-size:10px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; padding:0; box-sizing:border-box; }
+#layer .dwnum { width:22px; height:22px; font-size:12px; border-width:2px; } /* N-1: bigger on the plan */
+.dwmk { font-style:normal; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; flex:none; border-radius:50%; border:1.5px solid var(--df-primary); color: var(--df-primary); background: var(--df-card); font-size:11px; font-weight:700; margin-right:6px; box-sizing:border-box; vertical-align:middle; }
+.dwsub { font-size:12px; color: var(--secondary-text-color); padding:6px 12px 2px; }
+.dwopt { font-size:11px; font-weight:500; color: var(--secondary-text-color); border:1px solid var(--divider-color); border-radius:10px; padding:1px 8px; margin-left:6px; }
+.row.dwrow { flex-direction:column; align-items:stretch; }
+.row.dwrow .dwr1 { display:flex; align-items:center; gap:4px; min-width:0; }
+.row.dwrow .dwr1 .main { flex:1; min-width:0; }
+.dwok { color: var(--df-ok, #2e7d32); }
+.dwsug { color: var(--df-primary); font-weight:500; }
+.dwchips { display:flex; flex-wrap:wrap; gap:6px; padding:2px 12px 10px 46px; }
+.dwchip { display:inline-flex; align-items:center; gap:4px; font: inherit; font-size:12px; padding:3px 10px 3px 7px; border-radius:14px; border:1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); cursor:pointer; --mdc-icon-size:15px; }
+.dwchip:hover, .dwchip:focus-visible { border-color: var(--df-primary); color: var(--df-primary); }
+.dwchip.sug { border-color: var(--df-primary); background: color-mix(in srgb, var(--df-primary) 10%, transparent); }
+.dwadd { display:flex; align-items:center; gap:10px; padding:8px 12px; }
+.dwadd small { color: var(--secondary-text-color); }
+.dwplus { font-size:18px; font-weight:500; color: var(--df-primary); }
+.dwnew { padding: 4px 2px; }
+.dwnew p { margin: 6px 0 10px; }
+.dwnewb { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+.dwlab, .dwbdg { position:absolute; transform: translate(-50%, -50%); pointer-events:none; z-index:7; white-space:nowrap; }
+.dwlab { background: var(--df-primary); color:#fff; font-size:12px; font-weight:500; padding:3px 9px; border-radius:12px; margin-top:-22px; box-shadow:0 1px 3px rgba(0,0,0,.3); }
+.dwbdg { font-size:11px; font-weight:500; border-radius:10px; padding:1px 7px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.3); }
+.dwbdg.ok { color:#2e7d32; padding:1px 5px; }
+.dwbdg.chk { color:#b45309; border:1px solid #f59e0b; font-size:10px; padding:0 5px; } /* S-1: assigned, not confirmed */
+.dwbdg.sug { color: var(--df-primary); border:1px solid var(--df-primary); font-size:10px; padding:0 5px; } /* D-10: small, beside its opening */
+#layer .dwnum { position:absolute; transform: translate(-50%, -50%); pointer-events:none; z-index:7; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+/* D-16: a device in a step-3 list: its avatar and name open HA's more-info; ↗ its page */
+.dwdm { flex:1; min-width:0; display:flex; align-items:center; gap:8px; border:0; background:transparent; padding:2px 0; text-align:left; color:inherit; font:inherit; cursor:pointer; border-radius:6px; }
+.dwdm:hover .dwpt b, .dwdm:hover b { text-decoration: underline; }
+.dwdm .dwpt { flex:1; min-width:0; display:flex; flex-direction:column; }
+.dwdm .dwpt b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dwdm .dwpt small { color: var(--secondary-text-color); font-size:12px; }
+.dwdm .ico.av { width:28px; height:28px; flex:none; }
+.dwprt { display:flex; align-items:center; gap:6px; }
+.dwpen { background:none; border:0; padding:0; margin:0; cursor:pointer; display:inline; font:inherit; } /* 0.15.16 (D-27): inline after the name, like .wpen */
+.insp .whatchip .wpen, .dwpen .wpen { --mdc-icon-size:14px; color: var(--primary-color); margin-left:4px; vertical-align:-2px; }
+.dwren { display:inline-flex; align-items:center; gap:6px; } .dwrenin { font:inherit; font-weight:500; padding:4px 8px; border:1px solid var(--df-primary); border-radius:6px; background: var(--df-card); color: var(--primary-text-color); min-width:180px; }
+#layer .dwfind { position:absolute; width:14px; height:14px; border-radius:50%; transform: translate(-50%, -50%); background: var(--df-primary); box-shadow:0 0 0 4px color-mix(in srgb, var(--df-primary) 30%, transparent); animation: dfpulse 0.9s ease-in-out infinite alternate; pointer-events:none; } /* 0.15.16 (D-29) */
+@keyframes dfpulse { to { box-shadow:0 0 0 9px color-mix(in srgb, var(--df-primary) 10%, transparent); } }
+.dwpos { display:flex; align-items:center; gap:10px; margin:10px 0 2px; } /* 0.15.16 (D-32): same spacing as the chips */
+.dwposl { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.dwposl .dwoff { font-size:12.5px; color: var(--df-sec); }
+.dwposl small { font-size:12px; color: var(--df-sec); line-height:1.35; }
+.dwpos .btn { flex:none; display:inline-flex; align-items:center; gap:6px; }
+.dwpos .btn svg { width:16px; height:16px; }
+.dwrooms { display:flex; align-items:center; gap:6px; margin:8px 0 2px; font-size:12.5px; color: var(--df-sec); } /* D-30 */
+.dwrooms select { flex:1; min-width:0; font:inherit; color: var(--primary-text-color); background: var(--df-card); border:1px solid var(--df-div); border-radius:6px; padding:3px 4px; }
+.dwsbox { margin:2px 0 8px; } /* 0.15.16 (D-26): the Device Explorer's search field, in an opening's card */
+.dwbdg.dim { opacity:.35; }
+.ohd.dwend { border-color: var(--df-primary); }
+.ohd.dwend::before { inset:-3px; } /* 0.15.16 (D-31): a small reach, so the line between the ends can be dragged even on a short opening */
+.dwempty { color: var(--secondary-text-color); padding: 12px 16px; font-size: 13px; }
 .stage svg.ov line.she:hover { stroke: rgba(179,38,30,.25); }
-.shc { position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; background:#fff; border:2.5px solid #b3261e; cursor:grab; pointer-events:auto; touch-action:none; z-index:6; box-shadow:0 1px 3px rgba(0,0,0,.35); }
+.shc { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; border:3px solid #b3261e; cursor:grab; pointer-events:auto; touch-action:none; z-index:6; box-shadow:0 1px 3px rgba(0,0,0,.35); }
 .shp { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background: rgba(179,38,30,.85); color:#fff; font-size:13px; line-height:16px; text-align:center; cursor:copy; pointer-events:auto; touch-action:none; z-index:5; opacity:.75; }
 .shp:hover { opacity:1; }
 .shp.bent { background: var(--df-primary); } /* 0.15.2: a bent wall's handle sits on its arc */
@@ -1103,16 +1293,7 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .shbox .shacts { display:flex; flex-wrap:wrap; gap:6px; align-items:center; border-top:1px solid var(--df-div); padding:8px 0 2px; position:sticky; bottom:-10px; background: var(--df-card); margin-bottom:-2px; }
 .shbox .shacts .btn { --mdc-icon-size:16px; padding:6px 10px; }
 /* 0.14.9.15: the shared Room connections guide */
-.cguide { display:flex; flex-direction:column; gap:8px; padding:4px 0 8px; }
-.cgrow { display:flex; align-items:center; gap:12px; }
-.cgrow svg { width:74px; height:40px; flex:none; overflow:visible; }
-.cgrow span { display:flex; flex-direction:column; } .cgrow b { font-size:13px; font-weight:600; } .cgrow small { font-size:12px; color: var(--df-sec); line-height:1.35; }
-.cguide .cga { fill: color-mix(in srgb, #8b6fc9 22%, var(--df-card)); stroke:#8b6fc9; stroke-width:1.5; }
-.cguide .cgb { fill: color-mix(in srgb, #3f9c8f 22%, var(--df-card)); stroke:#3f9c8f; stroke-width:1.5; }
-.cguide .cgo { fill: color-mix(in srgb, var(--df-primary) 35%, transparent); stroke: var(--df-primary); stroke-width:1; }
-.cguide .cgw { stroke: var(--df-sec); stroke-width:3; fill:none; }
-.cguide .cgx { stroke: var(--error-color, #b3261e); stroke-width:2; fill:none; }
-.cguide .cgarr { stroke: var(--df-primary); stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+.cguide { display:flex; flex-direction:column; gap:8px; padding:4px 0 8px; } .cguide p { margin:0; font-size:13px; line-height:1.45; color: var(--primary-text-color); }
 .cgnote { display:flex; gap:6px; align-items:flex-start; font-size:12px; color: var(--df-sec); background: color-mix(in srgb, var(--df-primary) 7%, var(--df-card)); border-radius:8px; padding:6px 8px; --mdc-icon-size:14px; }
 .cgnote ha-icon { color: var(--df-primary); flex:none; }
 .ipop.wide { width:300px; } .ipop .cguide { margin-top:8px; }
@@ -1126,7 +1307,7 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .pch { border-radius:2px; cursor:nwse-resize; }
 .prh { border-radius:50%; cursor:grab; width:14px; height:14px; margin:-7px 0 0 -7px; }
 .lhd.lc { background:#fff; border:3px solid #f59e0b; cursor:move; }
-.lhd::before, .ohd::before, .ahd::before, .rh::before { content:""; position:absolute; inset:-10px; border-radius:50%; }
+.lhd::before, .ohd::before, .ahd::before, .rh::before, .mh::before, .shc::before { content:""; position:absolute; inset:-10px; border-radius:50%; }
 .pin.lbl, .mk .tip, .bx .tip { pointer-events:none; }
 .ahd { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; border:3px solid #4fa3ff; cursor:grab; pointer-events:auto; touch-action:none; z-index:6; box-shadow:0 1px 3px rgba(0,0,0,.35); }
 .ohd { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; border:3px solid #26c6da; cursor:grab; pointer-events:auto; touch-action:none; z-index:6; box-shadow:0 1px 3px rgba(0,0,0,.35); }
@@ -1145,9 +1326,11 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .details .note { font-size:12px; line-height:1.4; border-radius:8px; padding:7px 9px; background: var(--primary-background-color); }
 .details select { font: inherit; font-size:13px; border:1px solid var(--df-div); border-radius:8px; padding:6px; background: var(--df-card); color: inherit; width:100%; }
 .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:var(--z-toast); display:flex; align-items:center; gap:12px; background:#1c1c1c; color:#fff; border-radius:10px; padding:10px 10px 10px 16px; font-size:14px; box-shadow:0 6px 20px rgba(0,0,0,.35); max-width: calc(100% - 32px); }
+.toast.side { left:auto; right:24px; transform:none; width:max-content; max-width:min(420px, calc(100% - 32px)); }
 .toast button { border:0; background:transparent; color:#7cc6ea; font-weight:500; cursor:pointer; padding:6px 8px; font-size:14px; }
-.modal { position:fixed; inset:0; background: rgba(0,0,0,.45); z-index:var(--z-modal); display:flex; align-items:center; justify-content:center; padding:16px; }
-.dialog { width:100%; max-width:560px; max-height: calc(100vh - 32px); overflow:auto; background: var(--df-card); border-radius:16px; box-shadow:0 12px 40px rgba(0,0,0,.3); padding:20px; display:flex; flex-direction:column; gap:12px; }
+/* 0.15.9 rule 5: a window does not move while you work in it. Its top stays where it opened, it grows downward and scrolls inside. */
+.modal { --dtop: max(16px, 8vh); position:fixed; inset:0; background: rgba(0,0,0,.45); z-index:var(--z-modal); display:flex; align-items:flex-start; justify-content:center; padding: var(--dtop) 16px 16px; }
+.dialog { width:100%; max-width:560px; max-height: calc(100vh - var(--dtop, 16px) - 16px); overflow:auto; background: var(--df-card); border-radius:16px; box-shadow:0 12px 40px rgba(0,0,0,.3); padding:20px; display:flex; flex-direction:column; gap:12px; }
 .dialog h2 { margin:0; font-size:20px; font-weight:500; }
 .dialog p { margin:0; font-size:14px; line-height:1.45; color: var(--df-sec); }
 .dialog label.f { display:flex; flex-direction:column; gap:4px; font-size:12px; color: var(--df-sec); }
@@ -1349,7 +1532,8 @@ details.box summary { font-weight:500; }
 .details .parts .link { font-size:12px; padding:0 4px; }
 .dialog.stickyacts { padding-bottom:0; }
 /* Step dialogs (wizards): fixed frame. Same top and height on every step; only the body scrolls. */
-.modal.wizm { align-items:flex-start; padding-top:max(16px, 5vh); }
+.modal.wizm { --dtop: max(16px, 5vh); }
+.modal.dwupm { --dtop: max(12px, 3vh); } /* John 12 Dec 01:17: the upgrade dialog a bit higher */
 .dialog.wiz { height:min(700px, 90vh); max-height:none; overflow:hidden; padding-bottom:0; }
 .dialog.wiz > :not(.propbody) { flex:none; }
 .dialog.wiz > .propbody { flex:1; min-height:0; overflow:auto; margin:0 -20px; padding:0 20px 12px; }
@@ -1385,7 +1569,7 @@ button.newbar ha-icon { color: var(--df-primary); }
 .fmenu { gap:8px; }
 .fmenu .fmh { display:flex; align-items:center; gap:8px; color: var(--df-primary); --mdc-icon-size:20px; }
 .fmenu .fmh b { color: var(--primary-text-color); font-size:15px; }
-.fmenu .fsel { display:flex; justify-content:space-between; border-bottom:1px solid var(--df-div); padding-bottom:6px; }
+.fmenu .fsel { display:flex; gap:10px; border-bottom:1px solid var(--df-div); padding-bottom:6px; } .fmenu .fsel .incn { margin-right:auto; }
 .fopts { display:flex; flex-direction:column; padding-bottom:52px; }
 .fopt { display:flex; align-items:center; gap:10px; border:0; background:transparent; padding:7px 4px; border-radius:8px; cursor:pointer; font: inherit; font-size:14px; color: inherit; text-align:left; --mdc-icon-size:18px; }
 .fopt:hover { background: var(--df-hover); }
@@ -1471,8 +1655,123 @@ button.newbar ha-icon { color: var(--df-primary); }
 .prog .cnt2 { color: var(--df-sec); font-weight:400; }
 .rroom .rname.wrap { white-space:normal; overflow:visible; }
 .rroom .okt { color: var(--df-ok); }
+.rroom .pint { color: var(--st-todo); } .rroom .nonet { color: var(--st-ap); }
+.pbar i.ppin { background: color-mix(in srgb, var(--st-ok) 40%, transparent); }
+/* 0.15.6: the Quick Guide (a floating window in the look of DF's panels) and What's New */
+.shbox.qg { position:fixed; z-index:30; width:520px; max-width:calc(100vw - 8px); max-height:none; gap:6px; } .shbox.qg.min { width:auto; overflow:visible; } .shbox.qg.min .ast b, .shbox.qg.min .ast small { white-space:nowrap; }
+.shbox.qg .qgx { margin-left:4px; width:28px; height:28px; color: var(--df-sec); } .shbox.qg .qgx ha-icon { --mdc-icon-size:18px; } .shbox.qg .qgx svg { width:16px; height:16px; fill:none; stroke: currentColor; stroke-width:2; }
+.qgintro { margin:2px 0 0; font-size:12.5px; line-height:1.45; color: var(--df-sec); }
+.qgst { display:flex; align-items:center; gap:6px; font-size:12.5px; color: var(--primary-text-color); padding:6px 0; border-bottom:1px solid var(--df-div); --mdc-icon-size:16px; } .qgst ha-icon { color: var(--df-primary); }
+.qghd { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:12px; font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); padding:4px 11px 0; } .qghd > span:last-child { padding-left:11px; }
+.qgov { display:flex; flex-direction:column; gap:6px; }
+.qgrow { position:relative; display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:12px; align-items:start; text-align:left; width:100%; border:0; background:transparent; padding:10px; margin:0; cursor:pointer; color: var(--primary-text-color); font:inherit; border-radius:0; }
+.qgl1 { display:flex; flex-direction:column; gap:4px; min-width:0; } .qgl0 { display:flex; align-items:flex-start; gap:10px; min-width:0; }
+.qgup { position:absolute; right:8px; top:8px; display:flex; transform:rotate(180deg); } .qgup svg { width:16px; height:16px; fill:none; stroke: var(--df-sec); stroke-width:2; } .qgrow:has(.qgup) .qgw { padding-right:22px; }
+.qgact { position:relative; border:1px solid var(--df-div); border-radius:10px; }
+.qgact > .qgrow { border-radius:9px; } .qgact.open > .qgrow { border-radius:9px 9px 0 0; }
+.qgnum { position:absolute; left:-9px; top:10px; z-index:1; width:18px; height:18px; box-sizing:border-box; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:10.5px; font-weight:600; background: var(--df-card); border:1.5px solid var(--df-sec); color: var(--df-sec); }
+.qgnum.cur { background: var(--df-primary); border-color: var(--df-primary); color:#fff; }
+.qgnum.done { background: var(--df-ok); border-color: var(--df-ok); color:#fff; }
+div.qgrow { cursor:default; }
+.qgact.cur > .qgrow { background: var(--df-tint); }
+.qgdet { padding:10px; border-top:1px solid var(--df-div); display:flex; flex-direction:column; gap:8px; }
+.qgtip { font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); }
+.qgrow .qgh { display:flex; flex-direction:column; gap:2px; min-width:0; } .qgrow .qgh > b { font-size:13px; font-weight:600; display:flex; align-items:center; gap:4px; --mdc-icon-size:15px; } .qgrow .qgh > b ha-icon { color: var(--df-ok); } /* only the title: a DF term in a sentence stays in the line (rule 25) */
+.qgrow small { font-size:12px; line-height:1.4; color: var(--df-sec); }
+.qgrow .qgw { font-size:12px; line-height:1.4; color: var(--df-sec); border-left:1px solid var(--df-div); padding-left:10px; }
+.qgl { display:flex; flex-wrap:wrap; gap:4px; margin-top:2px; } .qgl i { white-space:nowrap; font-style:normal; font-size:11px; padding:1px 7px; border-radius:999px; background: color-mix(in srgb, var(--df-sec) 10%, var(--df-card)); color: var(--df-sec); } .qgl i.opt { background: var(--df-tint); color: var(--df-primary); }
+.qgrow.done { display:flex; align-items:center; gap:8px; padding:9px 10px; --mdc-icon-size:18px; } .qgrow.done > ha-icon { color: var(--df-ok); } .qgrow.done b { flex:1; font-weight:500; } .qgrow.done .qgc { font-size:12px; color: var(--df-sec); }
+.qgrow.done svg, .qgrow.qgn > span > svg { width:16px; height:16px; fill:none; stroke: var(--df-sec); stroke-width:2; flex:none; }
+.qgp { width:56px; height:34px; flex:none; overflow:visible; } .qgp.qgi { display:flex; align-items:center; justify-content:center; color: var(--df-sec); --mdc-icon-size:26px; }
+.qgp .qw { fill: color-mix(in srgb, var(--df-sec) 8%, var(--df-card)); stroke: var(--df-sec); stroke-width:3; }
+.qgp .qa { stroke: var(--df-primary); stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round; } .qgp .qd { stroke-dasharray:3 3; } .qgp .qaf { fill: var(--df-primary); }
+.qgp .qok { stroke: var(--df-ok); stroke-width:1.6; fill:none; stroke-linecap:round; } .qgp .qokc { fill: var(--df-card); stroke: var(--df-ok); stroke-width:1.8; } .qgp .qokf { fill: var(--df-ok); }
+.qgp .qno { stroke: var(--df-sec); stroke-width:1.2; stroke-dasharray:3 3; fill:none; opacity:.7; }
+.qgp .qam { fill:none; stroke: var(--st-ap, #d9a441); stroke-width:1.8; stroke-dasharray:4 3; }
+.qgp .qh { fill: var(--df-card); stroke: var(--df-primary); stroke-width:1.6; }
+.qgp .qpill { fill: var(--df-card); stroke: var(--df-primary); stroke-width:1.4; } .qgp .qsel { stroke-width:2.2; }
+.qgp .qcard { fill: var(--df-card); stroke: var(--df-sec); stroke-width:1.4; }
+.qgp .qt { stroke:none; font-size:11px; fill: var(--df-primary); text-anchor:middle; font-weight:500; }
+.qgp .q1 { fill: color-mix(in srgb, #8b6fc9 30%, var(--df-card)); stroke:#8b6fc9; stroke-width:1.2; } .qgp .q2 { fill: color-mix(in srgb, #3f9c8f 30%, var(--df-card)); stroke:#3f9c8f; stroke-width:1.2; }
+.qgp .q3 { fill: color-mix(in srgb, #d9a441 30%, var(--df-card)); stroke:#d9a441; stroke-width:1.2; } .qgp .q4 { fill: color-mix(in srgb, #d4537e 30%, var(--df-card)); stroke:#d4537e; stroke-width:1.2; }
+.qgrow2 { display:flex; align-items:center; gap:12px; } .qgrow2 > span:last-child { display:flex; flex-direction:column; min-width:0; } .qgrow2 b { font-size:13px; font-weight:600; } .qgrow2 small { font-size:12px; line-height:1.4; color: var(--df-sec); }
+.qgrow2 .qgp { width:74px; height:44px; }
+.qgconn { display:flex; flex-direction:column; border-top:1px solid var(--df-div); padding-top:8px; } .qgconn b { font-size:13px; font-weight:600; } .qgconn small { font-size:12px; color: var(--df-sec); }
+.qgfin { display:flex; align-items:center; gap:8px; font-size:13px; padding:8px 4px 2px; --mdc-icon-size:20px; } .qgfin ha-icon { color: var(--df-ok); }
+.qgft { font-size:11.5px; color: var(--df-sec); padding-top:4px; }
+/* WN-1: What's New. The announcement: the version on top stays, the list scrolls under it, Got it at the bottom */
+.modal.wnm { align-items:center; padding:12px; }
+.wnbox { position:relative; display:flex; flex-direction:column; width:min(720px, 100%); max-height:calc(100vh - 24px); background: var(--df-card); color: var(--primary-text-color); border:1px solid var(--df-div); border-radius:16px; box-shadow:0 12px 40px rgba(0,0,0,.35); overflow:hidden; }
+.wntop { display:flex; align-items:center; justify-content:space-between; padding:8px 10px 0 16px; font-size:12px; color: var(--df-sec); }
+.wnhero { text-align:center; }
+.wnhero.wnbig { padding:0 16px 12px; border-bottom:1px solid var(--df-div); }
+.wnhero.wnbig .wnname { font-size:15px; font-weight:600; }
+.wnhero.wnbig .wnver { font-size:60px; line-height:1; font-weight:700; color: var(--df-primary); letter-spacing:-.02em; margin:2px 0 4px; }
+.wnhero.wnbig .wntag { font-size:19px; font-weight:600; }
+.wnhero .wnsub { font-size:12px; color: var(--df-sec); margin-top:6px; }
+.wnscroll { flex:1 1 auto; min-height:0; overflow:auto; padding:4px 16px 24px; }
+.wnscroll h3 { font-size:20px; margin:16px 0 4px; }
+.wnit { display:grid; grid-template-columns:108px minmax(0,1fr); gap:14px; padding:12px 0; border-bottom:1px solid var(--df-div); }
+.wnpic svg { display:block; width:108px; height:72px; border-radius:8px; }
+.wnbd { position:relative; padding-bottom:2px; } .wnbd > b { font-size:14px; }
+.wnbd p, .wncb p { margin:4px 0 0; font-size:13px; color: var(--df-sec); }
+.wnbd p.wnact, .wncb p.wnact { display:flex; gap:6px; align-items:flex-start; color: var(--primary-text-color); padding-right:30px; }
+.wnact ha-icon { --mdc-icon-size:16px; flex:none; color: var(--df-sec); margin-top:1px; }
+.wnlk { display:inline-block; margin-top:6px; font-size:13px; }
+.wngd { position:absolute; right:0; bottom:0; display:flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; color: var(--df-primary); }
+.wngd:hover { background: color-mix(in srgb, var(--df-primary) 12%, transparent); } .wngd ha-icon { --mdc-icon-size:16px; }
+.wnimp { position:relative; padding:7px 34px 7px 0; } .wnimp b { display:block; font-size:13px; } .wnimp span { font-size:13px; color: var(--df-sec); }
+.wnfix { display:flex; gap:8px; align-items:flex-start; padding:5px 0; font-size:13px; color: var(--df-sec); } .wnfix ha-icon { --mdc-icon-size:15px; flex:none; margin-top:1px; }
+.wnfoot { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-top:1px solid var(--df-div); }
+.wnfl { display:flex; flex-direction:column; gap:2px; min-width:0; } .wnfl small { font-size:12px; color: var(--df-sec); }
+.wnfoot.wnfm { padding:8px 2px 2px; border-top:0; }
+.wnnotes { font-size:13px; color: var(--df-primary); text-decoration:none; } .wnnotes:hover { text-decoration:underline; }
+.wnmore { position:absolute; left:50%; bottom:40px; transform:translateX(-50%); width:32px; height:32px; border-radius:50%; border:1px solid var(--df-div); background: var(--df-card); color: var(--primary-text-color); display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.25); }
+.wnmore ha-icon { --mdc-icon-size:18px; } .wnbox.end .wnmore { display:none; }
+/* WN-1: from Settings & tools, DF's floating window, compact and folding */
+.shbox.qgnews { width:440px; }
+.wnhero.wnmini { align-self:stretch; margin:4px 0 2px; padding:10px; border-radius:10px; background: color-mix(in srgb, var(--df-primary) 10%, transparent); }
+.wnhero.wnmini .wnname { display:none; } .wnhero.wnmini .wnver { font-size:26px; font-weight:700; line-height:1.1; color: var(--df-primary); } .wnhero.wnmini .wntag { font-size:13px; font-weight:600; }
+.wnsh { display:flex; align-items:center; gap:8px; width:100%; padding:10px 2px 6px; border:0; border-top:1px solid var(--df-div); background:none; color:inherit; cursor:pointer; text-align:left; font:inherit; }
+.wnsh b { font-size:17px; } .wnsh small { flex:1; color: var(--df-sec); font-size:12px; }
+.wnsh svg, .wnrow svg { width:16px; height:16px; fill:none; stroke: var(--df-sec); stroke-width:2; }
+.wnlist { display:flex; flex-direction:column; gap:6px; padding-bottom:6px; }
+.wncard { border:1px solid var(--df-div); border-radius:10px; }
+.wnrow { display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px 7px 7px; border:0; background:none; color:inherit; cursor:pointer; text-align:left; font:inherit; }
+.wnrow b { flex:1; font-size:13px; }
+.wnico { flex:none; width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; background: color-mix(in srgb, var(--df-primary) 10%, transparent); color: var(--df-primary); } .wnico ha-icon { --mdc-icon-size:20px; }
+.wnico.wnuk { flex-direction:column; padding:8px 6px; } .wnico.wnuk i { flex:1; align-self:stretch; background:#3b6fd6; } .wnico.wnuk i + i { background:#f6d84a; }
+.wncb { position:relative; padding:0 10px 10px 53px; }
+.qgrow.qgn { grid-template-columns: 56px minmax(0, 1fr) 16px; gap:10px; align-items:center; }
+.qgref { border-top:1px solid var(--df-div); padding:10px 4px 2px; display:flex; flex-direction:column; gap:6px; } .qgref p { margin:0; font-size:12.5px; line-height:1.45; color: var(--df-sec); }
+.qgrefh { display:flex; align-items:center; gap:8px; --mdc-icon-size:20px; } .qgrefh > ha-icon { color: var(--df-sec); } .qgrefh .ast { display:flex; flex-direction:column; } .qgrefh b { font-size:13px; font-weight:600; } .qgrefh small { font-size:12px; color: var(--df-sec); } .qgrefa { display:flex; justify-content:flex-end; }
+.shbox.qg .shhd .asi { position:relative; } .shbox.qg .shhd .asi .qgdot { top:-3px; right:-3px; }
+.newbar .nbmain { flex:1; min-width:0; display:flex; align-items:center; gap:8px; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; padding:0; --mdc-icon-size:20px; } .newbar .nbmain ha-icon { color: var(--df-primary); } .newbar .nbx { flex:none; }
+.stick > .newbar + .newbar { margin-top:6px; }
+/* 0.15.9 rule 4: lines only between things. One rule for every list row, section and heading: no line after the last one,
+   and none where a footer follows (the footer draws its own). */
+:is(.insp .prt, .idrow2, .idrow, .lpsec, .row, .mrow, .fmenu .fsel, .list .grp, .appset .assec, .incsec, .rbpace2 .rbprow, .insp .ihd, .layerpop .lpophd, .ghead, .sthd, .appset .ashd, .inchd):is(:last-child, :has(+ .acts)) { border-bottom:0; }
+.rmeta.rmw { column-gap:13px; row-gap:0; overflow:hidden; } .rmeta.rmw > .rdot { position:relative; } .rmeta.rmw > .rdot::before { content:"·"; position:absolute; left:-9px; }
+.chkt { color: var(--df-primary); font-weight:500; } .rwhy { display:block; font-size:12px; line-height:1.35; color: var(--df-sec); white-space:normal; }
+.asdot { width:8px; height:8px; border-radius:50%; background: var(--df-primary); flex:none; }
+.mdiff { display:flex; align-items:center; gap:8px; font-size:13px; color: var(--df-sec); padding:0 2px; } .mdiff > span:first-child { flex:1; } .mdiff b { color: var(--primary-text-color); font-weight:500; } .mdiff.over, .mdiff.over b { font-weight:700; color: var(--primary-text-color); }
+.toolbar .guidelink { position:relative; } .qgdot { position:absolute; top:4px; right:4px; width:8px; height:8px; border-radius:50%; background: var(--df-primary); box-shadow:0 0 0 2px var(--df-card); }
+/* 0.15.6: a selected room name on the plan and its × */
+.pin.sel { border-width:2px; box-shadow:0 0 0 3px color-mix(in srgb, var(--df-primary) 28%, transparent), 0 1px 4px rgba(0,0,0,.2); z-index:3; }
+.pin .pinx { border:0; background:transparent; color: var(--df-primary); font:inherit; font-size:15px; line-height:1; padding:0 0 1px 6px; margin:0 -2px 0 2px; cursor:pointer; border-left:1px solid color-mix(in srgb, var(--df-primary) 35%, transparent); }
+.pin .pinx:hover { color: var(--error-color, #b3261e); } .pin.drag .pinx { display:none; }
+.rguide .btn { --mdc-icon-size:16px; }
+.shbox.qg .shchip { cursor:help; font-weight:500; }
+/* 0.15.5: the guide line next to the steps in Mark rooms (Auto-Shape) */
+.rguide { display:flex; align-items:center; gap:10px; min-width:0; padding-left:14px; margin-left:4px; border-left:1px solid var(--df-div); --mdc-icon-size:24px; }
+.rguide > ha-icon { color: var(--df-primary); flex:none; }
+.rguide .rgt { display:flex; flex-direction:column; line-height:1.3; min-width:0; }
+.rguide .rgt b { font-size:14px; font-weight:600; }
+.rguide .rgt small { font-size:12px; color: var(--df-sec); }
+.rguide .rgc { font-size:13px; color: var(--df-sec); white-space:nowrap; }
 .shchip { display:flex; align-items:center; gap:2px; border:1px solid var(--df-div); background: var(--df-card); border-radius:10px; padding:3px 6px; cursor:pointer; color: var(--df-sec); font-size:13px; font-weight:700; --mdc-icon-size:16px; flex:none; }
 .shchip.done { background: var(--df-ok-tint); color: var(--df-ok); border-color: transparent; }
+.shchip.todo { border-color: var(--df-primary); color: var(--df-primary); font-size:12px; font-weight:500; gap:4px; padding:3px 8px; white-space:nowrap; }
 .shchip.act { border-color: var(--df-primary); color: var(--df-primary); }
 .ihint.sugg { background: var(--df-tint); border-radius:10px; padding:8px 10px; }
 .ihint.sugg .btn { margin-top:6px; }
@@ -1480,7 +1779,6 @@ button.newbar ha-icon { color: var(--df-primary); }
   header h1 { display:none; }
   .toolbar { padding:6px 8px; }
   .step { padding:6px 9px; font-size:13px; }
-  .guide { margin:6px 0 0; }
   .ovctl.scalectl { display:none; }
   .ready small { display:none; }
 }
@@ -1534,6 +1832,10 @@ button.newbar ha-icon { color: var(--df-primary); }
 .cline .lk:hover { text-decoration: underline; }
 .lpill { font-size:12.5px; font-weight:500; color: var(--st-todo); background: color-mix(in srgb, var(--st-todo) 14%, transparent); border-radius:8px; padding:3px 8px; white-space:nowrap; }
 .allok { font-size:12.5px; color: var(--st-ok); white-space:nowrap; }
+.grp.quiet .ghead { opacity:.6; } /* R-2: a room with nothing to do */
+.chkn { color:#b45309; }
+.lgbadge.dwbdg.chk, .opbadge.chk { position:static; transform:none; }
+.dwchkrow { position:static; transform:none; margin-left:auto; }
 .grp.room > .ghead .gname b { font-weight:500; }
 .gsec .gsh { display:flex; align-items:center; padding:0 4px 0 14px; }
 .gstog { flex:1; display:flex; align-items:center; gap:8px; border:0; background:transparent; padding:8px 4px; font: inherit; font-size:13px; color: inherit; cursor:pointer; --mdc-icon-size:16px; text-align:left; }
@@ -1586,8 +1888,38 @@ button.newbar ha-icon { color: var(--df-primary); }
 .lgbadge.stk { background:#6b7280; }
 .lgbadge.phc { background: var(--primary-text-color); color: var(--df-card); }
 /* 0.14.9.11: marker guide (two groups, real markers) */
-.mkhelp { max-width:680px !important; gap:0 !important; }
-.mkgrp { display:flex; flex-direction:column; padding:8px 0 4px; }
+.mkhelp { max-width:720px !important; gap:0 !important; }
+/* MG-1: the user's own bars in step 3, and John's dialog (11 Dec 18:24) */
+.dwbarh { display:flex; align-items:center; gap:8px; margin:6px 2px 2px; font-size:12px; color: var(--df-sec); }
+.dwbarh b { flex:1; font-weight:500; text-transform:uppercase; letter-spacing:.04em; font-size:11px; }
+.dwthumb { display:inline-flex; flex:none; border-radius:6px; overflow:hidden; }
+.dwpg.bar:not(.on) { flex-direction:row; align-items:center; padding:0; }
+.dwpg.bar:not(.on) .dwpgh { flex:1; min-width:0; }
+.dwpg .dwupone { margin:0 8px 0 4px; flex:none; width:auto; min-width:0; height:28px; padding:0 12px; font-size:13px; border-radius:14px; }
+.dwpgh .dwpn .dwbdg.chk { margin-right:4px; }
+.dwupg { max-width:680px !important; gap:10px !important; padding-top:12px !important; }
+.dwuph { display:flex; align-items:center; font-size:13px; color: var(--df-sec); margin:0 0 -14px; } /* John 12 Dec 01:13: no empty top */
+.dwupg .dwupk { text-align:center; font-size:11px; letter-spacing:.08em; color: var(--df-primary); margin:0; }
+.dwupg h2 { text-align:center; font-size:22px; margin:-6px 0 -6px; }
+.dwupg .dwups { text-align:center; font-size:15px; margin:0; }
+.dwupg .dwupt { text-align:center; color: var(--primary-text-color); }
+.dwupic svg { display:block; width:100%; height:auto; border-radius:8px; }
+.dwup3 { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; text-align:center; }
+.dwup3 ha-icon { color: var(--df-primary); --mdc-icon-size:22px; }
+.dwup3 p { margin:2px 0 0; font-weight:500; color: var(--primary-text-color); font-size:13px; }
+.dwupsec { border-top:1px solid var(--df-div); padding-top:12px; display:flex; flex-direction:column; gap:6px; }
+.dwupsec .dwuph2 { font-size:16px; font-weight:500; color: var(--primary-text-color); }
+.dwupp { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin:4px 0; }
+.dwupp > div > b { display:block; font-size:13px; font-weight:500; margin-top:6px; }
+.dwupp span { display:block; font-size:12px; color: var(--df-sec); line-height:1.4; }
+.dwupok { display:flex; gap:8px; align-items:flex-start; }
+.dwupok ha-icon { color: var(--df-ok, #43a047); --mdc-icon-size:20px; flex:none; }
+.dwupok b { font-weight:500; font-size:13px; }
+@media (max-width:560px) { .dwupp, .dwup3 { grid-template-columns:1fr; } }
+
+/* 0.15.16 (D-33): both guides read in two columns where the dialog is wide enough (left, then right), one on a phone */
+.mkgrp { display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); column-gap:22px; align-items:start; padding:8px 0 4px; }
+.mkgrp > .ash, .mkgrp > .opnote { grid-column: 1 / -1; }
 .mkgrp + .mkgrp { border-top:1px solid var(--df-div); }
 .mkgrp .ash { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); padding:4px 0 2px; }
 .mkrow { display:flex; align-items:center; gap:14px; padding:6px 0; }
@@ -1603,12 +1935,19 @@ button.newbar ha-icon { color: var(--df-primary); }
 .mkdemo.few .mk { width:22px; height:22px; margin:0 -1px; }
 .mkdemo.few .mk .ring { width:16px; height:16px; border-width:2px; --mdc-icon-size:10px; }
 .mkpair { display:flex; align-items:center; gap:2px; flex:none; }
+.mkdemo.mkspl2 { gap:2px; } .mkdemo.mkspl2 > .mkdemo { height:auto; min-width:0; } .mkspl { flex:none; } /* 0.15.11: split rows */
 .mkarr { color: var(--df-sec); font-size:14px; padding:0 2px; }
 .mkgrp.mkapp .mkrow > .mkdemo { width:96px; justify-content:center; }
 .mkgrp.mkrel .mkpair { width:220px; justify-content:flex-start; gap:4px; }
 .mkgrp.mkrel .mkdemo.few .mk { width:28px; height:28px; }
 .mkgrp.mkrel .mkdemo.few .mk .ring { width:22px; height:22px; --mdc-icon-size:13px; }
 .mkrow.selrow { padding-top:14px; }
+.mkgrp.mkrel .mkrow { flex-direction:column; align-items:flex-start; gap:6px; } /* wide pictures above their words */
+.ophelp .optop { margin:4px 0 6px; font-size:13.5px; line-height:1.45; }
+.ophelp .opnote { margin:0 0 2px; font-size:12.5px; color: var(--df-sec); }
+.mkdemo.optile { width:84px; height:38px; border-radius:6px; background:#e9e3d8; gap:4px; } /* the plan's colour, in light and dark */
+.optile .lgmk { background:#fff; }
+.optile .opbadge { position:absolute; bottom:-5px; left:50%; transform:translateX(-50%); }
 .mkphv { display:flex; flex-direction:column; align-items:center; }
 .mkphv small { font-size:11px; font-weight:600; color: var(--primary-text-color); margin-top:-2px; }
 .lgchips { display:flex; flex-wrap:wrap; gap:6px; }
@@ -1624,7 +1963,7 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .lgcard:not(.open) .lgchips { flex:1 1 auto; min-width:0; }
 .lgcard:not(.open) .lgchip { padding:3px 10px 3px 4px; }  /* 0.14.9.12: names stay when collapsed */
 /* 0.14.9.13: AI assistants */
-.aidlg { max-width:680px !important; gap:12px !important; }
+.aidlg { max-width:720px !important; gap:12px !important; }
 .aipic { display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:10px; padding:12px; border-radius:14px; background: color-mix(in srgb, var(--df-sec) 7%, var(--df-card)); }
 .aipic .aiplan { width:100%; height:auto; max-height:150px; }
 .aipic .air { stroke: color-mix(in srgb, var(--df-sec) 75%, transparent); stroke-width:3; }
@@ -1707,7 +2046,7 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .appset .asft a { color: var(--df-sec); display:flex; }
 .appset .asft a:hover { color: var(--primary-text-color); }
 /* 0.14.9.9: Device inclusion */
-.incdlg { max-width:760px !important; width:100%; }
+.incdlg { max-width:720px !important; width:100%; }
 .inchd { display:flex; align-items:center; gap:14px; padding-bottom:10px; border-bottom:1px solid var(--df-div); }
 .inchd .ast { flex:1; display:flex; flex-direction:column; }
 .inchd h2 { margin:0; }
@@ -1768,7 +2107,6 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .btn:disabled { opacity:.45; cursor:default; pointer-events:none; }
 .appset .asbtns .btn:hover { background: var(--df-hover); }
 .appset .asrow.danger, .appset .asrow.danger .asi { color: var(--error-color, #b3261e); }
-.menu.flmenu .assec:last-child { border-bottom:0; }
 /* 0.14.9.10: shared dialog sections (Floor settings, Frame, Robot) */
 .fdlg .inchd, .dialog .inchd { margin-bottom:6px; }
 .fsec { padding:10px 0; border-top:1px solid var(--df-div); display:flex; flex-direction:column; gap:6px; }

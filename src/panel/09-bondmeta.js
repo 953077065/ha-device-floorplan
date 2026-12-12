@@ -126,7 +126,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }));
     secs.push(this._secPos(bd, st, bp));
     secs.push(this._secBody(bd, bp, true, this._secEffects(lead || { id: ids[0] }, true)));
-    const foot = this._ifoot([`<button class="btn" data-act="unbondall">Unbond…</button>`], [`<button class="btn danger" data-act="remove">Remove from plan…</button>`]);
+    // 0.15.11 (John 9 Dec): a bond has one action, Unbond; to take the devices off the plan, unbond and remove each.
+    const foot = this._ifoot({ act: "unbondall", icon: "mdi:link-variant-off", label: "Unbond…", note: "Each device gets its own marker at the same spot." });
     return `<div class="details insp bondcard">${head}<div class="ibody">${secs.join("")}</div>${foot}</div>`;
   },
 
@@ -174,6 +175,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         <label class="fl"><span>Value on the card (numbers) ${this._tip("phvalue")}</span><select data-act="phvalue"><option value="average" ${vsel === "average" ? "selected" : ""}>Average</option><option value="min" ${vsel === "min" ? "selected" : ""}>Lowest</option><option value="max" ${vsel === "max" ? "selected" : ""}>Highest</option><option value="one" ${vsel === "one" ? "selected" : ""}>One device</option></select></label>
         ${vsel === "one" ? `<label class="fl">Which device<select data-act="phone">${ids.map((m, i) => `<option value="${esc(m)}" ${ph.one === m ? "selected" : ""}>${esc(names[i])}</option>`).join("")}</select></label>` : ""}`,
     }), this._secBody({ id: `ph:${pid}` }, ph)];
-    return `<div class="details insp phcard">${head}<div class="ibody">${secs.join("")}</div>${this._ifoot([], [`<button class="btn danger" data-act="phdel">Delete phantom</button>`])}</div>`;
+    return `<div class="details insp phcard">${head}<div class="ibody">${secs.join("")}</div>${this._ifoot({ act: "phdel", icon: "mdi:delete-outline", label: "Delete phantom", note: "Only the phantom goes; its devices are not touched. Undo brings it back." })}</div>`;
   },
 });

@@ -76,6 +76,7 @@ class FloorplanData:
       "device_opts": {"<device_id>": {"only_main"?: true, "part"?: "own"|"part", "category"?: str,
                                       "category_was"?: str, "ident_kept"?: "<category>:<sub>"}},   # 0.15.4
       "ident_pinned": bool,
+      "split_glued": bool,
       "together_no": ["<key>", ...],   # 0.15.6: appliance suggestions answered "Not together" (sorted ids joined by "|")
       "setup_done": bool,
     }
@@ -91,6 +92,9 @@ class FloorplanData:
         # Per device: {"only_main": bool, "part": "own" | "part"}
         self.device_opts: dict[str, dict[str, Any]] = {}
         self.setup_done = False
+        # 0.15.9: Device inclusion as a rule that lasts: what is unticked there ({"groups", "conns", "ints", "cats",
+        # "auto"}), or None while it was never saved. Devices added later are checked against it.
+        self.inclusion: dict[str, Any] | None = None
         # 0.11: card state shared by every screen (appliance "done" / unloaded), never in the browser.
         self.card_state: dict[str, Any] = {}
         # 0.13.9.5: "Share the floorplan with AI assistants" (Floorplan Editor), off by default.
@@ -99,6 +103,8 @@ class FloorplanData:
         self.property: dict[str, Any] | None = None
         # 0.15.4: the categories of devices set up before device identification are pinned (once).
         self.ident_pinned = False
+        # 0.15.10: the one-time step for split light parts has run (see _glue_split_lights).
+        self.split_glued = False
         # 0.15.6: appliance suggestions (bond / "Show as …") the user answered "Not together" / "Keep current".
         self.together_no: set[str] = set()
         self._closed = False
@@ -119,10 +125,12 @@ class FloorplanData:
             if o.pop("twin", None) == "own":
                 o["merge"] = "off"
         self.setup_done = bool(data.get("setup_done", False))
+        self.inclusion = data.get("inclusion") or None
         self.card_state = data.get("card_state", {})
         self.ai_share = bool(data.get("ai_share", False))
         self.property = data.get("property") or None
         self.ident_pinned = bool(data.get("ident_pinned", False))
+        self.split_glued = bool(data.get("split_glued", False))
         self.together_no = {str(k)[:400] for k in data.get("together_no", []) if isinstance(k, str)}
         # 0.14.9.42: HA's restarts {stop, start, started} (ms), the last 20; last_stop
         # is the end of the run that is going on now (written at stop, used by the next start).
@@ -135,9 +143,31 @@ class FloorplanData:
             # The house's floors become an explicit list, taken from what the Editor showed.
             self.property["house"] = self._seed_house(self.property.get("main_plan"))
             self._save()
+        if not self.split_glued:
+            self._glue_split_lights()
+            self.split_glued = True
+            self._save()
         await self.hass.async_add_executor_job(self.move_pics)
         if await self.hass.async_add_executor_job(self._heal_sizes):
             self._save()
+
+    def _glue_split_lights(self) -> int:
+        """0.15.10, once: a split device's light part IS the light. A part whose light had been dragged away from its
+        marker gets its marker moved to where the light is, and the light is glued to it again. The light stored on
+        the controller is kept (it is the device's light for when the split is removed). Returns how many moved."""
+        moved = 0
+        for plan in self.plans.values():
+            for pos in (plan.get("positions") or {}).values():
+                light = pos.get("light") if isinstance(pos, dict) and pos.get("of") else None
+                if not isinstance(light, dict):
+                    continue
+                cx, cy = light.get("cx"), light.get("cy")
+                if isinstance(cx, (int, float)) and isinstance(cy, (int, float)):
+                    pos["x"], pos["y"] = round(float(cx), 3), round(float(cy), 3)
+                    moved += 1
+                light.pop("cx", None)
+                light.pop("cy", None)
+        return moved
 
     def _heal_sizes(self) -> bool:
         """0.14.9.12: a plan whose stored size is its picture's size turned sideways (an older turn got out of step)
@@ -218,10 +248,12 @@ class FloorplanData:
             "main_entity": self.main_entity,
             "device_opts": self.device_opts,
             "setup_done": self.setup_done,
+            "inclusion": self.inclusion,
             "card_state": self.card_state,
             "ai_share": self.ai_share,
             "restarts": getattr(self, "restarts", []),
             **({"ident_pinned": True} if self.ident_pinned else {}),
+            **({"split_glued": True} if self.split_glued else {}),
             **({"together_no": sorted(self.together_no)} if self.together_no else {}),
             **({"last_stop": self.last_stop} if getattr(self, "last_stop", None) else {}),
             **({"property": self.property} if self.property else {}),
@@ -992,6 +1024,11 @@ class FloorplanData:
             "phantoms": plan.get("phantoms", {}),
             "anchors_centered": bool(plan.get("anchors_centered")),
             "shapes": plan.get("shapes", {}),
+            "reader": plan.get("reader", {}),  # 0.15.3: rooms from the picture (Floorplan Editor only)
+            "openings": plan.get("openings", {}),  # 0.15.12: Doors & windows (Floorplan Editor only, for now)
+            "op_skip": plan.get("op_skip", {}),
+            "op_legacy": plan.get("op_legacy", {}),  # MG-1: old bars kept after Upgrade, for support only
+            "op_mask": plan.get("op_mask", "auto"),  # 0.15.17: Automatic / Light / Dark / Off (one setting per plan)
             "north": plan.get("north"),  # 0.13.9.5: where north points on the image, ° clockwise from up
             "ceiling": plan.get("ceiling") or 2.6,  # 0.14.9.14: the floor's ceiling height (m)
             "robots": plan.get("robots", {}),
@@ -1027,6 +1064,7 @@ class FloorplanData:
             "main_entity": self.main_entity,
             "device_opts": self.device_opts,
             "setup_done": self.setup_done,
+            "inclusion": self.inclusion,  # 0.15.9
             "ai_share": self.ai_share,
             "property": self.property,  # 0.15
         }
@@ -1158,6 +1196,8 @@ class FloorplanData:
                     if isinstance(rec.get("h"), (int, float)) and abs(rec["h"] - old) < 0.005:
                         rec["h"] = new
             plan["ceiling"] = new
+        if changes.get("op_mask") in ("auto", "light", "dark", "off"):  # 0.15.17: hide the plan's own drawing of openings
+            plan["op_mask"] = changes["op_mask"]
         if "north" in changes:  # 0.13.9.5: compass words for AI assistants and actions
             plan["north"] = None if changes["north"] is None else round(float(changes["north"]) % 360.0, 1)
         if "positions" in changes:
@@ -1186,6 +1226,174 @@ class FloorplanData:
 
                 shapes[str(aid)] = [_pt(p) for p in pts[:40]]
             plan["shapes"] = shapes
+        if "reader" in changes:
+            # 0.15.3: rooms from the picture (Floorplan Editor). mid = the rooms whose name was placed as the middle
+            # of the room; read = the outlines the reader gave, as given: a shape that still equals its entry is
+            # "as read" and may be read again, any other shape is the user's and is never touched.
+            rd = changes["reader"] or {}
+            plan["reader"] = {
+                "mid": sorted({str(a) for a in rd.get("mid") or []}),
+                "read": {
+                    str(a): [[round(min(100.0, max(0.0, float(p[0]))), 3), round(min(100.0, max(0.0, float(p[1]))), 3)] for p in pts[:40]]
+                    for a, pts in (rd.get("read") or {}).items()
+                    if isinstance(pts, list) and len(pts) >= 3
+                },
+                # 0.15.5: the names Auto-Shape found no shape for ("No shape found")
+                "none": sorted({str(a) for a in rd.get("none") or []}),
+                # 0.15.8: shapes the reader marked as a guess: [kind, the other rooms of one open space…]
+                "unsure": {
+                    str(a): [str(x) for x in v[:24]]
+                    for a, v in (rd.get("unsure") or {}).items()
+                    if isinstance(v, list) and v
+                },
+                # 0.15.9: the rooms whose shape came from the reading (also when changed by hand since)
+                "from": sorted({str(a) for a in rd.get("from") or []}),
+                # 0.15.9: what the reading found between two rooms: [room, room, "open" | "door", the places of the
+                # openings as boxes in % of the plan]. The light on the cards passes there.
+                "links": [
+                    [str(v[0]), str(v[1]), v[2], [[round(min(100.0, max(0.0, float(c))), 2) for c in box[:4]] for box in (v[3] if len(v) > 3 and isinstance(v[3], list) else [])[:8] if isinstance(box, list) and len(box) >= 4]]
+                    for v in (rd.get("links") or [])[:400]
+                    if isinstance(v, list) and len(v) >= 3 and v[2] in ("open", "door")
+                ],
+            }
+            # 0.15.9: the walls read from the picture, cleaned by the rooms, as a short text (a mask w × h): they stop
+            # the light of a lamp in a room without a shape.
+            wl = rd.get("walls")
+            if isinstance(wl, dict) and isinstance(wl.get("d"), str) and len(wl["d"]) <= 400000:
+                try:
+                    plan["reader"]["walls"] = {"w": int(wl["w"]), "h": int(wl["h"]), "d": wl["d"], "of": str(wl.get("of") or "")[:80]}
+                except (KeyError, TypeError, ValueError):
+                    pass
+        if "openings" in changes:
+            # 0.15.12: Doors & windows (Floorplan Editor step 3, first slice): the openings the user kept, each a line
+            # in % of the plan, its kind, the rooms on its two sides ("out" = outside) and the devices connected to it
+            # ([entity, role, position key, 1 = its bar was made when connecting]; 0.15.14: a motorised shutter sharing
+            # the opening with others adds its section, from and to along the opening, 0 to 1).
+            ops = {}
+            for oid, o in list((changes["openings"] or {}).items())[:300]:
+                if not isinstance(o, dict) or o.get("k") not in ("door", "window", "passage", "garage", "gate"):
+                    continue
+                try:
+                    geo = {c: round(min(100.0, max(0.0, float(o[c]))), 3) for c in ("x1", "y1", "x2", "y2")}
+                except (KeyError, TypeError, ValueError):
+                    continue
+                conns = []
+                for c in (o.get("c") or [])[:12]:
+                    if isinstance(c, list) and len(c) >= 3 and c[1] in ("state", "shutter", "lock", "control"):
+                        row = [str(c[0])[:255], c[1], str(c[2])[:255], 1 if len(c) > 3 and c[3] else 0]
+                        try:
+                            if len(c) > 5 and 0 <= float(c[4]) < float(c[5]) <= 1:
+                                row += [round(float(c[4]), 4), round(float(c[5]), 4)]
+                        except (TypeError, ValueError):
+                            pass
+                        conns.append(row)
+                ops[str(oid)[:64]] = {
+                    "k": o["k"],
+                    **geo,
+                    "a": str(o.get("a") or "")[:64],
+                    "b": str(o.get("b") or "")[:64],
+                    "src": o.get("src") if o.get("src") in ("read", "bar", "hand") else "hand",
+                    "c": conns,
+                }
+                # 0.15.15: the user's own name (D-12); how its kind is known (1 = from an assigned device, 2 = chosen by
+                # the user; none = DF's guess from the picture, D-18); 1 = its ends were moved by the user (D-22)
+                nm = str(o.get("nm") or "").strip()[:64]
+                if nm:
+                    ops[str(oid)[:64]]["nm"] = nm
+                if o.get("kc") in (1, 2):
+                    ops[str(oid)[:64]]["kc"] = o["kc"]
+                if o.get("mv"):
+                    ops[str(oid)[:64]]["mv"] = 1
+                # FD-1: the doorway DF found that this opening took (its signature), so DF stops suggesting it
+                if isinstance(o.get("fs"), str) and o["fs"]:
+                    ops[str(oid)[:64]]["fs"] = o["fs"][:64]
+                # 0.15.17 (openings design v1): what fills it: movement, panels, material, the shutter, which way a door
+                # opens (into: room id or "out"; h: hinge end 1 or 2; src: read from the picture or set by hand) and
+                # which part of it each device watches (slots: p0 / p1 panels, pw the whole, s0 / s1 shutters, l lock)
+                op = ops[str(oid)[:64]]
+                if o.get("mo") in ("hinged", "sliding", "tilt", "up", "swing", "pivot"):
+                    op["mo"] = o["mo"]
+                if o.get("pn") in (1, 2):
+                    op["pn"] = o["pn"]
+                if o.get("mt") in ("solid", "glass"):
+                    op["mt"] = o["mt"]
+                sh = o.get("sh")
+                if isinstance(sh, dict) and sh.get("t") in ("roller", "sliding", "hinged"):
+                    op["sh"] = {"t": sh["t"], "n": 2 if sh.get("n") == 2 else 1}
+                    if sh.get("man"):
+                        op["sh"]["man"] = 1  # MS-1: a shutter without a device (drawn fully open)
+                # 0.15.21 (O-21): a curtain or roller on the inside: kind, one or two parts, blackout or letting light in
+                cv = o.get("cv")
+                if isinstance(cv, dict) and cv.get("t") in ("curtain", "roller"):
+                    op["cv"] = {"t": cv["t"], "n": 2 if cv.get("n") == 2 else 1, "lt": "dark" if cv.get("lt") == "dark" else "light"}
+                    if cv.get("man"):
+                        op["cv"]["man"] = 1  # MS-1: a covering without a device
+                sw = o.get("sw")
+                if isinstance(sw, dict) and sw.get("into"):
+                    op["sw"] = {"into": str(sw["into"])[:64], "h": 2 if sw.get("h") == 2 else 1, "src": "read" if sw.get("src") == "read" else "hand"}
+                # 0.15.19: the number its name got when devices were first assigned (N-1); the side a single sliding
+                # door or window slides into (1 / 2: the end it goes to, O-7)
+                if isinstance(o.get("no"), int) and 1 <= o["no"] <= 99:
+                    op["no"] = o["no"]
+                if o.get("sd") in (1, 2):
+                    op["sd"] = o["sd"]
+                # FO-1 (John 12 Dec 10:59): an opening without a device that shows the open / closed state of another one
+                if isinstance(o.get("fo"), str) and o["fo"]:
+                    op["fo"] = o["fo"][:64]
+                # build B (0.15.20): what the Editor worked out for drawing it on the dashboard (sides, wall thickness in
+                # % of the plan's width, Automatic masking colours, its name, the part each device watches, drawn or not)
+                dr = o.get("dr")
+                if isinstance(dr, dict):
+                    d: dict[str, Any] = {}
+                    for kk in ("into", "out"):
+                        if dr.get(kk) in (1, -1):
+                            d[kk] = dr[kk]
+                    for kk in ("flip", "dw", "outer", "lk"):
+                        if dr.get(kk) in (0, 1):
+                            d[kk] = dr[kk]
+                    if isinstance(dr.get("wt"), (int, float)) and 0 < dr["wt"] < 25:
+                        d["wt"] = float(dr["wt"])
+                    for kk in ("fill", "cap"):
+                        if isinstance(dr.get(kk), str) and len(dr[kk]) <= 32:
+                            d[kk] = dr[kk]
+                    if dr.get("mo") in ("hinged", "sliding", "tilt", "up", "swing", "pivot"):
+                        d["mo"] = dr["mo"]
+                    if isinstance(dr.get("dn"), str):
+                        d["dn"] = dr["dn"][:80]
+                    if isinstance(dr.get("sla"), dict):
+                        d["sla"] = {str(k)[:255]: v for k, v in list(dr["sla"].items())[:12] if v in ("p0", "p1", "pw", "s0", "s1", "c0", "c1", "l")}
+                    op["dr"] = d
+                sl = o.get("sl")
+                if isinstance(sl, dict):
+                    op["sl"] = {str(k)[:255]: v for k, v in list(sl.items())[:12] if v in ("p0", "p1", "pw", "s0", "s1", "c0", "c1", "l")}
+            plan["openings"] = ops
+        if "op_legacy" in changes:
+            # MG-1 (John 18:41-18:43): an old bar's record, moved here when its opening is upgraded: nothing reads it (not
+            # drawn, not edited); kept for support and for redoing an upgrade a later version finds wrong, then dropped
+            # in a named later version. Plain values only, bounded.
+            def _plain(v: Any, depth: int = 0) -> Any:
+                if isinstance(v, bool) or v is None:
+                    return v
+                if isinstance(v, (int, float)):
+                    return v
+                if isinstance(v, str):
+                    return v[:255]
+                if isinstance(v, dict) and depth < 3:
+                    return {str(k)[:64]: _plain(x, depth + 1) for k, x in list(v.items())[:40]}
+                if isinstance(v, list) and depth < 3:
+                    return [_plain(x, depth + 1) for x in v[:40]]
+                return None
+
+            plan["op_legacy"] = {str(k)[:255]: _plain(v) for k, v in list((changes["op_legacy"] or {}).items())[:500] if isinstance(v, dict)}
+        if "op_skip" in changes:
+            sk = changes["op_skip"] or {}
+            plan["op_skip"] = {
+                "bars": sorted({str(x)[:255] for x in (sk.get("bars") or [])[:500]}),
+                "found": sorted({str(x)[:64] for x in (sk.get("found") or [])[:500]}),
+                # 0.15.13: devices "not on an opening", and suggestions the user declined ("<key>><opening>")
+                "devs": sorted({str(x)[:255] for x in (sk.get("devs") or [])[:500]}),
+                "sug": sorted({str(x)[:320] for x in (sk.get("sug") or [])[:500]}),
+            }
         if "site" in changes:
             # 0.15 Property: the site plan, a view of the whole property (one for now).
             if changes["site"]:
@@ -1624,6 +1832,25 @@ class FloorplanData:
         self.setup_done = True
         self._save()
         self._all_plans_changed()
+
+    @callback
+    def set_inclusion(self, rule: dict[str, Any]) -> None:
+        """0.15.9: the Device inclusion choices, kept as a rule for devices added later."""
+        self.inclusion = rule
+        self._save()
+
+    def inclusion_off(self, item: dict[str, Any]) -> bool:
+        """Is this device (an entry of list_devices) of a kind that is unticked in Device inclusion?
+        The category is judged by its group as the backend names it; the Editor judges the exact kind."""
+        rule = self.inclusion
+        if not rule or item.get("virtual"):
+            return False
+        conns = item.get("conns") or ["other"]
+        return (
+            all(c in rule.get("conns", []) for c in conns)
+            or (item.get("integration") in rule.get("ints", []))
+            or (item.get("category") in rule.get("cats", []))
+        )
 
     @callback
     def reset_setup(self) -> None:

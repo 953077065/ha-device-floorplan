@@ -35,15 +35,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   /** One collapsible section. `body` is only built when the section is open. */
   _isec(key, { title, sum, icon, body, cls = "", def = false }) {
+    // H21: every section a card draws is noted, so Collapse all / Expand all act on exactly these (any card)
+    const it = this._isecItem(), seen = this._isecSeen || (this._isecSeen = new Map());
+    if (!seen.has(it)) seen.set(it, new Map());
+    seen.get(it).set(key, def);
     const open = this._isOpen(key, def);
-    const inner = open ? (typeof body === "function" ? body() : body) : "";
+    const inner = open ? dfTermsP(typeof body === "function" ? body() : body) : ""; // TX-1: DF terms in its sentences
     return `<section class="isec ${cls} ${open ? "open" : ""}"><button class="ish" data-act="isec" data-key="${key}" aria-expanded="${open}"><span class="isi"><ha-icon icon="${icon}"></ha-icon></span><span class="ist"><b>${esc(title)}</b>${sum ? `<small>${esc(sum)}</small>` : ""}</span><span class="ichev">${SVG.down}</span></button>${open ? `<div class="isb">${inner}</div>` : ""}</section>`;
   },
 
   /** The header: back link, icon + name + sub, chips, "What is it?", quick and primary actions, active hints. */
   _ihead({ back = "", icon, name, sub, chips = "", what = "", quick = [], primary = [], hint = "" }) {
-    const keys = ["pos", "show", "light", "air", "open", "looks", "mobile", "adv", "bond", "ph"];
-    const anyOpen = keys.some((k) => this._isOpen(k));
+    const keys = [...((this._isecSeen && this._isecSeen.get(this._isecItem())) || new Map())];
+    const anyOpen = keys.some(([k, d]) => this._isOpen(k, d));
     // 0.14.9.7 (handover pp. 4–7): only the × closes (back to the list); "‹ Back to bond" stays for bond members.
     return `<div class="ihd">${back}
       <div class="top"><span class="ico iico">${icon}</span><div style="flex:1;min-width:0">${name}<div class="sub">${sub}</div></div>
@@ -53,9 +57,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ${primary.length || quick.length ? `<div class="acts">${primary.join("")}${quick.join("")}</div>` : ""}${hint}</div>`;
   },
 
-  _ifoot(left = [], right = []) {
-    if (!left.length && !right.length) return "";
-    return `<div class="ift">${left.join("")}<span style="flex:1"></span>${right.join("")}</div>`;
+  /** 0.15.11 (John 9 Dec): the bottom of a card holds one action, left aligned (no buttons on the right): icon, red
+   *  label, a grey line saying what happens. */
+  _ifoot(a) {
+    return a ? `<div class="ift ift1">${this._iact(a)}</div>` : "";
   },
 
   _ichip(text, cls = "", tip = "") {
@@ -169,8 +174,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _sumOpen(id) {
-    const as = this._openAs(id);
-    return `${{ door: "Door", window: "Window", shutter: "Shutter" }[as] || "Opening"} · ${this._openGeo(id) ? "drawn" : "not drawn yet"}`;
+    const eid = this._openingEnt(id), op = eid && this._dwOf(eid), o = op && this._dwGet(op);
+    return o ? this._dwName(o) : "Not assigned";
   },
 
   _sumLooks(rec) {
@@ -228,7 +233,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   /** Light (or TV glow / appliance shape), air flow and opening: only where they apply. */
   _secEffects(d, lightOnly = false) {
     const out = [];
-    const L = this._lightSectionHtml(d);
+    let L = this._lightSectionHtml(d);
+    // 0.15.11: a controller lights only what is chosen here (e.g. Screen glow), from its own main entity
+    if (L && this._isController(d)) L = `<p class="fhelp">A controller lights only what you choose here, from its own main entity. Its parts light where they're placed.</p>${L}`;
     if (L) {
       const tv = this._isTv(d.id);
       const appl = !tv && this._glowKind(d.id);
@@ -294,7 +301,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const bnd = this._bondOf(d.id);
     const back = bnd && onPlan ? `<button class="link back" data-act="bondback">‹ Back to bond “${esc(this._bondName(bnd))}”</button>` : "";
     const dev = kind === "split" ? this.byId.get(d.of) : null;
-    const sub = kind === "split" && !ofPlan ? esc([dev ? dev.name : "", this._partIndex(d)].filter(Boolean).join(" · ")) : kind === "split" ? `${esc(d.entity_id)} · ${ofPlan ? `split from ${esc(dev ? dev.name : "a device")} · on ${esc(ofPlan.name)}` : `part of ${esc(dev ? dev.name : "a device")}`} ${this._tip("splitpart")}` : kind === "loose" ? `${esc(d.entity_id)} · entity without a device ${this._tip("loose")}` : onPlan ? "" : esc([d.area_name || "No area", d.manufacturer, d.model].filter(Boolean).join(" · "));
+    // 0.15.12 (D1): one pattern for a part: "Part of <device>", details after ("· 7 of 9", "· on <plan>")
+    const partOf = kind === "split" ? `Part of ${esc(dev ? dev.name : "a device")}${ofPlan ? ` · on ${esc(ofPlan.name)}` : this._partIndex(d) ? ` · ${this._partIndex(d)}` : ""}` : "";
+    const sub = kind === "split" ? partOf + (ofPlan || !(this.work && this.work.positions[d.of]) ? ` ${this._tip("splitpart")}` : "") : kind === "loose" ? `${esc(d.entity_id)} · entity without a device ${this._tip("loose")}` : onPlan ? "" : esc([d.area_name || "No area", d.manufacturer, d.model].filter(Boolean).join(" · "));
     const name = d.parts && d.parts.length && onPlan ? `<input class="nmin" id="devlabel" value="${esc(this._pl(d))}" placeholder="${esc(d.name)}" aria-label="Name on the plan" maxlength="60" ${about ? `title="${esc(about)}"` : ""}>` : `<div class="nm" ${about ? `title="${esc(about)}"` : ""}>${esc(d.name)}</div>`;
     let conn = "";
     if (kind === "device") {
@@ -310,7 +319,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     // 0.14.9.8: an entity without a device (a YAML AC, a template…) and devices named after it ("Maximos Bedroom AC" →
     // "… AC Power", "… AC Remote") look like one thing: suggest bonding them (never automatic).
     let sugg = "";
-    if (kind === "loose" && onPlan) {
+    if (kind === "loose" && onPlan && !this._isGone(d)) { // GN-1: nothing to bond with a device that is gone
       const nm = String(d.name || "").trim().toLowerCase();
       const bondNow = this._bondOf(d.id);
       const like = nm.length >= 3 ? this.devices.filter((x) => !x.loose && x.id !== d.id && !this.skipped.has(x.id) && String(x.name || "").toLowerCase().startsWith(`${nm} `) && !(bondNow && bondNow[1].includes(x.id))).slice(0, 4) : [];
@@ -319,7 +328,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const wc = kind === "device" || (kind === "loose" && d.physical) ? this._whatCompact(d, d.id) : { chip: "", row: "" };
     // 0.15.2: one context line from Home Assistant's own state, plus relationships (one line each).
     const ctx = [this._ctxLine(d)];
-    if (d.parts && d.parts.length) ctx.push(`<button class="link" style="padding:0" data-act="isec" data-key="adv">${d.parts.length + 1} linked devices · 1 marker on the plan</button>`);
+    if (d.parts && d.parts.length) ctx.push(`<button class="link" style="padding:0" data-act="isec" data-key="bond">${d.parts.length + 1} linked devices · 1 marker on the plan</button>`);
+    // 0.15.11: a device taken out of DF's automatic bond, while it isn't in a bond made by hand: the way back.
+    const viaD = d.part_override === "own" && !bnd0 && d.via && this.byId.get(d.via);
+    if (kind === "device" && d.part_override === "own" && !bnd0) ctx.push(`<span>Not bonded automatically${viaD ? ` with ${esc(viaD.name)}` : ""} ${this._tip("autobond")}</span> <button class="link" style="padding:0" data-act="partauto" data-id="${esc(d.id)}">Bond again</button>`);
     // 0.15.5: the same device listed twice is merged silently (Advanced says so); only "placed twice" needs a fix here.
     for (const o of d.placed_twice_with || []) {
       const od = this.byId.get(o);
@@ -329,9 +341,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const head = this._ihead({ back, icon: this._iconHtml(d), name: name + wc.chip, sub, chips: chips + ctxHtml, what: wc.row, quick, primary, hint: hint + sugg });
     // Sections
     const secs = [];
+    // 0.15.11: a bond DF made automatically (a part HA connects through this device: an AMS, NAS drives, an outlet)
+    // shows like any bond: the members, × takes one out (it becomes its own device on the same spot).
+    if (kind === "device" && d.parts && d.parts.length) {
+      const v = this._ringVars(d);
+      const row = (nm, sub, x) => `<div class="mem"><span class="cring" style="--c1:${v.c1}">${this._iconHtml(d)}</span><span class="mnm" title="${esc(nm)}">${esc(nm)}</span><span class="mst">${esc(sub || "")}</span>${x}</div>`;
+      secs.push(this._isec("bond", {
+        title: "Bonded devices", sum: `${d.parts.length + 1} devices · bonded automatically`, icon: "mdi:link-variant",
+        body: () => `<p class="fhelp">Bonded automatically by Device Floorplan: Home Assistant connects ${d.parts.length === 1 ? "it" : "them"} through ${esc(d.name)}, so they're one device on the plan. ${this._tip("autobond")}</p>
+          <div class="mems">${row(d.name, "This device", "")}${d.parts.map((p) => row(p.name, p.model, `<button class="small" data-act="partown" data-id="${esc(p.id)}" aria-label="Take ${esc(p.name)} out of the bond" title="Take it out of the bond: it becomes its own device on the same spot">✕</button>`)).join("")}</div>
+          <div style="font-size:12px;color:var(--df-sec)">✕ takes one out of the bond; it becomes its own device, on the same spot.</div>`,
+      }));
+    }
     const partsSec = kind === "device" && onPlan ? this._partsSecHtml(d) : "";
     if (partsSec) secs.push(partsSec, `<div class="ilabel">Controller settings</div>`);
-    if (kind === "split" && !ofPlan) secs.push(this._controlledByHtml(d), `<div class="ilabel">Part settings</div>`);
+    if (kind === "split" && !ofPlan && this.byId.get(d.of)) secs.push(this._partsSecHtml(this.byId.get(d.of), d.id), `<div class="ilabel">Part settings</div>`);
     if (onPlan) {
       secs.push(this._secPos(d, st, pos));
       if (!bnd) secs.push(this._secBody(d, pos, false, this._secEffects(d)));
@@ -347,14 +371,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (kind === "device") {
-      if (d.parts && d.parts.length) {
-        adv.push(`<div class="note parts"><div class="bh"><span class="bcount">×${d.parts.length + 1}</span><b>Bonded automatically</b>${this._tip("autobond")}</div>
-          ${d.parts.map((p) => `<div class="prow"><span class="pn"><b title="${esc(p.name)}">${esc(p.name)}</b>${p.model ? `<small>${esc(p.model)}</small>` : ""}</span><button class="btn" data-act="partown" data-id="${esc(p.id)}">Unbond</button></div>`).join("")}</div>`);
-        advSum.push(`Auto-bonded ${d.parts.length + 1}`);
-      } else if (d.part_override === "own") {
-        adv.push(`<div class="irow"><span class="rowl">Unbonded: shown as its own device ${this._tip("autobond")}</span><button class="btn" data-act="partauto" data-id="${esc(d.id)}">Bond automatically again</button></div>`);
-        advSum.push("Unbonded");
-      }
+      // 0.15.11 (John 9 Dec): bonds are one thing for the user; a bond DF made automatically shows in its own Bonded
+      // devices section (above), Advanced holds nothing about bonds.
       if (onPlan && !partsSec) {
         const sw = this._switchables(d);
         const spots = this._splitSpots(d.id);
@@ -388,7 +406,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       for (const o of d.kept_apart_from || []) {
         const od = this.byId.get(o);
-        adv.push(`<div class="irow"><span class="rowl">Kept apart from <b>${esc(od ? od.name : o)}</b> (same MAC) ${this._tip("samedevice")}</span><button class="btn" data-act="mergeon" data-id="${esc(o)}">Treat as the same device</button></div>`);
+        adv.push(`<div class="irow"><span class="rowl">Kept apart from ${nm(od ? od.name : o)} (same MAC) ${this._tip("samedevice")}</span><button class="btn" data-act="mergeon" data-id="${esc(o)}">Treat as the same device</button></div>`);
         advSum.push("Kept apart");
       }
       if (about) adv.push(`<div class="irow"><span class="rowl">Device</span><span class="ivr">${esc(about)}</span></div>`);
@@ -404,12 +422,24 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (adv.length) secs.push(this._isec("adv", { title: "Advanced", sum: advSum.join(" · "), icon: "mdi:tune-variant", body: adv.join("") }));
-    // Footer
-    const left = [];
-    const right = [];
-    if (kind === "split") right.push(`<button class="btn" data-act="splitdel" data-id="${esc(d.id)}" title="This stops having its own marker and shows at the device's spot again (Undo brings it back)"><ha-icon icon="mdi:call-merge"></ha-icon>Show with the device</button>`);
-    else if (onPlan) right.push(`<button class="btn danger" data-act="remove">${partsSec ? "Remove controller from plan" : "Remove from plan"}</button>`);
-    return `<div class="details insp">${head}<div class="ibody">${secs.join("")}</div>${this._ifoot(left, right)}</div>`;
+    // Footer (0.15.11): one action. A part: Unsplit (a 1:1 split) or Remove from the plan (it stays a part); a bond
+    // member seen on its own: Take out of the bond. 0.15.12 (D3): a real box with parts on the plan can't leave the
+    // plan: its footer takes its parts off (Unsplit, or Remove parts); a virtual controller leaves alone, parts stay.
+    let foot = null;
+    const nSp = this._splitSpots(d.id).length;
+    if (kind === "split") {
+      const ctl = this.byId.get(d.of);
+      foot = this._oneToOne(d.of)
+        ? { act: "partoff", id: d.id, icon: "mdi:call-merge", label: "Unsplit…", noteHtml: `${esc(d.name)} merges with ${nm(ctl ? ctl.name : "its device")}, as one marker.` }
+        : { act: "partoff", id: d.id, icon: "mdi:map-marker-remove-outline", label: "Remove from the plan…", noteHtml: `Goes back to ${nm(ctl ? ctl.name : "its device")}'s list of parts, ready to place again.` };
+    } else if (onPlan && bnd && s.memberView === d.id) {
+      foot = { act: "bout", id: d.id, icon: "mdi:link-variant-minus", label: "Take out of the bond…", note: "It keeps its own marker at the same spot. The others stay bonded." };
+    } else if (onPlan && this._boxHeld(d)) {
+      foot = this._partsOffAct(d);
+    } else if (onPlan) {
+      foot = { act: "remove", icon: "mdi:map-marker-remove-outline", label: "Remove from the plan", note: nSp ? `Its ${nSp} placed part${nSp === 1 ? "" : "s"} stay${nSp === 1 ? "s" : ""} on the plan. Undo brings it back.` : "Goes back to the Device Explorer. Undo brings it back." };
+    }
+    return `<div class="details insp">${head}<div class="ibody">${secs.join("")}</div>${this._ifoot(foot)}</div>`;
   },
 
   /** A spot whose device no longer exists in Home Assistant. */
@@ -417,6 +447,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const cand = this.devices.filter((x) => this._inScope(x) && ["unplaced", "hiddenroom"].includes(this._status(x)));
     const head = this._ihead({ icon: `<span style="font-weight:700">?</span>`, name: `<div class="nm">Device removed from Home Assistant</div>`, sub: "This spot belonged to a device that no longer exists, for example after re-pairing it." });
     const body = `<label class="fl">Replace with (keeps this spot)<select data-act="replacedev"><option value="">Choose a device…</option>${cand.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.area_name ? ` · ${esc(x.area_name)}` : ""}</option>`).join("")}</select></label>`;
-    return `<div class="details insp">${head}<div class="ibody">${body}</div>${this._ifoot([], [`<button class="btn danger" data-act="remove">Remove from plan</button>`])}</div>`;
+    return `<div class="details insp">${head}<div class="ibody">${body}</div>${this._ifoot({ act: "remove", icon: "mdi:map-marker-remove-outline", label: "Remove from the plan", note: "Only this spot goes; Undo brings it back." })}</div>`;
   },
 });

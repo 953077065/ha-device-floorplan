@@ -227,7 +227,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     // The chosen card's look and settings come along; never its plans, its id or where it sat in its view.
     const src = d.src && (d.srcCards || []).find((x) => x.key === d.src);
     const { type: _t, plan: _p, plans: _ps, card_id: _c, grid_options: _g, view_layout: _v, ...look } = (src && src.cfg) || {};
-    const card = { type: "custom:device-floorplan-card", ...look, ...this._dashPlansCfg(d, ids) };
+    const card = { type: "custom:device-floorplan-card", ...look, live: { openings_as: "realistic", ...(look.live || {}) }, ...this._dashPlansCfg(d, ids) }; // ST-1: new cards Realistic
     const viewName = d.scope !== "prop" && ids.length === 1 ? (this.plans.find((x) => x.id === ids[0]) || plan).name : d.name || "Floorplan";
     const title = (d.name || "").trim() || "Floorplan";
     let index;
@@ -366,7 +366,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return this._render();
     }
     const pc = this._dashPlansCfg(d, ids);
-    const card = { type: "custom:device-floorplan-card", ...pc };
+    const card = { type: "custom:device-floorplan-card", live: { openings_as: "realistic" }, ...pc }; // ST-1: new cards Realistic
     const mob = d.scope === "prop" ? {} : { plans: ids, ...(pc.property === false ? { scope: "selected" } : {}) };
     const config = d.mobile
       ? { strategy: { type: "custom:device-floorplan-mobile", ...(source ? { source } : {}), ...mob } }
@@ -415,28 +415,24 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         fr.readAsDataURL(blob);
       });
     }
+    // 0.15.19 (B-1, RELEASE-RULES rule 2): the backup holds everything the plan stores: all it holds that the Editor
+    // edits (PLAN_WORK, as it is now, saved or not) and its own settings (PLAN_SETTINGS), with an index of the devices
+    // and rooms it names, so a restore here or on another Home Assistant can match them again
+    const work = clone(Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, this.work[k] ?? PLAN_WORK[k]])));
+    const devices = {}, areas = {};
+    const note = (v) => {
+      if (typeof v !== "string") return;
+      const d = this.byId.get(v);
+      if (d) devices[v] = { name: d.name || null, ieee: d.ieee || null, mac: d.mac || null };
+      const a = this.areaById.get(v);
+      if (a) areas[v] = a.name || v;
+    };
+    JSON.stringify(work, (k, v) => (note(k), note(v), v));
     const out = {
       format: "device_floorplan_plan",
-      version: 1,
+      version: 2,
       exported: new Date().toISOString(),
-      plan: {
-        name: plan.name,
-        kind: plan.kind,
-        floor_id: plan.floor_id,
-        level: plan.level,
-        image_type: plan.image_type,
-        width: plan.width,
-        height: plan.height,
-        north: plan.north ?? null,
-        frame: plan.frame || null,
-        refs: this.work.refs,
-        hidden_rooms: this.work.hidden_rooms.map((a) => ({ area_id: a, name: (this.areaById.get(a) || {}).name || a })),
-        anchors: Object.entries(this.work.anchors).map(([a, p]) => ({ area_id: a, name: (this.areaById.get(a) || {}).name || a, x: p.x, y: p.y })),
-        devices: this._planRows().map((r) => ({ device_id: r.id, name: r.d ? r.d.name : null, ieee: r.d ? r.d.ieee : null, mac: r.d ? r.d.mac : null, area: r.d ? r.d.area_name : null, x: r.pos.x, y: r.pos.y, approx: !!r.pos.approx, z: r.pos.z || 0, ...(r.pos.box ? { box: r.pos.box } : {}), ...(r.pos.light ? { light: r.pos.light } : {}), ...(r.pos.of ? { of: r.pos.of } : {}), ...(r.pos.as ? { as: r.pos.as } : {}), ...(r.pos.air ? { air: r.pos.air } : {}), ...(r.pos.label ? { label: r.pos.label } : {}), ...(r.pos.opening ? { opening: r.pos.opening } : {}) })),
-        shapes: Object.entries(this.work.shapes || {}).map(([a, pts]) => ({ area_id: a, name: (this.areaById.get(a) || {}).name || a, points: pts })),
-        bonds: Object.entries(this.work.bonds || {}).map(([id, m]) => ({ id, members: m, ...((this.work.bond_meta || {})[id] || {}) })),
-        phantoms: Object.entries(this.work.phantoms || {}).map(([id, ph]) => ({ id, ...ph })),
-      },
+      plan: { id: plan.id, name: plan.name, kind: plan.kind, floor_id: plan.floor_id, level: plan.level, width: plan.width, height: plan.height, ...Object.fromEntries(PLAN_SETTINGS.filter((k) => plan[k] !== undefined).map((k) => [k, clone(plan[k])])), work, devices, areas },
       image,
     };
     return out;
@@ -603,76 +599,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const ext = blob.type || "image/png";
         await this._uploadFile(plan, new File([blob], `plan.${ext.split("/")[1] || "png"}`, { type: ext }), true);
       }
-      // Map devices: same id, else Zigbee IEEE, else MAC, else exact name.
-      const positions = {};
-      const idMap = {};
-      let matched = 0;
-      let missing = 0;
-      const extra = (dv) => ({ ...(dv.approx ? { approx: true } : {}), ...(dv.z ? { z: dv.z } : {}), ...(dv.box ? { box: dv.box } : {}), ...(dv.light ? { light: dv.light } : {}), ...(dv.as ? { as: dv.as } : {}), ...(dv.air ? { air: dv.air } : {}), ...(dv.label ? { label: dv.label } : {}), ...(dv.opening ? { opening: dv.opening } : {}) });
-      const spots = [];
-      for (const dv of P.devices || []) {
-        // 0.7.0: split spots and entities placed on their own come back when the entity exists here.
-        if (String(dv.device_id).startsWith("entity:")) {
-          if (this._hass && this._hass.states[dv.device_id.slice(7)]) spots.push(dv);
-          else missing++;
-          continue;
-        }
-        let d = this.byId.get(dv.device_id);
-        if (!d && dv.ieee) d = this.devices.find((x) => x.ieee === dv.ieee);
-        if (!d && dv.mac) d = this.devices.find((x) => x.mac === dv.mac);
-        if (!d && dv.name) d = this.devices.find((x) => x.name === dv.name);
-        if (!d) {
-          missing++;
-          continue;
-        }
-        matched++;
-        idMap[dv.device_id] = d.id;
-        positions[d.id] = { x: dv.x, y: dv.y, ...extra(dv) };
-      }
-      for (const dv of spots) {
-        const of = dv.of ? idMap[dv.of] : null;
-        if (dv.of && !of) {
-          missing++;
-          continue;
-        }
-        matched++;
-        positions[dv.device_id] = { x: dv.x, y: dv.y, ...(of ? { of } : {}), ...extra(dv) };
-      }
-      // 0.7.2: "Next to" links follow their matched spots.
-      for (const pos of Object.values(positions)) if (pos.opening && pos.opening.link) {
-        const to = String(pos.opening.link).startsWith("entity:") ? pos.opening.link : idMap[pos.opening.link];
-        if (to && positions[to]) pos.opening.link = to;
-        else delete pos.opening;
-      }
-      // Bonds and phantoms (0.5.0) follow their matched devices.
-      const bonds = {};
-      const bondMeta = {};
-      for (const b of P.bonds || []) {
-        const m = (b.members || []).map((x) => idMap[x]).filter(Boolean);
-        if (m.length < 2) continue;
-        bonds[b.id] = m;
-        const meta = {};
-        for (const k of ["name", "icon", "tap", "show"]) if (b[k]) meta[k] = b[k];
-        if (Object.keys(meta).length) bondMeta[b.id] = meta;
-      }
-      const phantoms = {};
-      for (const ph of P.phantoms || []) {
-        const { id, ...rest } = ph;
-        phantoms[id] = { ...rest, members: (ph.members || []).map((x) => idMap[x]).filter(Boolean), ...(ph.one ? { one: idMap[ph.one] } : {}) };
-      }
-      const areaFor = (a) => (this.areaById.get(a.area_id) ? a.area_id : (this.areas.find((x) => x.name === a.name) || {}).area_id);
-      const anchors = {};
-      for (const a of P.anchors || []) {
-        const id = areaFor(a);
-        if (id) anchors[id] = { x: a.x, y: a.y };
-      }
-      const hidden = (P.hidden_rooms || []).map(areaFor).filter(Boolean);
-      const shapes = {};
-      for (const a of P.shapes || []) {
-        const id = areaFor(a);
-        if (id && Array.isArray(a.points)) shapes[id] = a.points;
-      }
-      const res = await this._ws("plan/update", { plan_id: plan.id, positions, anchors, shapes, refs: (P.refs || []).slice(0, 2), hidden_rooms: hidden, bonds, bond_meta: bondMeta, phantoms, ...(P.frame ? { frame: P.frame } : {}), ...(P.north != null ? { north: P.north } : {}) });
+      const { body: upd, matched, missing } = this._backupBody(P);
+      const res = await this._ws("plan/update", { plan_id: plan.id, ...upd });
       Object.assign(plan, res);
       this.plans.sort((a, b) => this._planOrder(a) - this._planOrder(b));
       this.s.dialog = null;
@@ -681,6 +609,159 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this.s.tool = "place";
       this._render();
       return { name, matched, missing };
+    }
+  },
+
+  /** 0.15.19 (B-1): what a plan backup restores, matched to this Home Assistant: devices by id, else Zigbee IEEE, else
+   *  MAC, else exact name; rooms by id, else name; an entity's own spot when the entity exists here. Version 2 (the
+   *  whole plan) is mapped by one walk over everything it holds; version 1 (before 0.15.19) as it always was.
+   *  Returns { body (for plan/update), matched, missing }. */
+  _backupBody(P) {
+    if (P.work) {
+      const idMap = {};
+      let matched = 0, missing = 0;
+      for (const [id, dv] of Object.entries(P.devices || {})) {
+        const d = this.byId.get(id) || (dv.ieee && this.devices.find((x) => x.ieee === dv.ieee)) || (dv.mac && this.devices.find((x) => x.mac === dv.mac)) || (dv.name && this.devices.find((x) => x.name === dv.name));
+        if (d) (idMap[id] = d.id), matched++;
+        else missing++;
+      }
+      const aMap = {};
+      for (const [aid, nm] of Object.entries(P.areas || {})) aMap[aid] = this.areaById.get(aid) ? aid : (this.areas.find((x) => x.name === nm) || {}).area_id || null;
+      const DROP = {}, hs = (this._hass && this._hass.states) || {};
+      const sw = (v) => {
+        if (typeof v !== "string") return v;
+        if (P.devices && v in P.devices) return idMap[v] || DROP;
+        if (P.areas && v in P.areas) return aMap[v] || DROP;
+        if (v.startsWith("entity:") && !hs[v.slice(7)]) return DROP;
+        return v;
+      };
+      // a list of things keeps the ones found here; a record (a tuple, a link) whose device or room is gone goes whole
+      const walk = (v) => {
+        if (Array.isArray(v)) {
+          const m = v.map(walk);
+          return v.every((x) => typeof x === "string" || (x && typeof x === "object")) ? m.filter((x) => x !== DROP) : m.includes(DROP) ? DROP : m;
+        }
+        if (v && typeof v === "object") {
+          const o = {};
+          for (const [k, x] of Object.entries(v)) {
+            const nk = sw(k), nx = walk(x);
+            if (nk !== DROP && nx !== DROP) o[nk] = nx;
+          }
+          return o;
+        }
+        return sw(v);
+      };
+      const body = { ...walk(P.work), ...Object.fromEntries(PLAN_SETTINGS.filter((k) => P[k] !== undefined && P[k] !== null).map((k) => [k, P[k]])) };
+      return { body, matched, missing };
+    }
+      // Map devices: same id, else Zigbee IEEE, else MAC, else exact name.
+    const positions = {};
+    const idMap = {};
+    let matched = 0;
+    let missing = 0;
+    const extra = (dv) => ({ ...(dv.approx ? { approx: true } : {}), ...(dv.z ? { z: dv.z } : {}), ...(dv.box ? { box: dv.box } : {}), ...(dv.light ? { light: dv.light } : {}), ...(dv.as ? { as: dv.as } : {}), ...(dv.air ? { air: dv.air } : {}), ...(dv.label ? { label: dv.label } : {}), ...(dv.opening ? { opening: dv.opening } : {}) });
+    const spots = [];
+    for (const dv of P.devices || []) {
+      // 0.7.0: split spots and entities placed on their own come back when the entity exists here.
+      if (String(dv.device_id).startsWith("entity:")) {
+        if (this._hass && this._hass.states[dv.device_id.slice(7)]) spots.push(dv);
+        else missing++;
+        continue;
+      }
+      let d = this.byId.get(dv.device_id);
+      if (!d && dv.ieee) d = this.devices.find((x) => x.ieee === dv.ieee);
+      if (!d && dv.mac) d = this.devices.find((x) => x.mac === dv.mac);
+      if (!d && dv.name) d = this.devices.find((x) => x.name === dv.name);
+      if (!d) {
+        missing++;
+        continue;
+      }
+      matched++;
+      idMap[dv.device_id] = d.id;
+      positions[d.id] = { x: dv.x, y: dv.y, ...extra(dv) };
+    }
+    for (const dv of spots) {
+      const of = dv.of ? idMap[dv.of] : null;
+      if (dv.of && !of) {
+        missing++;
+        continue;
+      }
+      matched++;
+      positions[dv.device_id] = { x: dv.x, y: dv.y, ...(of ? { of } : {}), ...extra(dv) };
+    }
+    // 0.7.2: "Next to" links follow their matched spots.
+    for (const pos of Object.values(positions)) if (pos.opening && pos.opening.link) {
+      const to = String(pos.opening.link).startsWith("entity:") ? pos.opening.link : idMap[pos.opening.link];
+      if (to && positions[to]) pos.opening.link = to;
+      else delete pos.opening;
+    }
+    // Bonds and phantoms (0.5.0) follow their matched devices.
+    const bonds = {};
+    const bondMeta = {};
+    for (const b of P.bonds || []) {
+      const m = (b.members || []).map((x) => idMap[x]).filter(Boolean);
+      if (m.length < 2) continue;
+      bonds[b.id] = m;
+      const meta = {};
+      for (const k of ["name", "icon", "tap", "show"]) if (b[k]) meta[k] = b[k];
+      if (Object.keys(meta).length) bondMeta[b.id] = meta;
+    }
+    const phantoms = {};
+    for (const ph of P.phantoms || []) {
+      const { id, ...rest } = ph;
+      phantoms[id] = { ...rest, members: (ph.members || []).map((x) => idMap[x]).filter(Boolean), ...(ph.one ? { one: idMap[ph.one] } : {}) };
+    }
+    const areaFor = (a) => (this.areaById.get(a.area_id) ? a.area_id : (this.areas.find((x) => x.name === a.name) || {}).area_id);
+    const anchors = {};
+    for (const a of P.anchors || []) {
+      const id = areaFor(a);
+      if (id) anchors[id] = { x: a.x, y: a.y };
+    }
+    const hidden = (P.hidden_rooms || []).map(areaFor).filter(Boolean);
+    const shapes = {};
+    for (const a of P.shapes || []) {
+      const id = areaFor(a);
+      if (id && Array.isArray(a.points)) shapes[id] = a.points;
+    }
+    return { body: { positions, anchors, shapes, refs: (P.refs || []).slice(0, 2), hidden_rooms: hidden, bonds, bond_meta: bondMeta, phantoms, ...(P.frame ? { frame: P.frame } : {}), ...(P.north != null ? { north: P.north } : {}) }, matched, missing };
+  },
+
+  /** 0.15.19 (B-1): ⋮ → Restore from a backup: the backup replaces this plan in place (same plan, floor and dashboard
+   *  cards); its picture stays. Asked first: Undo can't bring the plan back. */
+  async _restoreAsk(file) {
+    const p = this._plan();
+    if (!file || !p) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (data.format !== "device_floorplan_plan" || !data.plan) throw new Error("This is not a Device Floorplan plan file");
+      const when = data.exported ? new Date(data.exported).toLocaleString() : "";
+      this._restoreData = data;
+      this.s.dialog = { type: "confirm", act: "restoredo", ok: "Restore", title: `Restore “${p.name}” from this backup?`, text: `Everything on this plan is replaced by the backup${data.plan.name && data.plan.name !== p.name ? ` of “${data.plan.name}”` : ""}${when ? ` from ${when}` : ""}: rooms, measurements, devices, doors and windows, and its settings. The picture stays. This can't be undone.` };
+    } catch (err) {
+      this._toast(`Restore failed: ${errText(err)}`);
+    }
+    this._render();
+  },
+
+  async _restorePlan() {
+    const p = this._plan(), data = this._restoreData;
+    this._restoreData = null;
+    if (!p || !data) return;
+    try {
+      await this._flushSave();
+      const { body, matched, missing } = this._backupBody(data.plan);
+      const res = await this._ws("plan/update", { plan_id: p.id, ...body });
+      Object.assign(p, res);
+      this._openPlan(p.id);
+      // build B: what the dashboard draws of each door and window is worked out at every save; save once now
+      if (Object.keys(this.work.openings || {}).length) {
+        this.s.save = "busy";
+        await this._flushSave();
+      }
+      this._render();
+      this._toast(`“${p.name}” restored: ${matched} device${matched === 1 ? "" : "s"} matched${missing ? `, ${missing} not found here` : ""}.`, false);
+    } catch (err) {
+      this._toast(`Restore failed: ${errText(err)}`);
     }
   },
 

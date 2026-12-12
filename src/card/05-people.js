@@ -8,7 +8,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
   _peopleShown() {
     if (!this._people().length) return false;
     const ov = this._overlay;
-    return ov === "live" || (Array.isArray(this._config.people_in) && this._config.people_in.includes(ov)) || this._pdOn();
+    // PL-1: Live unless the user unticked it (people_live: false); other overlays when ticked
+    return (ov === "live" ? this._config.people_live !== false : Array.isArray(this._config.people_in) && this._config.people_in.includes(ov)) || this._pdOn();
   },
 
   /** Which room a person is in: room sensor 1, else 2; state = area name, id or alias of a room pin. */

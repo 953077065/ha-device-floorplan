@@ -33,11 +33,11 @@ Not both, or the same lamp appears several times.
 
 ![Bond or keep separate](/screens/bond-ask.webp){.shot}
 
-**Bonded automatically.** Device Floorplan bonds a device to another one by itself when it is connected through it, comes from the same integration, has no network connection of its own and its name starts with the other's name or model (*P2S AMS* belongs to *P2S*). Its Inspector says **Bonded automatically**; **Unbond** if the guess is wrong (it stays unbonded).
+**Bonded automatically.** Device Floorplan bonds a device to another one by itself when it is connected through it, comes from the same integration, has no network connection of its own and its name starts with the other's name or model (*P2S AMS* belongs to *P2S*). Its Inspector shows it in **Bonded devices**, like any bond, with the note *Bonded automatically by Device Floorplan*; ✕ takes one out if the guess is wrong (it becomes its own device on the same spot, and stays out; **Bond again** in its Inspector brings it back). A device is in one kind of bond at a time.
 
 ## The bond in the Device Inspector
 
-Click a bonded marker and the [Device Inspector](/using/devices#the-device-inspector) shows the bond: rename it (*Dining lights*), **Bonded devices** with each member and its state (with three or more, ✕ takes one out; it stays on the same spot as its own device; two devices are split with Unbond), the **Primary device** a tap opens, and the usual sections (Position, On the plan it shows, Light on the plan, Picture on the Mobile card). **Unbond…** and **Remove from plan…** sit at the bottom. Click a member to open its own details (*‹ Back to bond*).
+Click a bonded marker and the [Device Inspector](/using/devices#the-device-inspector) shows the bond: rename it (*Dining lights*), **Bonded devices** with each member and its state (with three or more, ✕ takes one out; it stays on the same spot as its own device; two devices are split with Unbond), the **Primary device** a tap opens, and the usual sections (Position, On the plan it shows, Light on the plan, Picture on the Mobile card). **Unbond…** sits at the bottom (each device gets its own marker at the same spot); to take the devices off the plan, unbond them and remove each. Click a member to open its own details (*‹ Back to bond*): at its bottom, **Take out of the bond…** (it keeps its own marker on the same spot). The Delete key does the same: on a member it takes it out of the bond, on the bond it asks to Unbond.
 
 ![A bond in the Device Inspector](/screens/bond-card.webp){.shot}
 

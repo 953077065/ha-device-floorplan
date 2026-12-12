@@ -124,7 +124,7 @@ Card editor → **Day & night**:
 
 When **every room on the plan has a [shape](../using/rooms.md)**, only the inside of the home darkens at night: walls and everything outside keep their colour, so the card stays calm next to your other cards.
 
-Doors, windows and shutters with a drawn [opening](/using/openings) show as bars in **Live** and **Security**: a light blue bar for an open door or window, a white outlined bar for an open shutter (electric ones filled as far as they are closed, fading out a moment after closing). Tap a bar for its details and controls.
+[Doors & windows](/using/openings) show in **Live** and **Security** as they are (**Realistic**: doors swing, shutters roll, curtains draw) or as bars (**Classic**), as set in Card editor → Live → *Doors & windows show as*. At night they darken with the plan. Tap one for its window with the details and controls.
 
 Room names turn light at night and stay readable; markers and chips are never darkened by the night layer. The shape of each light pool comes from the Floorplan Editor ([light shapes](/using/light-shapes)); without one, a lamp is a bulb of about 1.5 m. In the **Lights** overlay the pools also show during the day, softer.
 
@@ -152,7 +152,7 @@ The state is matched to a room pin by the area's name, its id or one of its alia
 
 ![People in their rooms](/screens/card-people.webp){.shot}
 
-People show in **Live** (the People overlay is gone since 0.9.0). **Also show people in these overlays** adds them to other overlays too.
+**Show people in these overlays** decides where they show: **Live** is ticked unless you untick it; tick other overlays to add them there too.
 
 ## In the card editor: everything adjustable
 
@@ -164,10 +164,10 @@ Open the dashboard's edit mode and edit the card. It has two parts:
 - **Card settings (the whole house, all floors)**: the floor the card opens with and swiping · title and card ID · **Overlay buttons on the card** · **Overlays** (each built-in overlay, Light scenes, Custom overlays) · **Rooms** (how names look, where they show) · **People** · **Day & night** · **Look and tap behaviour**. Overlays are the same on every floor.
 
 - **Overlay buttons on the card**: which ones and in which order (drag), the one shown when the card opens, **where the buttons are** (below, above, left or right of the plan, or hidden), the **bar background** (theme, dark, transparent), the **buttons** (Pill, Tiles, Circles), the **size** (S / M / L) and **labels** (icons and labels, or icons only). **Overlay names** renames them. See [Button bar](#button-bar).
-- **Live**: which kinds of devices it shows, **things that are off** hidden (default) or faint, values next to icons, **lights show as** glow only (default: no light markers, lights that are on just glow, tap the glow to switch off; switch lights on in the Lights overlay) or markers.
+- **Live**: which kinds of devices it shows, **things that are off** hidden (default) or faint, values next to icons, **lights show as** glow only (default: no light markers, lights that are on just glow, tap the glow to switch off; switch lights on in the Lights overlay) or markers. **Doors & windows show as** Realistic (as they are; new cards) or Classic (bars, as before; cards made before 0.16).
 - **Lights**: switches and plugs that run lights, brightness of lamps that are on, lamps that are off (faint, normal or hidden), All off / All on buttons.
 - **Comfort**: humidity, humidity-only devices, ACs and thermostats as climate chips, how bonds and phantoms combine sensors.
-- **Security**: also closed / idle, cameras.
+- **Security**: **Alert me when doors or windows are open** (always, at night, or during specific hours: From / Until, also across midnight), **Also show alerts in** (other overlays that show the red alert of a door or window, e.g. Live; Security always does), **show all sensors when Security opens** (off: only open, active or unavailable sensors show; viewers can change it in Layers → All sensors), closed doors and idle sensors small and faint, cameras.
 - **Network**: connections shown by default, the Layers button, Zigbee links and their minimum LQI, hub links, Wi-Fi / LAN links, legend, connection names next to icons, only weak signals.
 - **Health**: low-battery threshold, only problems.
 - **Tap behaviour** per kind: switch on/off, details, readings popup or nothing.
@@ -183,7 +183,7 @@ The **Card Editor window** shows the card with all its settings beside it. Open 
 
 The marker's settings show every value in use; what you didn't change says **automatic** and what it uses. *These settings are for ‹overlay› only*, except the last part:
 
-- **Show here**: on or off in this overlay. In Live and your own overlays you can add any device that has something to show (*you add it*); in the other overlays a device shows by itself when it fits.
+- **Show on the plan in** (the overlay's name): whether the device's marker shows in this overlay. *Shown by default*: the overlay shows it by itself because it fits; turn it off to hide it there. *Added by you*: in Live and your own overlays you can add any device that has something to show.
 - **Follows**: which of the device's entities the marker follows (icon, colour, on / off, value). Offered only where there's a real choice; settings and diagnostic entities never lead. In **Health** it's the battery: automatically the device's own (the one Home Assistant lists under *Diagnostic*); pick another one, such as a UPS's or a car's charge level, here.
 - **Counts as on** (bonds, where on / off changes the marker): *if any part is on*, or *how many are on* (shows 2/5).
 - **Shown as**: what the plan draws: icon, chip, picture, touch area, glow, a camera's dot. **Icon**: change it where an icon is drawn.
@@ -463,7 +463,7 @@ health: { low: 25, only_problems: true }
 rooms: { show_in: [plan, comfort], style: pill, size: m, names: { kitchen: Kitchen & dining } }
 people:
   - { entity: person.anna, room: sensor.anna_watch_area, room2: sensor.anna_phone_area }
-people_in: [live]
+people_in: [security]   # also in Security; Live shows people unless people_live: false
 night: { mode: sun, start: "20:00", end: "07:00", overlays: [live, lights], strength: 70, style: moon, dim_quiet: true, shutters: true }
 custom_overlays:
   - { id: custom1, name: Downstairs, icon: mdi:stairs-down, kinds: [lights, covers] }
