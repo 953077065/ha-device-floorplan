@@ -46,7 +46,7 @@
 
 <p align="center">
   <a href="https://github.com/JohnKotrolos/ha-device-floorplan/releases/latest">
-    <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/release-15.webp" width="100%" alt="Device Floorplan latest release">
+    <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/release-16.webp" width="100%" alt="Device Floorplan latest release">
   </a>
 </p>
 
