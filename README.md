@@ -1,7 +1,8 @@
+<!-- ha-marketplace:exclude-start -->
 <p align="center">
   <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/icon.png" width="96" alt="Device Floorplan icon">
 </p>
-
+<!-- ha-marketplace:exclude-end -->
 <h1 align="center"><b>D</b>evice <b>F</b>loorplan</h1>
 
 <p align="center">
@@ -49,28 +50,11 @@
   </a>
 </p>
 
-Device Floorplan (DF) transforms your own floorplan into an interactive Home Assistant dashboard for **desktop, wall panel and mobile**.
+**D**evice **F**loorplan (DF) transforms your own floorplan into an interactive Home Assistant dashboard for **desktop, wall panel and mobile**.
 
-Watch your lights glow in their real colours, doors swing, shutters roll, curtains move, air conditioners blow and your robot vacuum clean. See who's home, what's running, what needs your attention and how your home changes throughout the day.
+Watch your lights glow in their real colours, doors swing, shutters roll, curtains move, air conditioners blow, TV glow, the washer telling you it's done, **your robot vacuum while cleaning around the house**, people in their rooms, the Zigbee mesh drawn over your walls. See what's running, what needs your attention and how your home changes throughout the **day and night**.
 
 **Your home. Your devices. Your floorplan.**
-
-## What makes it different
-
-### Your home, alive on the plan
-
-<p align="center"><img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/release-15.webp" width="100%" alt="Device Floorplan Release 15"></p>
-
-With Device Floorplan (DF), put your Home Assistant devices on **your own floorplan** and see your home alive:
-lights glowing in their real colour and staying inside their room, the AC blowing,
-the TV glowing, the washer telling you it's done, **your robot vacuum cleaning room
-by room**, people in their rooms, the Zigbee mesh drawn over your walls. No custom cards to combine, no templates, no YAML:
-upload your picture (or start from a sample plan), drag your rooms onto it, press
-**Auto-place** and fine-tune by dragging.
-
-📖 **Full guide:** https://johnkotrolos.github.io/ha-device-floorplan/
-
-🎮 **Live demo:** https://johnkotrolos.github.io/ha-device-floorplan/demo/
 
 ## What makes it different
 
