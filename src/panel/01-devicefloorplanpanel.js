@@ -361,7 +361,23 @@ class DeviceFloorplanPanel extends HTMLElement {
       if (dirty) setTimeout(() => this._scheduleSave(), 0);
       this._signImage(plan);
     }
-    if (plan) this.s.tool = this._firstOpenStep();
+    if (plan) this.s.tool = this._keptStep(plan.id) || this._firstOpenStep();
+  }
+
+  /** RS-1 (John 12 Dec 21:16): a refresh keeps the step the user was on (this browser tab only; opening the Editor
+   *  anew starts where DF suggests). A step that can't open now (Measure on an angled picture, rooms to glue) is
+   *  not kept. */
+  _keptStep(planId) {
+    let t = null;
+    try {
+      t = sessionStorage.getItem(`df_step_${planId}`);
+    } catch (e) {
+      return null;
+    }
+    if (!["measure", "rooms", "doors", "place"].includes(t)) return null;
+    if (t === "measure" && this._imageType() === "angled") return null;
+    if ((t === "doors" || t === "place") && this._gluePending()) return null;
+    return t;
   }
 
   // ------------------------------------------------------------ derived data
@@ -823,6 +839,11 @@ class DeviceFloorplanPanel extends HTMLElement {
     }
     // leaving a step ends everything that belongs to it (one list; shape edits are already saved)
     Object.assign(this.s, { tool, ...STEP_STATE, z: 1, g: 1, tx: 0, ty: 0 });
+    try {
+      if (this.s.planId) sessionStorage.setItem(`df_step_${this.s.planId}`, tool); // RS-1
+    } catch (e) {
+      /* private mode: a refresh starts where DF suggests */
+    }
     this._render();
   }
 }

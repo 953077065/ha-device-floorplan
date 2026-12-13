@@ -1594,12 +1594,13 @@ svg.lines line.hl { stroke-width: 4 !important; opacity: 1 !important; }
 .cov button, .covall button { width:34px; height:34px; border-radius:50%; border:1px solid var(--divider-color); background: var(--card-background-color,#fff); color: var(--primary-text-color); cursor:pointer; display:flex; align-items:center; justify-content:center; --mdc-icon-size: 20px; padding:0; }
 .cov input[type=range] { width: 90px; accent-color: var(--dfc-accent); }
 /* PP-1: the door / window popup (mockup opening-popup-v2) */
-.popin.oppop { width: min(460px, 100%); gap: 12px; }
+.popin.oppop { width: min(460px, 100%); gap: 10px; padding: 14px 18px 16px; align-self: flex-start; margin-top: clamp(0px, 2vh, 16px); } /* PH-1: starts higher, tighter */
 .oppop .ophead { display:flex; align-items:flex-start; gap:8px; } .oppop .ophead > span { flex:1; min-width:0; display:flex; flex-direction:column; } .oppop .ophead small { font-size:12px; color: var(--secondary-text-color); } .oppop .ophead b { font-size:18px; font-weight:500; }
 .oppop .ophead button { border:0; background:transparent; color: var(--secondary-text-color); font-size:22px; cursor:pointer; line-height:1; padding:2px 6px; }
-.oppop .opheadl { text-align:center; display:flex; flex-direction:column; gap:2px; } .oppop .opheadl b { font-size:21px; font-weight:500; } .oppop .opheadl small { font-size:12.5px; color: var(--secondary-text-color); display:flex; align-items:center; justify-content:center; gap:3px; --mdc-icon-size:15px; }
+/* PH-2 (John 21:06): the state in one line under the name */
+.oppop .opheadl { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; margin-top:-8px; } .oppop .opheadl b { font-size:14.5px; font-weight:600; } .oppop .opheadl + .oplbl, .oppop .opheadl + .optabs { margin-top:-2px; } .oppop .opheadl small { font-size:13.5px; color: var(--secondary-text-color); display:flex; align-items:center; justify-content:center; gap:3px; --mdc-icon-size:15px; }
 /* FT-1 (John 12 Dec 18:58): the popup fits the card without scrolling: the frame gives way first (186 px, at least 96) */
-.popin.oppop > * { flex-shrink:0; } .popin.oppop > .opfr { flex: 0 1 186px; min-height: 96px; }
+.popin.oppop > * { flex-shrink:0; } .popin.oppop > .opfr { flex: 0 1 214px; min-height: 110px; }
 .oppop .opfr { display:flex; gap:6px; padding:8px; border-radius:18px; background: var(--secondary-background-color, rgba(127,127,127,.12)); }
 .oppop .ophalf { position:relative; flex:1; height:auto; border-radius:12px; overflow:hidden; background: linear-gradient(135deg, #dcefff, #a9d3f5); }
 .oppop.nt .ophalf { background: linear-gradient(135deg, #3d5689, #26355b); } /* SH-2: as the plan, light blue by day, dark blue in the evening look */

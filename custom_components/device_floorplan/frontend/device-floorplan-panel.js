@@ -3947,7 +3947,20 @@ class DeviceFloorplanPanel extends HTMLElement {
       if (dirty) setTimeout(() => this._scheduleSave(), 0);
       this._signImage(plan);
     }
-    if (plan) this.s.tool = this._firstOpenStep();
+    if (plan) this.s.tool = this._keptStep(plan.id) || this._firstOpenStep();
+  }
+
+  _keptStep(planId) {
+    let t = null;
+    try {
+      t = sessionStorage.getItem(`df_step_${planId}`);
+    } catch (e) {
+      return null;
+    }
+    if (!["measure", "rooms", "doors", "place"].includes(t)) return null;
+    if (t === "measure" && this._imageType() === "angled") return null;
+    if ((t === "doors" || t === "place") && this._gluePending()) return null;
+    return t;
   }
 
   _imageType() {
@@ -4364,6 +4377,10 @@ class DeviceFloorplanPanel extends HTMLElement {
       return;
     }
     Object.assign(this.s, { tool, ...STEP_STATE, z: 1, g: 1, tx: 0, ty: 0 });
+    try {
+      if (this.s.planId) sessionStorage.setItem(`df_step_${this.s.planId}`, tool);
+    } catch (e) {
+    }
     this._render();
   }
 }

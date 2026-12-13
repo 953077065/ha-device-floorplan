@@ -238,15 +238,15 @@ Object.assign(DeviceFloorplanCard.prototype, {
     if (bar) return this._moreInfo(bar.dataset.bar);
     const olk = t.closest("[data-oplk]"); // LK-2: the lock badge of a drawn door
     if (olk) return this._opLockRun(olk.dataset.oplk, false);
-    const opn = t.closest("[data-op]");
-    // 0.15.20 (build B): a drawn door or window: its popup (its shutters, sensors, lock); OM-1: or the tap it was given
-    if (opn) return this._opRun(opn.dataset.op, false);
-    // PP-1: Lock / Unlock in the door's popup; the sensors line remembers being opened
-    const otb = t.closest("[data-optab]"); // FM-1: Shutter · Inside
+    const otb = t.closest("[data-optab]"); // FM-1: Shutter · Inside (TB-1: before the opening itself: the tabs carry its id too)
     if (otb) {
       (this._opTab = this._opTab || {})[otb.dataset.op] = otb.dataset.optab;
       return this._update(true);
     }
+    const opn = t.closest("[data-op]");
+    // 0.15.20 (build B): a drawn door or window: its popup (its shutters, sensors, lock); OM-1: or the tap it was given
+    if (opn) return this._opRun(opn.dataset.op, false);
+    // PP-1: Lock / Unlock in the door's popup; the sensors line remembers being opened
     const lkc = t.closest("[data-lockcmd]");
     if (lkc) {
       if (this._isPreview()) return this._toast(dfT("toast.would_press", { b: entName(this._hass, lkc.dataset.e) }));
