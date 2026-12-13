@@ -1,7 +1,8 @@
-// Device Floorplan 0.15.0: the Floorplan Editor. Built from src/ by tools/build.mjs (comments are in the sources).
+// Device Floorplan 0.16.0: the Floorplan Editor. Built from src/ by tools/build.mjs (comments are in the sources).
+// Includes Re-Shape (src/reshape), the floorplan geometry engine, Copyright 2026 John Kotrolos, licensed under the Apache License 2.0: see LICENSE-ReShape and NOTICE in custom_components/device_floorplan.
 
 const WS = "device_floorplan";
-const VERSION = "0.15.0";
+const VERSION = "0.16.0";
 
 function kelvinRgb(k) {
   const t = Math.max(1000, Math.min(12000, k)) / 100;
@@ -22,7 +23,7 @@ const DOCS = "https://johnkotrolos.github.io/ha-device-floorplan/";
 const LS = "device_floorplan_";
 const EPTS = { __energy_panel: ["Electrical panel", "Where your electrical panel / house meter is: every device's flow line goes here."], __energy_source: ["Solar", "Where your solar inverter is: the solar flow starts here."], __energy_battery: ["Battery", "Where your home battery is: the battery flow starts here."] };
 const EPT_ICON = { __energy_panel: "mdi:flash", __energy_source: "mdi:solar-power-variant", __energy_battery: "mdi:home-battery" };
-const STATIC = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
+const STATIC = "/device_floorplan_static";
 const BRANDS = "https://brands.home-assistant.io";
 
 const CONN = {
@@ -52,7 +53,7 @@ const GROUPS = {
   sensors: ["Sensors", "mdi:thermometer"],
   energy: ["Energy", "mdi:lightning-bolt"],
   garden: ["Water & garden", "mdi:sprinkler-variant"],
-  buttons: ["Buttons & remotes", "mdi:gesture-tap-button"],
+  buttons: ["Controls", "mdi:gesture-tap-button"],
   network: ["Network & repeaters", "mdi:router-wireless"],
   computers: ["Computers & servers", "mdi:server"],
   helpers: ["Helpers & entities", "mdi:tune-variant"],
@@ -115,41 +116,27 @@ async function tracePic(url) {
 
 const WHAT = [
   ["Lights", [["lights:light", "Light"], ["lights:", "Other light"]]],
-  ["Power", [["plugs_switches:plug", "Switch / plug"], ["plugs_switches:", "Other power"]]],
+  ["Power", [["plugs_switches:plug", "Switch / plug"], ["plugs_switches:strip", "Power strip"], ["plugs_switches:relay", "Relay module"], ["plugs_switches:", "Other power"]]],
   ["Climate", [["climate:ac", "AC / heater"], ["climate:fan", "Fan"], ["appliances:air_purifier", "Air purifier"], ["appliances:dehumidifier", "Dehumidifier"], ["climate:", "Other climate"]]],
   ["Doors & windows", [["contacts:door", "Door"], ["contacts:window", "Window"], ["covers:shutter", "Shutter / blind"], ["contacts:garage", "Garage door"], ["security:lock", "Lock"], ["contacts:", "Other door / window"]]],
   ["Sensors", [["motion:motion", "Motion / presence"], ["sensors:temp", "Temperature / humidity"], ["sensors:", "Other sensor"]]],
-  ["Safety & security", [["security:alarm", "Alarm"], ["safety:smoke", "Smoke / leak"], ["cameras:camera", "Camera"], ["security:", "Other safety / security"]]],
+  ["Safety & security", [["security:alarm", "Alarm"], ["safety:smoke", "Smoke / leak"], ["cameras:camera", "Camera"], ["security:doorbell", "Doorbell"], ["security:", "Other safety / security"]]],
   ["Household appliances", [["appliances:washer", "Washing machine"], ["appliances:dryer", "Dryer"], ["appliances:dishwasher", "Dishwasher"], ["appliances:oven", "Oven"], ["appliances:fridge", "Fridge"], ["appliances:coffee", "Coffee machine"], ["appliances:other", "Other appliance"]]],
-  ["Machines & robots", [["appliances:printer", "3D printer"], ["appliances:vacuum", "Robot vacuum"], ["appliances:mower", "Robot lawn mower"], ["appliances:", "Other machine"]]],
+  ["Machines & robots", [["appliances:printer", "3D printer"], ["appliances:printer_part", "3D printer accessory"], ["appliances:vacuum", "Robot vacuum"], ["appliances:mower", "Robot lawn mower"], ["appliances:", "Other machine"]]],
   ["Media", [["media:tv", "TV / screen"], ["media:speaker", "Speaker"], ["media:", "Other media"]]],
-  ["Network", [["network:router", "Router / repeater"], ["computers:", "Computer / server"], ["network:", "Other network"]]],
+  ["Network", [["network:router", "Router / repeater"], ["network:hub", "Hub / gateway"], ["network:bt_proxy", "Bluetooth proxy"], ["network:client", "Network client"], ["computers:", "Computer / server"], ["network:", "Other network"]]],
   ["Energy", [["energy:meter", "Meter"], ["energy:solar", "Solar"], ["energy:battery", "Battery"], ["energy:", "Other energy"]]],
   ["People & cars", [["moving:phone", "Phone / watch"], ["moving:car", "Car"], ["moving:", "Other (people & cars)"]]],
   ["Water & garden", [["garden:valve", "Irrigation / valve"], ["garden:plant", "Plant sensor"], ["garden:", "Other garden"]]],
-  ["Other", [["buttons:", "Button / remote"], ["helpers:", "Helper / entity"], ["other:", "Something else"]]],
+  ["Controls", [["buttons:controller", "Controller"], ["buttons:virtual", "Virtual controller (no box)"], ["buttons:panel", "Control panel"], ["buttons:remote", "Remote / button"], ["lights:wall_switch", "Wall switch"], ["buttons:", "Other control"]]],
+  ["Other", [["helpers:service", "Software service"], ["helpers:room", "Room presence (software)"], ["helpers:", "Helper / entity"], ["other:", "Something else"]]],
 ];
 const WHAT_LABEL = Object.fromEntries(WHAT.flatMap(([, o]) => o));
 const WHAT_HEAD_ICON = {
   Lights: "mdi:lightbulb-outline", Power: "mdi:power-socket-eu", Climate: "mdi:thermostat", "Doors & windows": "mdi:door",
   Sensors: "mdi:motion-sensor", "Safety & security": "mdi:shield-home-outline", "Household appliances": "mdi:washing-machine",
   "Machines & robots": "mdi:robot-vacuum", Media: "mdi:television", Network: "mdi:router-wireless", Energy: "mdi:lightning-bolt-outline",
-  "People & cars": "mdi:account-outline", "Water & garden": "mdi:sprinkler-variant", Other: "mdi:dots-horizontal-circle-outline",
-};
-const WHAT_ICON = {
-  "lights:light": ["mdi:lightbulb", ["light"]], "plugs_switches:plug": ["mdi:power-socket-eu", ["switch", "light"]],
-  "climate:ac": ["mdi:air-conditioner", ["climate"]], "climate:fan": ["mdi:fan", ["fan"]],
-  "appliances:air_purifier": ["mdi:air-purifier", ["fan"]], "appliances:dehumidifier": ["mdi:air-humidifier", ["humidifier"]],
-  "contacts:door": ["mdi:door", ["binary_sensor", "cover"]], "contacts:window": ["mdi:window-closed-variant", ["binary_sensor", "cover"]],
-  "covers:shutter": ["mdi:window-shutter", ["cover"]], "contacts:garage": ["mdi:garage", ["cover", "binary_sensor"]], "security:lock": ["mdi:lock", ["lock"]],
-  "motion:motion": ["mdi:motion-sensor", ["binary_sensor"]], "sensors:temp": ["mdi:thermometer", ["sensor"]],
-  "security:alarm": ["mdi:shield-home", ["alarm_control_panel"]], "safety:smoke": ["mdi:smoke-detector-variant", ["binary_sensor"]], "cameras:camera": ["mdi:cctv", ["camera"]],
-  "appliances:washer": ["mdi:washing-machine", []], "appliances:dryer": ["mdi:tumble-dryer", []], "appliances:dishwasher": ["mdi:dishwasher", []],
-  "appliances:oven": ["mdi:stove", []], "appliances:fridge": ["mdi:fridge-outline", []], "appliances:coffee": ["mdi:coffee-maker-outline", []],
-  "appliances:printer": ["mdi:printer-3d", []], "appliances:vacuum": ["mdi:robot-vacuum", ["vacuum"]], "appliances:mower": ["mdi:robot-mower", ["lawn_mower"]],
-  "media:tv": ["mdi:television", ["media_player"]], "media:speaker": ["mdi:speaker", ["media_player"]], "network:router": ["mdi:router-wireless", []],
-  "energy:meter": ["mdi:meter-electric", ["sensor"]], "energy:solar": ["mdi:solar-power", ["sensor"]], "energy:battery": ["mdi:home-battery", ["sensor"]],
-  "moving:phone": ["mdi:cellphone", []], "moving:car": ["mdi:car", []], "garden:valve": ["mdi:valve", ["valve", "switch"]], "garden:plant": ["mdi:flower", ["plant", "sensor"]],
+  "People & cars": "mdi:account-outline", "Water & garden": "mdi:sprinkler-variant", Controls: "mdi:light-switch", Other: "mdi:dots-horizontal-circle-outline",
 };
 const PRINTER_INTS = ["bambu_lab", "octoprint", "prusalink", "moonraker", "creality"];
 const TIP_TEXT = {
@@ -161,18 +148,20 @@ const TIP_TEXT = {
   front: ["Bring to front / Send to back", "Several devices share this spot and not all of them have a mounting height. Choose which one is on top and gets the click. Give them all a height and the order follows the height.", ""],
   show: ["On the plan it shows", "An icon, a picture or a touch area all do the same job: they are the spot you tap on the card to control this device (tap, long press and the rest work the same). Pick the one that looks best on your plan.", ""],
   size: ["Size", "Relative to the width of the plan.", ""],
-  tint: ["Tint", "Colours the picture with the chosen colour. Select a bright colour/white picture of your device for better results.", ""],
+  tint: ["Tint", "Colours the picture with the chosen colour. Works best with a bright or white picture of your device.", ""],
   light: ["Light type", "The glow drawn on the card when the light is on, in the light's colour. None draws no glow.", ""],
   lamps: ["One light for the whole bond / per lamp", "One glow for the whole group, or a separate glow at each lamp.", ""],
-  looks: ["Looks", "How the picture looks in each state on the card. The preview buttons only change this editor, never the device.", ""],
-  inset: ["Outline inset", "Moves the outline inwards, in % of the picture.", ""],
+  looks: ["Preview on the plan", "Try how the picture looks when the device is On, Off or Unavailable. It only changes this preview: the device itself is not switched. What the card shows in each state is set under \"How it looks on the card\".", ""],
+  inset: ["Outline inset", "Pulls the outline inwards, in % of the picture, so it follows the device instead of the picture's edge. Used by the Outline and Dotted outline looks and by the Sparkle highlight.", ""],
   hl: ["Highlight", "An extra effect on top of the On look, e.g. a glow or a spin while it's running.", ""],
   mobile: ["Picture on the Mobile card", "Used on the device tiles of the Mobile dashboard/card. Your floorplan always shows the plan picture or the icon.", ""],
   bond: ["Bond", "Several devices shown as one marker. A tap opens the tap target; each device keeps working on its own in Home Assistant.", "bonds"],
+  devsugg: ["Device suggestions", "Device Identification reads what HA already knows about your devices and works out what each one really is, so setting up your real devices in Device Floorplan is easier. Nothing changes until you accept.\n\nIt also corrects the older detection, which relied on a device's leading entity. A tablet whose leading entity was its camera was listed under Cameras, and an NSPanel whose leading entity was a relay was listed under Switches & plugs. Now the tablet is a Control panel, and so is the NSPanel, with its relays, buttons and display.\n\nAutomatic bond suggestions. Devices that together make up one appliance can become a bond. A dryer in HA is often a smart plug (power use, running state through your automations) and a door sensor. Bonded, they show as one device on your floorplan: the Dryer. Each part can still have its own marker for the Network and Health overlays, set in the Device Inspector.", ""],
+  samedevice: ["Same device", "One physical device that Home Assistant lists twice, found by its MAC address (an ESP32's Wi-Fi device and its Bluetooth side, a camera also seen by the router). It shows as one marker and every overlay gets the values it needs from either entry. Separate it if it's wrong.", ""],
   split: ["Split", "For a device that controls something elsewhere (e.g. a relay switching a light in another room). The light gets its own marker where it shines; the device stays where it is.", "split"],
   dashsrc: ["Look and settings from", "Copies its overlays, look, rooms and people from one of your Floorplan cards. The plans come from above.", ""],
   skip: ["Skip", "Leaves it off the plan. Nothing changes in Home Assistant; Restore brings it back.", ""],
-  rooms: ["Rooms", "Drag each room onto the plan and drop it in the middle of that room, or click a room and then the plan. To move a pin, drag the room's name on the plan. Click a placed room to see its shape highlighted. Rooms that are not on this plan: hide them with the eye button.", ""],
+  rooms: ["Rooms", "Drag each room's pin to the centre of the room, then press Auto-Shape for the room shapes. Hide a room that is not on this plan with the eye. The ? next to the steps opens the Quick Guide.", ""],
   inclusion: ["Device inclusion", "Choose which kinds of devices go on your list. The rest is skipped: nothing is deleted or changed in Home Assistant, and every skipped device can be restored from the Device Explorer (More → Skipped). Devices already on a plan are never skipped here.", ""],
   legend: ["Legend", "The ring colour is the connection (or the status). A double ring: a device with two connections. A dashed ring: placed automatically, an approximate spot; drag it to where it really is. Click a chip to show only those; hover it to see them on the plan.", ""],
   measure: ["Measurements", "Click the start and end of something you know on the plan, then type its real length. Drag the ends of a line to adjust it. One horizontal and one vertical measurement give the scale.", ""],
@@ -198,10 +187,27 @@ const STATUSES = [
 ];
 
 const RESTART_MSG = "Device Floorplan was updated. Restart Home Assistant to finish the update.";
+const RELOAD_MSG = "Device Floorplan was updated. Reload this page to finish the update.";
 const errText = (e) => (e && e.code === "unknown_command" ? RESTART_MSG : null) || (e && (e.message || e.code)) || (typeof e === "string" || typeof e === "number" ? String(e) : "Connection to Home Assistant was lost.");
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const nm = (s) => `<b class="nm">${esc(s)}</b>`;
+const DF_TERMS = ["Device Floorplan", "Device Explorer", "Device inclusion", "Mark rooms", "Place devices", "Doors &amp; windows", "Doors & windows", "Auto-Shape", "Auto-place", "Not on an opening", "Create &amp; assign", "Create & assign", "Snap to wall", "Split parts", "Split part", "Bonded devices", "bonds", "Phantom devices", "Phantom device", "Layers", "DF"];
+const DF_TERM_RE = new RegExp(`(?<![\\w-])(${DF_TERMS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![\\w-])`, "g");
+const dfTermsP = (html) => String(html).replace(/(<p\b[^>]*>)([\s\S]*?)(<\/p>)/g, (_m, a, b, c) => a + dfTerms(b) + c);
+function dfTerms(html) {
+  let skip = 0;
+  return String(html).split(/(<[^>]*>)/).map((part, i) => {
+    if (i % 2) {
+      const m = /^<(\/?)(button|a|b|strong|h\d)\b/i.exec(part);
+      if (m) skip = Math.max(0, skip + (m[1] ? -1 : 1));
+      return part;
+    }
+    return skip ? part : part.replace(DF_TERM_RE, '<b class="dft">$1</b>');
+  }).join("");
+}
+const dfGo = (tool, label) => `<button class="link dfgo" data-act="tool" data-tool="${tool}">${label}</button>`;
 
 function airGeom(c, ratio) {
   const rad = (d) => (d * Math.PI) / 180;
@@ -246,6 +252,18 @@ function screenPoly(x, y, x2, y2, r, a, ratio, tx, ty) {
   return { pts: P.map(([px, py]) => [px, py * ratio]), from: [mx, my * ratio], to: [mx + nx * r, (my + ny * r) * ratio] };
 }
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
+const PLAN_WORK = { positions: {}, anchors: {}, refs: [], hidden_rooms: [], bonds: {}, bond_meta: {}, phantoms: {}, shapes: {}, reader: {}, openings: {}, op_skip: {}, op_legacy: {} };
+const PLAN_SETTINGS = ["image_type", "frame", "north", "ceiling", "op_mask", "robots", "pace", "pace_default", "anchors_centered"];
+
+const dfInApp = () => /Home ?Assistant\//i.test(navigator.userAgent || "") || !!(window.externalApp || (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.getExternalAuth));
+const LAYERS_DEFAULT = { refs: true, rooms: true, devices: true };
+const LAYERS_OPT_IN = ["lightshapes", "roomdev", "walls", "passages"];
+function layersByStep() {
+  const by = lsGet("layersBy", null);
+  if (by && typeof by === "object") return by;
+  const old = lsGet("layers", null) || LAYERS_DEFAULT;
+  return Object.fromEntries(["measure", "rooms", "doors", "place"].map((t) => [t, { ...old }]));
+}
 
 function lsGet(key, dflt) {
   try {
@@ -322,7 +340,7 @@ function download(name, blob) {
   }, 1000);
 }
 
-const REC_TIP = "All categories except Media and Other · all connections and integrations · all automatic exclusions on. Only changes the choices here: nothing is applied until you press Apply / Continue.";
+const REC_TIP = "All categories except Media and Other · all connections and integrations · everything under Skipped automatically on. Only changes the choices here: nothing is applied until you press Apply / Continue.";
 
 const STYLE = `
 /* 0.14.9.11: ONE layer order for the editor. Use these, never a bare number. */
@@ -336,7 +354,9 @@ const STYLE = `
   --df-ok-tint: color-mix(in srgb, var(--df-ok) 12%, var(--df-card));
   --df-hover: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
   /* 0.15 #4: ONE colour per device status, everywhere (markers, legend, Explorer, Inspector). Amber = attention. */
-  --st-todo: var(--df-primary); --st-ok: var(--df-ok); --st-ap: var(--df-warn); --st-else: #64748b; --st-skip: var(--df-sec); }
+  --st-todo: var(--df-primary); --st-ok: var(--df-ok); --st-ap: var(--df-warn); --st-else: #64748b; --st-skip: var(--df-sec);
+  /* 0.15.2: Device parts = slate (#607d8b; lighter on dark themes), never the room palette, the bond blue or red. */
+  --df-parts: #b64e79; } /* 0.15.11: deep rose (John's pick), only for Device parts */
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -344,7 +364,9 @@ svg.fill { fill: currentColor; stroke: none; }
 .app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 header { display:flex; flex-wrap:nowrap; align-items:center; gap: 8px 16px; padding: 8px 12px 8px 4px; background: var(--app-header-background-color, var(--df-card)); color: var(--app-header-text-color, var(--primary-text-color)); border-bottom: 1px solid var(--df-div); }
 header h1 { margin:0; font-size: 20px; font-weight: 400; white-space: nowrap; }
-header h1 .ver { font-size: 12px; color: var(--df-sec); font-weight: 400; margin-left: 4px; }
+header h1 .ver { font-size: 11px; line-height: 1.1; color: var(--df-sec); font-weight: 400; }
+/* 0.15.20 (H22, John 11:20): the version under the name */
+header h1 .dfnv { display:inline-flex; flex-direction:column; line-height:1.1; vertical-align:middle; }
 .menu-btn { width:40px; height:40px; border:0; background:transparent; border-radius:50%; cursor:pointer; display:flex; align-items:center; justify-content:center; }
 .tabs { display:flex; gap:4px; flex-wrap:nowrap; align-items:center; flex:1 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; padding:4px 24px 4px 0; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
 .tabs::-webkit-scrollbar { display:none; }
@@ -375,13 +397,34 @@ header.cut .tabsall { display:flex; }
 .stepsep { align-self:center; color: var(--df-sec); opacity:.6; font-size:16px; padding:0 2px; }
 .autobtn ha-icon { --mdc-icon-size:18px; display:flex; }
 .toolbar .btn svg, .acts .btn svg { width:18px; height:18px; fill:none; stroke: currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.steps { display:flex; gap:4px; background: var(--primary-background-color); border-radius:10px; padding:4px; flex-wrap:wrap; }
+/* 0.15.16 (H13): a tint of the page over the card, so it is never black in a dark theme; the badge ring uses it too */
+.steps { --df-stepbg: color-mix(in srgb, var(--primary-background-color) 55%, var(--df-card)); display:flex; gap:4px; background: var(--df-stepbg); border-radius:10px; padding:4px; flex-wrap:wrap; }
 .step { display:flex; align-items:center; gap:8px; border:0; background:transparent; border-radius:7px; padding:7px 12px; font-size:14px; cursor:pointer; }
 .step.on { background: var(--df-card); color: var(--df-primary); font-weight:500; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 .step[disabled] { opacity:.4; cursor:not-allowed; }
 .num { width:20px; height:20px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; background: var(--df-div); color: var(--primary-text-color); }
 .step.on .num { background: var(--df-primary); color:#fff; }
-.num.done { background: var(--df-ok) !important; color:#fff !important; }
+/* 0.15.15 (H9): a finished step = its Quick Guide icon in grey with a small green ✓ (a green circle, white tick, a ring
+   in the bar's colour); the current step keeps its blue number, with the badge when finished. Blue = where I am. */
+.num { position:relative; }
+.stok { position:absolute; right:-4px; bottom:-4px; width:12px; height:12px; border-radius:50%; background: var(--df-ok); color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px var(--df-stepbg, var(--primary-background-color)); }
+.stok svg { width:9px; height:9px; fill:none; stroke:currentColor; stroke-width:3.4; }
+.step.on .stok { box-shadow:0 0 0 2px var(--df-card); }
+.stico { position:relative; display:inline-flex; color: var(--df-sec); --mdc-icon-size:21px; }
+.stico .stok { right:-5px; bottom:-5px; }
+.step.mini { padding:7px 9px; transition: background-color .18s ease; }
+.step.mini:hover { background: color-mix(in srgb, var(--df-card) 70%, transparent); }
+.step { transition: background-color .18s ease, padding .18s ease; }
+.dfname b { font-weight:700; }
+.dfname { font-weight:400; } /* TX-1 (rule 31): the name as a logo: D and F heavier, the rest regular, in every header */
+@media (min-width: 701px) {
+  .toolbar { flex-wrap:nowrap; }
+  .toolbar > * { flex:none; }
+  .toolbar > .rguide { flex:1 1 auto; }
+  .steps { flex-wrap:nowrap; }
+  .rguide .rgt b, .rguide .rgt small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rguide .btn { flex:none; white-space:nowrap; }
+}
 /* 0.14.9.14: one status style: icon + text on one line, no background. */
 .stat { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:500; white-space:nowrap; color: var(--df-sec); }
 .stat svg, .stat .stati { width:16px; height:16px; flex:none; }
@@ -389,19 +432,7 @@ header.cut .tabsall { display:flex; }
 .stat .stati { border-radius:50%; border:2px solid currentColor; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:700; }
 .stat.ok { color: var(--df-ok); } .stat.warn { color:#b45309; } .stat.tp { color: var(--st-todo); }
 .grabbed { display:inline-flex; align-items:center; gap:12px; min-height:36px; }
-.placing { display:flex; align-items:center; gap:10px; font-size:13px; color:#fff; background: var(--df-primary); border-radius:8px; padding:5px 6px 5px 12px; }
-.placing button { border:0; background:#fff; color: var(--df-primary); border-radius:6px; padding:5px 10px; font-size:12px; font-weight:500; cursor:pointer; }
-.placing label { display:flex; align-items:center; gap:4px; font-size:12px; }
-.guide { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin: 8px 0 0 16px; /* 0.15 #14: the plan area's side spacing */ padding:8px 12px; border-radius:12px; background: color-mix(in srgb, var(--df-primary) 8%, var(--df-card)); border:1px solid color-mix(in srgb, var(--df-primary) 25%, transparent); }
-.guide.open { align-items:flex-start; padding:10px 14px; }
-.guide .guidetog { margin-left:auto; color: var(--df-primary); }
-.guide .badge { width:28px; height:28px; border-radius:50%; background: var(--df-primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; flex:none; }
-.guide .badge.done { background: var(--df-ok); }
-.guide .txt { flex: 1 1 360px; min-width:0; display:flex; flex-direction:column; gap:3px; }
-.guide .t1 { font-size:14px; font-weight:500; }
-.guide .t2 { font-size:13px; line-height:1.45; }
-.guide .t3 { font-size:12px; line-height:1.4; color: var(--df-sec); }
-.guide .acts { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.rguide .rgq { display:flex; align-items:center; gap:4px; font-size:12px; color: var(--df-sec); white-space:nowrap; }
 .btn { border:1px solid var(--df-div); background: var(--df-card); border-radius:8px; padding:7px 12px; font-size:13px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
 .btn:hover { background: var(--df-hover); }
 .btn.primary { border:0; background: var(--df-primary); color:#fff; font-weight:500; }
@@ -587,6 +618,137 @@ main { flex:1; min-height:0; display:flex; gap:12px; padding:12px 0 12px 16px; o
 .insp .iico { width:40px; height:40px; border-radius:10px; background: color-mix(in srgb, var(--df-sec) 12%, transparent); display:flex; align-items:center; justify-content:center; flex:none; --mdc-icon-size:22px; }
 .insp .ihd .nm { font-size:16px; font-weight:600; }
 .insp .ichips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+/* 0.15.2 Inspector header v2 */
+.insp .roomchip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px 2px 6px; border-radius:999px; border:1px solid color-mix(in srgb, var(--rc) 55%, var(--df-div)); background: color-mix(in srgb, var(--rc) 14%, var(--df-card)); color: var(--primary-text-color); font:inherit; font-size:12px; cursor:pointer; }
+.insp .roomchip ha-icon { --mdc-icon-size:15px; color: var(--rc); }
+.insp .roomchip.on { box-shadow: 0 0 0 2px var(--rc); }
+.insp .ibrand { font-size:12px; color: var(--df-sec); }
+.insp .ictx { flex-basis:100%; font-size:12.5px; color: var(--df-sec); }
+.insp .whatchip { margin-left:6px; padding:1px 8px; border-radius:999px; border:1px solid var(--df-div); background: var(--df-hover); color: var(--df-sec); font:inherit; font-size:11.5px; cursor:pointer; vertical-align:middle; }
+.insp .nm + .whatchip, .insp .nmin + .whatchip { margin-top:4px; }
+.insp .ilabel { margin:10px 2px 2px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); }
+.insp .isec.prtsec .isi ha-icon { color: var(--df-parts); }
+.insp .prt { display:flex; align-items:center; gap:10px; padding:6px 0; border-bottom:1px solid var(--df-div); }
+.insp .prt .pico { --mdc-icon-size:18px; color: var(--df-parts); flex:none; }
+.insp .prt .pmain { flex:1; min-width:0; display:flex; flex-direction:column; }
+.insp .prt .pnm { font-size:13px; font-weight:500; display:flex; align-items:center; gap:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.insp .prt .pmain small { font-size:12px; color: var(--df-sec); }
+.insp .prt .pok { --mdc-icon-size:16px; color: var(--success-color, #43a047); flex:none; }
+.insp .prt .pdot { width:9px; height:9px; border-radius:50%; background: var(--warning-color, #ffa000); flex:none; margin:0 3px; }
+.insp .prt .link { font-size:12.5px; }
+.insp .pmore { font-size:12.5px; margin-top:4px; }
+.insp .pfoot { display:flex; flex-direction:column; align-items:stretch; gap:10px; margin-top:10px; }
+.insp .pfoot .btn.pwide { justify-content:center; display:inline-flex; align-items:center; gap:6px; --mdc-icon-size:16px; }
+.insp .pfoot .psel { display:flex; align-items:center; gap:10px; }
+.insp .prt .btn.sm { padding:3px 12px; font-size:12.5px; min-height:0; }
+.insp .prt .pck { width:16px; height:16px; margin:0; flex:none; }
+.insp .prt .pico.ico { width:32px; height:32px; border-radius:8px; justify-content:center; align-items:center; background: var(--df-hover, rgba(127,127,127,.12)); }
+.insp .prt { min-height:44px; } .insp .prt .pnm { min-height:22px; }
+/* 0.15.11: one action at the bottom of a card (and in Device parts): icon + red label, a grey line under it */
+.iactw { display:flex; flex-direction:column; align-items:flex-start; gap:1px; }
+.iact { background:none; border:0; padding:4px 0; margin:0; color: var(--error-color, #b3261e); display:inline-flex; align-items:center; gap:8px; font:inherit; font-size:14px; cursor:pointer; --mdc-icon-size:18px; }
+.iact:hover span, .iact:focus-visible span { text-decoration:underline; }
+.iactn { color: var(--df-sec); font-size:12px; line-height:1.4; margin-left:26px; }
+b.nm { font-weight:500; color: var(--primary-text-color); } /* 0.15.12: a name in a sentence */
+.qgft .qgabout { padding:0; min-height:0; font:inherit; color:inherit; text-decoration:underline dotted; }
+.rsabout { display:flex; flex-direction:column; gap:4px; border-top:1px solid var(--divider-color); padding-top:12px; margin:8px 0 4px; }
+.rsabout small { color: var(--df-sec); }
+.insp .ift.ift1 { display:block; }
+/* 0.15.4 device identification */
+.insp .iddot { display:inline-block; width:7px; height:7px; border-radius:50%; background: var(--df-primary); margin-right:5px; vertical-align:1px; flex:none; }
+.insp .idwhy { margin-top:6px; padding:8px 10px; border:1px solid var(--df-div); border-radius:10px; background: var(--df-card); font-size:12.5px; display:flex; flex-direction:column; gap:3px; }
+.insp .idwh { display:flex; align-items:center; gap:8px; margin-bottom:2px; }
+.idconf { font-size:11px; padding:1px 7px; border-radius:999px; }
+.idconf.ok { color: var(--df-ok); background: var(--df-ok-tint); }
+.idconf.warn { color: var(--df-warn); background: color-mix(in srgb, var(--df-warn) 12%, var(--df-card)); }
+.idconf.off { color: var(--df-sec); background: var(--df-hover); }
+.insp .idr { display:flex; align-items:center; gap:6px; --mdc-icon-size:14px; }
+.insp .idr ha-icon { color: var(--df-ok); }
+.insp .idfx { color: var(--df-sec); margin-top:2px; }
+.insp .idft { display:flex; align-items:center; gap:6px; margin-top:4px; color: var(--df-sec); font-size:12px; --mdc-icon-size:14px; }
+.ipop.long { width:420px; max-width:90vw; }
+/* 0.15.8: Advanced → Identification (the review's row reused) */
+.insp .idblock { display:flex; flex-direction:column; gap:6px; padding:8px 0; border-top:1px solid var(--df-div); }
+.insp .idbh { font-weight:600; }
+.insp .idnow { display:flex; align-items:baseline; gap:8px; font-size:13px; }
+.insp .idnow > span, .insp .idsugh { color: var(--df-sec); font-size:12.5px; min-width:64px; }
+.insp .idnow small { color: var(--df-sec); }
+.insp .idrow2.insp2 { border-bottom:0; padding:2px 0; }
+.insp .idres { display:flex; align-items:center; gap:4px; font-size:12.5px; color: var(--df-sec); }
+.insp .idres svg { width:14px; height:14px; color: var(--df-ok); }
+.insp button.newbar.insb { width:100%; margin:6px 0 2px; }
+.insp .idblock.flash { animation: idflash 1.4s ease-out; border-radius:8px; }
+@keyframes idflash { 0%, 40% { background: color-mix(in srgb, var(--df-primary) 18%, transparent); } 100% { background: transparent; } }
+/* 0.15.9: the review row in the narrow Inspector: change + pill, chips, then the actions on their own line */
+.insp .idrow2.insp2 .idn { display:flex; flex-direction:column; gap:4px; }
+.insp .idrow2.insp2 .idt { display:contents; }
+.insp .idrow2.insp2 .idnm { order:1; }
+.insp .idrow2.insp2 > .idn > small { order:0; }
+.insp .idrow2.insp2 .idchips { order:2; }
+.insp .idrow2.insp2 .idacts { order:3; margin-left:0; }
+.insp .idrow2.insp2 .idwhy2 { order:4; }
+.idwhy2 .idr.alt ha-icon { color: var(--df-sec); }
+.insp .onwall { display:inline-flex; align-items:center; gap:4px; color: var(--df-ok); font-size:12.5px; }
+.insp .onwall svg { width:14px; height:14px; }
+.idex { display:flex; flex-direction:column; gap:4px; margin-top:10px; padding-top:8px; border-top:1px solid var(--df-div); }
+.ipop .idex b { display:inline; margin:0; font-size:inherit; }
+.ipop .idex .idexh { font-weight:600; font-size:13px; }
+.idex .idrow2 { border-bottom:0; padding:6px 0; }
+.idexrow { display:block; opacity:.7; pointer-events:none; } /* the real review row, as an example: greyed, inert */
+.idexl { font-size:12.5px; color: var(--df-sec); }
+.idlist { display:flex; flex-direction:column; max-height:55vh; overflow:auto; }
+/* 0.15.6 review device identification (two sections) */
+.idhead { display:flex; align-items:flex-start; gap:10px; --mdc-icon-size:22px; }
+.idhead > ha-icon { color: var(--df-primary); margin-top:2px; }
+.idhead > span { flex:1; min-width:0; display:flex; flex-direction:column; }
+.idhead h2 { margin:0; }
+.idhead small { color: var(--df-sec); font-size:12.5px; }
+.idtitle { display:flex; align-items:center; gap:6px; }
+.idsec2 { border-bottom:0; }
+.idsech2 { position:sticky; top:0; background: var(--df-card, var(--card-background-color)); z-index:1; padding:4px 0; }
+.idrow2 .idt { justify-content:space-between; }
+.idrow2 .idnm { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
+.idrow2 .idacts { display:flex; align-items:center; gap:10px; flex:none; margin-left:auto; }
+.idrow2 .idkeepb { padding:3px 10px; font-size:12.5px; min-height:0; height:auto; }
+@media (max-width: 520px) { .idrow2 .idt { display:contents; } .idrow2 .idacts { order:99; margin-left:0; } }
+.idfils { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 4px; }
+.idfil { border:1px solid var(--df-div); background: var(--df-card); color: var(--primary-text-color); border-radius:999px; padding:3px 10px; font-size:12.5px; cursor:pointer; }
+.idfil.on { background: color-mix(in srgb, var(--df-primary) 14%, var(--df-card)); border-color: var(--df-primary); color: var(--df-primary); }
+.idsec { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); margin:12px 0 2px; font-weight:600; }
+.idsech { margin:0 0 4px; }
+.idgh { font-size:12.5px; font-weight:600; margin:8px 0 0; color: var(--primary-text-color); }
+.idgh span { color: var(--df-sec); font-weight:400; }
+.idrow2 { display:flex; align-items:flex-start; gap:10px; padding:9px 0; border-bottom:1px solid var(--df-div); }
+.idrow2 .idck { padding-top:2px; }
+.idrow2 .idck input { width:18px; height:18px; accent-color: var(--df-primary); cursor:pointer; }
+.idicons { display:flex; align-items:center; gap:3px; color: var(--df-sec); --mdc-icon-size:18px; padding-top:1px; }
+.idicons .to { color: var(--df-primary); }
+.idrow2 .idn { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.idrow2 .idt { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.idrow2 small { color: var(--df-sec); font-size:12.5px; }
+.idrow2 small b { color: var(--primary-text-color); font-weight:600; }
+.idchips, .idmems { display:flex; flex-wrap:wrap; gap:5px; }
+.idchip { font-size:11.5px; padding:1px 8px; border-radius:999px; background: var(--df-hover); color: var(--df-sec); }
+.idchip.amber { color: var(--df-warn); background: color-mix(in srgb, var(--df-warn) 12%, var(--df-card)); }
+.idmem { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; padding:2px 8px; border:1px solid var(--df-div); border-radius:8px; --mdc-icon-size:15px; }
+.idmem ha-icon { color: var(--df-sec); }
+.idacts { display:flex; gap:12px; }
+.idacts .link { padding:0; font-size:12.5px; }
+.idwhy2 { display:flex; flex-direction:column; gap:3px; padding:6px 8px; border-radius:8px; background: var(--df-hover); font-size:12.5px; }
+.idwhy2 .idr { display:flex; align-items:center; gap:6px; --mdc-icon-size:14px; }
+.idwhy2 .idr ha-icon { color: var(--df-ok); flex:none; }
+.idwhy2 .link { align-self:flex-start; padding:0; font-size:12px; }
+.idconfirm { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:10px; padding:10px 12px; border-radius:10px; border:1px solid var(--df-primary); background: color-mix(in srgb, var(--df-primary) 8%, var(--df-card)); font-size:13px; }
+.idconfirm > span:not(.idcfa) { color: var(--df-sec); flex:1 1 220px; }
+.idcfa { display:flex; gap:8px; margin-left:auto; }
+.idfoot { align-items:center; }
+.idfoot .idn2 { color: var(--df-sec); font-size:12.5px; }
+.idrow { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--df-div); }
+.idrow .idn { flex:1; min-width:0; display:flex; flex-direction:column; }
+.idrow .idn small { color: var(--df-sec); font-size:12px; }
+.idrow .idn small.idfx { color: var(--df-primary); }
+.insp .prt .phere { color: var(--df-parts); font-size:11px; font-weight:600; white-space:nowrap; }
+.insp .prt .pico.ico { display:inline-flex; --mdc-icon-size:18px; }
 .insp .ichip { font-size:11.5px; padding:2px 8px; border-radius:999px; background: color-mix(in srgb, var(--df-sec) 12%, transparent); color: var(--df-sec); white-space:nowrap; }
 .insp .ichipw { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
 .insp .ichip.ok { background: color-mix(in srgb, var(--df-ok, #43a047) 16%, transparent); color: var(--df-ok, #2e7d32); }
@@ -642,7 +804,7 @@ main { flex:1; min-height:0; display:flex; gap:12px; padding:12px 0 12px 16px; o
 .insp .lclr span { font-size:12px; color: var(--df-sec); min-width:56px; text-align:right; }
 .insp .ift { border-top:1px solid var(--df-div); padding:10px 12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 header h1 { display:flex; align-items:center; gap:8px; }
-header h1 .logo { width:28px; height:28px; }
+header h1 .logo { width:32px; height:32px; }
 .plancard { flex: 1 1 auto; min-width:0; min-height:0; background: var(--df-card); border:1px solid var(--df-div); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; }
 .canvas { position:relative; flex:1 1 0; min-height:220px; background: var(--primary-background-color); border-radius:8px; overflow:hidden; }
 .viewport { position:absolute; left:50%; top:50%; transform: translate(-50%, -50%); overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; }
@@ -653,6 +815,7 @@ header h1 .logo { width:28px; height:28px; }
 .viewport.cross { cursor: crosshair; }
 .stage { position:absolute; inset:0; transform-origin:0 0; }
 .stage img { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; }
+.stage img.wallsov { image-rendering: pixelated; }
 .stage svg.ov { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
 .layer { position:absolute; inset:0; pointer-events:none; }
 .stage .houseov { position:absolute; pointer-events:none; }
@@ -675,6 +838,8 @@ header h1 .logo { width:28px; height:28px; }
 .mk.dragging { cursor: grabbing; z-index: 6; pointer-events:none; }
 .mk .count.bondc { background: var(--df-ok); }
 .mk .count.stk { background: #6b7280; }
+.mk .count.spl { left:0; right:auto; background: var(--df-parts); --mdc-icon-size:11px; } /* 0.15.10: a member of a split device */
+.lgbadge.spl { background: var(--df-parts); --mdc-icon-size:11px; }
 .mk.approx::before { content:''; position:absolute; left:50%; top:50%; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%; background: radial-gradient(circle, rgba(245,158,11,.6) 45%, rgba(245,158,11,0) 70%); pointer-events:none; }
 .mk.droptgt { z-index: 7; }
 .mk.droptgt .ring { transform: scale(1.45); transition: transform .15s; box-shadow: 0 0 0 4px var(--df-card), 0 0 0 7px var(--df-primary); }
@@ -698,10 +863,12 @@ header h1 .logo { width:28px; height:28px; }
 .details .bcount { background: var(--df-ok); color:#fff; border-radius:9px; font-size:11px; font-weight:600; padding:1px 7px; }
 .details .bcount.ph { background: var(--primary-text-color); color: var(--df-card); }
 .details .mems { display:flex; flex-direction:column; gap:2px; }
+.details .aprow { font-size:13px; padding:2px 0; } /* bond member placed apart (Network, Health) */
 .details .mem { display:flex; align-items:center; gap:8px; padding:4px 2px; border-radius:8px; }
 .details .mem .cring { width:22px; height:22px; border-radius:50%; border:2px solid var(--c1); display:flex; align-items:center; justify-content:center; --mdc-icon-size:13px; flex:none; background: var(--df-card); }
 .details .mem .link { padding:0; text-align:left; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .details .mem .mst { font-size:12px; color: var(--df-sec); white-space:nowrap; }
+.details .mem .mnm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; } /* 0.15.11: automatic bond rows */
 .details .mem .small { width:24px; height:24px; }
 .details input.nmin { font: inherit; font-size:15px; font-weight:500; border:1px solid transparent; border-radius:6px; padding:2px 4px; margin-left:-4px; width:100%; background:transparent; color: inherit; box-sizing:border-box; }
 .details input.nmin:hover, .details input.nmin:focus { border-color: var(--df-div); background: var(--df-card); outline:none; }
@@ -757,9 +924,18 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .lsec { display:flex; flex-direction:column; gap:6px; border:1px solid color-mix(in srgb, #f59e0b 45%, transparent); background: color-mix(in srgb, #f59e0b 8%, var(--df-card)); border-radius:10px; padding:8px 10px; }
 .details .lsec .lh { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:500; }
 .details .lsec .lh small { font-weight:400; color: var(--df-sec); margin-left:auto; }
-.details .lchips { display:flex; flex-wrap:wrap; gap:4px; }
-.details .lchips button { border:1px solid var(--df-div); background: var(--df-card); color: inherit; border-radius:14px; padding:3px 10px; font: inherit; font-size:12px; cursor:pointer; }
-.details .lchips button.on { border-color:#f59e0b; background: color-mix(in srgb, #f59e0b 22%, var(--df-card)); font-weight:500; }
+:is(.details, .dwsugb) .lchips { display:flex; flex-wrap:wrap; gap:4px; }
+:is(.details, .dwsugb) .lchips button { border:1px solid var(--df-div); background: var(--df-card); color: inherit; border-radius:14px; padding:3px 10px; font: inherit; font-size:12px; cursor:pointer; }
+:is(.details, .dwsugb) .lchips button.on { border-color:#f59e0b; background: color-mix(in srgb, #f59e0b 22%, var(--df-card)); font-weight:500; }
+/* 0.15.17: the opening's card (openings design v1) */
+.dwpv { margin:0 0 8px; } .dwpv .dwptabs { margin-bottom:6px; } .dwprev { width:100%; height:auto; display:block; }
+.dwfld { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 4px; } .dwfld > span { font-size:12px; color:var(--df-sec); min-width:72px; }
+.dwfld select { font:inherit; font-size:13px; padding:3px 6px; border-radius:6px; border:1px solid var(--df-div); background:var(--df-card); color:inherit; }
+.dwmvs { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:6px; }
+.dwmv { display:flex; flex-direction:column; align-items:center; gap:2px; padding:4px; border:1px solid var(--df-div); border-radius:8px; background:var(--df-card); color:inherit; font:inherit; cursor:pointer; }
+.dwmv.on { border-color:#f59e0b; background: color-mix(in srgb, #f59e0b 14%, var(--df-card)); } .dwmv small { font-size:11px; }
+.optl { display:block; width:auto; height:auto; }
+.dwchk { display:flex; align-items:center; gap:6px; font-size:13px; }
 .details .lsz { display:flex; gap:8px; align-items:center; font-size:12px; color: var(--df-sec); flex-wrap:wrap; }
 .details .lsz input { width:64px; font: inherit; font-size:13px; border:1px solid var(--df-div); border-radius:6px; padding:4px 6px; background: var(--df-card); color: var(--primary-text-color); }
 .ovbtn ha-icon { --mdc-icon-size: 22px; display:flex; }
@@ -792,11 +968,14 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .pin.dim { opacity:.75; pointer-events:none; }
 .ghost { position:absolute; display:flex; align-items:center; gap:6px; pointer-events:none; transform: translate(-12px,-12px); }
 .ghost .c { width:24px; height:24px; border-radius:50%; border:2.5px dashed var(--df-primary); background: color-mix(in srgb, var(--df-card) 80%, transparent); }
+.ghost.gpin svg { width:14px; height:14px; } .ghost.gpin { transform: translate(-50%, -50%); gap:2px; font-size:12px; font-weight:500; color: var(--df-primary); background: var(--df-card); border:1.5px solid var(--df-primary); border-radius:12px; padding:3px 8px 3px 4px; white-space:nowrap; opacity:.92; }
 .ghost .n { font-size:12px; background: var(--df-primary); color:#fff; padding:2px 7px; border-radius:6px; white-space:nowrap; }
-.mh { position:absolute; width:26px; height:26px; margin:-13px 0 0 -13px; border-radius:50%; border:3px solid #c2410c; background: rgba(255,255,255,.8); pointer-events:auto; cursor:grab; touch-action:none; }
+.mh { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; border:3px solid #c2410c; background:#fff; /* O-17: one handle */ pointer-events:auto; cursor:grab; touch-action:none; }
 .mbox { position:absolute; transform: translate(-50%, -135%); display:flex; align-items:center; gap:8px; background:#c2410c; color:#fff; padding:6px 10px; border-radius:8px; white-space:nowrap; pointer-events:auto; box-shadow:0 2px 8px rgba(0,0,0,.25); font-size:13px; }
 .mbox input { width:64px; border:0; border-radius:6px; padding:5px 6px; font: inherit; color:#1c1c1c; background:#fff; color-scheme: light; }
 .mbox input::placeholder { color:#8a8f94; }
+.mbox .mhint { opacity:.85; font-size:12px; }
+.mbox.dwbox { pointer-events:none; }
 .mbox .x { background:transparent; color:#fff; padding:2px 4px; font-size:15px; line-height:1; }
 .mbox button { border:0; background:#fff; color:#9a3412; border-radius:6px; padding:5px 10px; font-size:12px; font-weight:500; cursor:pointer; }
 .mbox .lk { background:transparent; color:#fff; text-decoration:underline; padding:0; }
@@ -845,6 +1024,8 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .pin.fade { opacity:.3; pointer-events:none; }
 .pin.lbl { background:transparent; border:0; box-shadow:none; padding:0; font-weight:500; color: var(--primary-text-color); text-shadow: 0 0 3px var(--df-card), 0 0 3px var(--df-card), 0 0 2px var(--df-card); transform: translate(-50%, -50%); }
 .mk.fade { opacity:.2; pointer-events:none; }
+.mk.fade.dwf, .pici.fade.dwf { opacity:.6; } /* 0.15.15 (D-13): Doors & windows: its devices faded only a bit */
+.igone { color: var(--df-warn, #b26a00); }
 .mk.missing .ring { border-color: var(--df-sec); border-style: dotted; color: var(--df-sec); font-weight:700; }
 .rh { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; border:2.5px solid var(--df-primary); background: var(--df-card); pointer-events:auto; cursor:grab; touch-action:none; z-index:3; }
 .reflbl.edit { pointer-events:auto; cursor:pointer; border:1px solid color-mix(in srgb, var(--df-primary) 50%, transparent); }
@@ -862,7 +1043,7 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .zoom span { min-width:44px; text-align:center; color: var(--primary-text-color); }
 .side { flex: 0 0 360px; min-width: 0; min-height:0; background: var(--df-card); border:1px solid var(--df-div); border-radius:12px; display:flex; flex-direction:column; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; }
 .lmwrap.nomenu { width:34px; flex:none; } /* keeps the row's columns in line without a ⋮ */
-.restartbar { margin:0 16px 8px; padding:8px 12px; border:1px solid var(--df-div); border-radius:10px; background: var(--df-card); }
+.restartbar { margin:0 16px 8px; padding:8px 12px; border:1px solid var(--df-div); border-radius:10px; background: var(--df-card); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .sidehead { padding:12px 14px 4px; display:flex; flex-direction:column; gap:2px; }
 .sidehead h2 { margin:0; font-size:16px; font-weight:500; display:flex; align-items:baseline; gap:8px; }
 .sidehead p { margin:0; font-size:12px; color: var(--df-sec); line-height:1.4; }
@@ -928,10 +1109,131 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .details .sub { font-size:12px; color: var(--df-sec); margin-top:2px; }
 .details .acts { display:flex; flex-wrap:wrap; gap:6px; }
 .stage svg.ov line.she { pointer-events: stroke; cursor: move; touch-action:none; }
+.stage svg.ov line.opl { pointer-events: stroke; cursor: pointer; }
+.stage svg.ov rect.opl { pointer-events: all; fill: transparent; stroke: none; cursor: pointer; } /* OB-5: a drawn opening's whole drawing */
+.dwprops { display:flex; flex-direction:column; gap:6px; margin:0 12px 8px; padding:6px; border-radius:0 0 8px 8px; background: var(--df-tint); } /* 0.15.15 (D-15, D-19): the notice's groups, under it, in its tint */
+.dwprop { display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--divider-color); border-radius:10px; background: var(--card-background-color); }
+.dwprop .dwpi { display:inline-flex; color: var(--secondary-text-color); --mdc-icon-size:20px; }
+.dwprop .dwpt { flex:1; min-width:0; display:flex; flex-direction:column; }
+.dwprop .dwpt b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dwprop .dwpt small { color: var(--secondary-text-color); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* 0.15.14 (D-9): suggestions by opening */
+.dwpg { display:flex; flex-direction:column; gap:0; padding:0 0 6px; border-radius:8px; background: var(--df-card); overflow:hidden; }
+.dwpgh, .dwpd { display:flex; align-items:center; gap:8px; min-width:0; }
+/* 0.15.21 (S-1): an opened suggestion and an opening's devices in groups */
+button.dwpgh { width:100%; border:0; font:inherit; color:inherit; text-align:left; cursor:pointer; }
+.dwpg.on { box-shadow: 0 0 0 1.5px var(--df-primary); }
+.dwsugb { padding:8px 10px 0; display:flex; flex-direction:column; gap:6px; }
+.dwgrps { display:flex; flex-direction:column; gap:6px; }
+.dwgrp { border-radius:8px; background: color-mix(in srgb, var(--df-sec) 6%, var(--df-card)); padding:6px; border:1.5px solid transparent; }
+.dwgrp.over { border-color: var(--df-primary); }
+.dwgrp.pool { border-style:dashed; border-color: var(--df-div); background: transparent; }
+.dwgh { display:flex; align-items:center; gap:8px; font-size:13px; padding:0 2px 4px; }
+.dwgh b { font-weight:500; }
+.dwgh .dwpi { display:inline-flex; color: var(--df-primary); --mdc-icon-size:18px; }
+.dwgrp > .lchips { margin:0 2px 6px; }
+.dwgr { background: var(--df-card); border-radius:6px; padding:2px 4px; margin-top:4px; }
+.dwgr .grip { cursor:grab; color: var(--df-sec); display:inline-flex; --mdc-icon-size:18px; }
+.dwside { font-weight:500; color: var(--primary-text-color); }
+.dwgr .small { width:26px; min-width:26px; height:28px; padding:0; }
+.dwgr .dwdm { flex:1; min-width:0; }
+.dwgr .grip { width:14px; }
+.dwarr { --mdc-icon-size:16px; }
+.dwarr[disabled] { opacity:.3; }
+.dwgempty { margin:2px 4px; font-size:12px; color: var(--df-sec); }
+.dwswap { font-size:12px; }
+.dwok1 { display:flex; align-items:center; gap:8px; justify-content:space-between; margin:6px 0; padding:6px 8px; border-radius:8px; background: color-mix(in srgb, #f59e0b 12%, var(--df-card)); }
+.dwpgh { padding:6px 10px; background: color-mix(in srgb, var(--df-primary) 8%, var(--df-card)); }
+.dwpgh b { flex:1; min-width:0; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dwpn { color: var(--df-sec); font-size:12px; white-space:nowrap; }
+.dwpd, .dwpnote, .dwpb { margin-left:10px; margin-right:10px; }
+.dwpgh .dwpi { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:8px; background: var(--df-tint); color: var(--df-primary); --mdc-icon-size:18px; }
+.dwpd { padding:2px 0; }
+.dwpd .ico.av { width:28px; height:28px; }
+.dwpg .dwpt { flex:1; min-width:0; display:flex; flex-direction:column; }
+.dwpg .dwpt b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dwpg .dwpt small { color: var(--secondary-text-color); font-size:12px; }
+.dwpnote { margin:4px 0 0; font-size:12px; color: var(--secondary-text-color); }
+.dwpb { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin-top:4px; }
+.nbchev { --mdc-icon-size:20px; color: var(--df-sec); display:inline-flex; }
+/* D-2: recommended openings first; "+ Its opening" */
+.dwchip.rec { border-color: color-mix(in srgb, var(--df-primary) 55%, var(--divider-color)); font-weight:500; }
+.dwchip.add { border-style:dashed; color: var(--df-primary); }
+/* D-8: what was just connected flashes green; the drop target and "New opening here" while dragging */
+@keyframes dwfl { 0% { background: color-mix(in srgb, var(--df-ok, #2e7d32) 28%, transparent); } 100% { background: transparent; } }
+.dwfl { animation: dwfl 1.5s ease-out; }
+@keyframes dwfll { 0%, 60% { stroke-opacity:.55; } 100% { stroke-opacity:0; } }
+.stage svg.ov line.dwflash { animation: dwfll 1.5s ease-out forwards; }
+.dwlab.dwnewat { background: var(--df-card); color: var(--df-primary); border:1.5px dashed var(--df-primary); margin-top:0; }
+.ohd.dwdiv { border-color:#2e7d32; border-radius:3px; width:10px; height:18px; margin:-9px 0 0 -5px; cursor:ew-resize; }
+.lgln { flex:none; width:auto; height:auto; } /* 0.15.16 (H11b): its own size (the plan's widths), not the 18 px of every svg */
+.lgbadge.dwok { background:#fff; color:#2e7d32; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+.lgbadge.dwsg { background:#fff; color: var(--df-primary); border:1px solid var(--df-primary); padding:0 6px; }
+span.lginfo { cursor:help; }
+/* 0.15.15 (H11): the other layers' swatches, as the plan draws them */
+.lgmk { width:18px; height:18px; border-radius:50%; border:2px solid var(--df-sec); background: var(--df-card); opacity:.6; flex:none; display:inline-flex; align-items:center; justify-content:center; color: var(--df-sec); --mdc-icon-size:11px; box-sizing:border-box; }
+.dft { font-weight:600; color:inherit; } /* 0.15.16 (H14, rule 25): a DF term in a sentence */
+.link.dfgo { font:inherit; font-weight:400; padding:0; } /* a step to go to now: blue, underline on hover (.link) */
+.lgmk.ap { border:2px dashed var(--st-ap); opacity:1; } /* 0.15.16 (H11b): an approximate place, as on the plan */
+.lgwall { width:16px; height:12px; border-radius:2px; background: rgba(3,169,244,.59); flex:none; }
+.lgbadge.dwnum, .dwnum { width:16px; height:16px; border-radius:50%; background: var(--df-card); color: var(--df-primary); border:1.5px solid var(--df-primary); font-size:10px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; padding:0; box-sizing:border-box; }
+#layer .dwnum { width:22px; height:22px; font-size:12px; border-width:2px; } /* N-1: bigger on the plan */
+.dwmk { font-style:normal; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; flex:none; border-radius:50%; border:1.5px solid var(--df-primary); color: var(--df-primary); background: var(--df-card); font-size:11px; font-weight:700; margin-right:6px; box-sizing:border-box; vertical-align:middle; }
+.dwsub { font-size:12px; color: var(--secondary-text-color); padding:6px 12px 2px; }
+.dwopt { font-size:11px; font-weight:500; color: var(--secondary-text-color); border:1px solid var(--divider-color); border-radius:10px; padding:1px 8px; margin-left:6px; }
+.row.dwrow { flex-direction:column; align-items:stretch; }
+.row.dwrow .dwr1 { display:flex; align-items:center; gap:4px; min-width:0; }
+.row.dwrow .dwr1 .main { flex:1; min-width:0; }
+.dwok { color: var(--df-ok, #2e7d32); }
+.dwsug { color: var(--df-primary); font-weight:500; }
+.dwchips { display:flex; flex-wrap:wrap; gap:6px; padding:2px 12px 10px 46px; }
+.dwchip { display:inline-flex; align-items:center; gap:4px; font: inherit; font-size:12px; padding:3px 10px 3px 7px; border-radius:14px; border:1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); cursor:pointer; --mdc-icon-size:15px; }
+.dwchip:hover, .dwchip:focus-visible { border-color: var(--df-primary); color: var(--df-primary); }
+.dwchip.sug { border-color: var(--df-primary); background: color-mix(in srgb, var(--df-primary) 10%, transparent); }
+.dwadd { display:flex; align-items:center; gap:10px; padding:8px 12px; }
+.dwadd small { color: var(--secondary-text-color); }
+.dwplus { font-size:18px; font-weight:500; color: var(--df-primary); }
+.dwnew { padding: 4px 2px; }
+.dwnew p { margin: 6px 0 10px; }
+.dwnewb { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+.dwlab, .dwbdg { position:absolute; transform: translate(-50%, -50%); pointer-events:none; z-index:7; white-space:nowrap; }
+.dwlab { background: var(--df-primary); color:#fff; font-size:12px; font-weight:500; padding:3px 9px; border-radius:12px; margin-top:-22px; box-shadow:0 1px 3px rgba(0,0,0,.3); }
+.dwbdg { font-size:11px; font-weight:500; border-radius:10px; padding:1px 7px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.3); }
+.dwbdg.ok { color:#2e7d32; padding:1px 5px; }
+.dwbdg.chk { color:#b45309; border:1px solid #f59e0b; font-size:10px; padding:0 5px; } /* S-1: assigned, not confirmed */
+.dwbdg.sug { color: var(--df-primary); border:1px solid var(--df-primary); font-size:10px; padding:0 5px; } /* D-10: small, beside its opening */
+#layer .dwnum { position:absolute; transform: translate(-50%, -50%); pointer-events:none; z-index:7; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+/* D-16: a device in a step-3 list: its avatar and name open HA's more-info; ↗ its page */
+.dwdm { flex:1; min-width:0; display:flex; align-items:center; gap:8px; border:0; background:transparent; padding:2px 0; text-align:left; color:inherit; font:inherit; cursor:pointer; border-radius:6px; }
+.dwdm:hover .dwpt b, .dwdm:hover b { text-decoration: underline; }
+.dwdm .dwpt { flex:1; min-width:0; display:flex; flex-direction:column; }
+.dwdm .dwpt b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dwdm .dwpt small { color: var(--secondary-text-color); font-size:12px; }
+.dwdm .ico.av { width:28px; height:28px; flex:none; }
+.dwprt { display:flex; align-items:center; gap:6px; }
+.dwpen { background:none; border:0; padding:0; margin:0; cursor:pointer; display:inline; font:inherit; } /* 0.15.16 (D-27): inline after the name, like .wpen */
+.insp .whatchip .wpen, .dwpen .wpen { --mdc-icon-size:14px; color: var(--primary-color); margin-left:4px; vertical-align:-2px; }
+.dwren { display:inline-flex; align-items:center; gap:6px; } .dwrenin { font:inherit; font-weight:500; padding:4px 8px; border:1px solid var(--df-primary); border-radius:6px; background: var(--df-card); color: var(--primary-text-color); min-width:180px; }
+#layer .dwfind { position:absolute; width:14px; height:14px; border-radius:50%; transform: translate(-50%, -50%); background: var(--df-primary); box-shadow:0 0 0 4px color-mix(in srgb, var(--df-primary) 30%, transparent); animation: dfpulse 0.9s ease-in-out infinite alternate; pointer-events:none; } /* 0.15.16 (D-29) */
+@keyframes dfpulse { to { box-shadow:0 0 0 9px color-mix(in srgb, var(--df-primary) 10%, transparent); } }
+.dwpos { display:flex; align-items:center; gap:10px; margin:10px 0 2px; } /* 0.15.16 (D-32): same spacing as the chips */
+.dwposl { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.dwposl .dwoff { font-size:12.5px; color: var(--df-sec); }
+.dwposl small { font-size:12px; color: var(--df-sec); line-height:1.35; }
+.dwpos .btn { flex:none; display:inline-flex; align-items:center; gap:6px; }
+.dwpos .btn svg { width:16px; height:16px; }
+.dwrooms { display:flex; align-items:center; gap:6px; margin:8px 0 2px; font-size:12.5px; color: var(--df-sec); } /* D-30 */
+.dwrooms select { flex:1; min-width:0; font:inherit; color: var(--primary-text-color); background: var(--df-card); border:1px solid var(--df-div); border-radius:6px; padding:3px 4px; }
+.dwsbox { margin:2px 0 8px; } /* 0.15.16 (D-26): the Device Explorer's search field, in an opening's card */
+.dwbdg.dim { opacity:.35; }
+.ohd.dwend { border-color: var(--df-primary); }
+.ohd.dwend::before { inset:-3px; } /* 0.15.16 (D-31): a small reach, so the line between the ends can be dragged even on a short opening */
+.dwempty { color: var(--secondary-text-color); padding: 12px 16px; font-size: 13px; }
 .stage svg.ov line.she:hover { stroke: rgba(179,38,30,.25); }
-.shc { position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; background:#fff; border:2.5px solid #b3261e; cursor:grab; pointer-events:auto; touch-action:none; z-index:6; box-shadow:0 1px 3px rgba(0,0,0,.35); }
+.shc { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; border:3px solid #b3261e; cursor:grab; pointer-events:auto; touch-action:none; z-index:6; box-shadow:0 1px 3px rgba(0,0,0,.35); }
 .shp { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background: rgba(179,38,30,.85); color:#fff; font-size:13px; line-height:16px; text-align:center; cursor:copy; pointer-events:auto; touch-action:none; z-index:5; opacity:.75; }
 .shp:hover { opacity:1; }
+.shp.bent { background: var(--df-primary); } /* 0.15.2: a bent wall's handle sits on its arc */
 .she { position:absolute; width:18px; height:18px; margin:-9px 0 0 -9px; border-radius:5px; background:#b3261e; color:#fff; font-size:10px; line-height:18px; text-align:center; cursor:pointer; pointer-events:auto; z-index:5; opacity:.85; }
 .she.open { background:#2e7d32; }
 .shbox { position:absolute; z-index:20; width:290px; max-height:calc(100% - 72px); overflow:auto; background: var(--df-card); border:1px solid var(--df-div); border-radius:12px; box-shadow:0 6px 20px rgba(0,0,0,.25); padding:10px 12px; font-size:13px; display:flex; flex-direction:column; gap:8px; }
@@ -943,19 +1245,10 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .shchip { display:inline-flex; align-items:center; gap:4px; font-size:12px; padding:3px 8px; border-radius:999px; background: color-mix(in srgb, var(--df-sec) 8%, var(--df-card)); color: var(--primary-text-color); --mdc-icon-size:14px; }
 .shchip ha-icon { color: var(--df-primary); }
 .shbox .aisec { border-top:1px solid var(--df-div); } .shbox .aisech { padding:8px 0; --mdc-icon-size:18px; }
-.shbox .shacts { display:flex; gap:6px; align-items:center; border-top:1px solid var(--df-div); padding:8px 0 2px; position:sticky; bottom:-10px; background: var(--df-card); margin-bottom:-2px; }
+.shbox .shacts { display:flex; flex-wrap:wrap; gap:6px; align-items:center; border-top:1px solid var(--df-div); padding:8px 0 2px; position:sticky; bottom:-10px; background: var(--df-card); margin-bottom:-2px; }
 .shbox .shacts .btn { --mdc-icon-size:16px; padding:6px 10px; }
 /* 0.14.9.15: the shared Room connections guide */
-.cguide { display:flex; flex-direction:column; gap:8px; padding:4px 0 8px; }
-.cgrow { display:flex; align-items:center; gap:12px; }
-.cgrow svg { width:74px; height:40px; flex:none; overflow:visible; }
-.cgrow span { display:flex; flex-direction:column; } .cgrow b { font-size:13px; font-weight:600; } .cgrow small { font-size:12px; color: var(--df-sec); line-height:1.35; }
-.cguide .cga { fill: color-mix(in srgb, #8b6fc9 22%, var(--df-card)); stroke:#8b6fc9; stroke-width:1.5; }
-.cguide .cgb { fill: color-mix(in srgb, #3f9c8f 22%, var(--df-card)); stroke:#3f9c8f; stroke-width:1.5; }
-.cguide .cgo { fill: color-mix(in srgb, var(--df-primary) 35%, transparent); stroke: var(--df-primary); stroke-width:1; }
-.cguide .cgw { stroke: var(--df-sec); stroke-width:3; fill:none; }
-.cguide .cgx { stroke: var(--error-color, #b3261e); stroke-width:2; fill:none; }
-.cguide .cgarr { stroke: var(--df-primary); stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+.cguide { display:flex; flex-direction:column; gap:8px; padding:4px 0 8px; } .cguide p { margin:0; font-size:13px; line-height:1.45; color: var(--primary-text-color); }
 .cgnote { display:flex; gap:6px; align-items:flex-start; font-size:12px; color: var(--df-sec); background: color-mix(in srgb, var(--df-primary) 7%, var(--df-card)); border-radius:8px; padding:6px 8px; --mdc-icon-size:14px; }
 .cgnote ha-icon { color: var(--df-primary); flex:none; }
 .ipop.wide { width:300px; } .ipop .cguide { margin-top:8px; }
@@ -969,7 +1262,7 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .pch { border-radius:2px; cursor:nwse-resize; }
 .prh { border-radius:50%; cursor:grab; width:14px; height:14px; margin:-7px 0 0 -7px; }
 .lhd.lc { background:#fff; border:3px solid #f59e0b; cursor:move; }
-.lhd::before, .ohd::before, .ahd::before, .rh::before { content:""; position:absolute; inset:-10px; border-radius:50%; }
+.lhd::before, .ohd::before, .ahd::before, .rh::before, .mh::before, .shc::before { content:""; position:absolute; inset:-10px; border-radius:50%; }
 .pin.lbl, .mk .tip, .bx .tip { pointer-events:none; }
 .ahd { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; border:3px solid #4fa3ff; cursor:grab; pointer-events:auto; touch-action:none; z-index:6; box-shadow:0 1px 3px rgba(0,0,0,.35); }
 .ohd { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; border:3px solid #26c6da; cursor:grab; pointer-events:auto; touch-action:none; z-index:6; box-shadow:0 1px 3px rgba(0,0,0,.35); }
@@ -988,9 +1281,11 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .details .note { font-size:12px; line-height:1.4; border-radius:8px; padding:7px 9px; background: var(--primary-background-color); }
 .details select { font: inherit; font-size:13px; border:1px solid var(--df-div); border-radius:8px; padding:6px; background: var(--df-card); color: inherit; width:100%; }
 .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:var(--z-toast); display:flex; align-items:center; gap:12px; background:#1c1c1c; color:#fff; border-radius:10px; padding:10px 10px 10px 16px; font-size:14px; box-shadow:0 6px 20px rgba(0,0,0,.35); max-width: calc(100% - 32px); }
+.toast.side { left:auto; right:24px; transform:none; width:max-content; max-width:min(420px, calc(100% - 32px)); }
 .toast button { border:0; background:transparent; color:#7cc6ea; font-weight:500; cursor:pointer; padding:6px 8px; font-size:14px; }
-.modal { position:fixed; inset:0; background: rgba(0,0,0,.45); z-index:var(--z-modal); display:flex; align-items:center; justify-content:center; padding:16px; }
-.dialog { width:100%; max-width:560px; max-height: calc(100vh - 32px); overflow:auto; background: var(--df-card); border-radius:16px; box-shadow:0 12px 40px rgba(0,0,0,.3); padding:20px; display:flex; flex-direction:column; gap:12px; }
+/* 0.15.9 rule 5: a window does not move while you work in it. Its top stays where it opened, it grows downward and scrolls inside. */
+.modal { --dtop: max(16px, 8vh); position:fixed; inset:0; background: rgba(0,0,0,.45); z-index:var(--z-modal); display:flex; align-items:flex-start; justify-content:center; padding: var(--dtop) 16px 16px; }
+.dialog { width:100%; max-width:560px; max-height: calc(100vh - var(--dtop, 16px) - 16px); overflow:auto; background: var(--df-card); border-radius:16px; box-shadow:0 12px 40px rgba(0,0,0,.3); padding:20px; display:flex; flex-direction:column; gap:12px; }
 .dialog h2 { margin:0; font-size:20px; font-weight:500; }
 .dialog p { margin:0; font-size:14px; line-height:1.45; color: var(--df-sec); }
 .dialog label.f { display:flex; flex-direction:column; gap:4px; font-size:12px; color: var(--df-sec); }
@@ -1130,7 +1425,7 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 .stadd { display:flex; gap:8px; flex-wrap:wrap; padding-top:8px; }
 .stadd .btn, .stnewb { display:inline-flex; align-items:center; gap:6px; --mdc-icon-size:16px; }
 .stnewb { width:100%; justify-content:center; margin-top:12px; }
-.stform { display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:12px; background: var(--primary-background-color); margin-top:4px; }
+.stform { display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:12px; background: var(--df-hover); border:1px solid var(--df-div); margin-top:4px; }
 .stfacts { display:flex; justify-content:flex-end; gap:8px; }
 .asrow.asinfo { cursor:default; }
 .asrow.asinfo .asi, .asrow.asinfo b { color: var(--df-primary); }
@@ -1192,7 +1487,8 @@ details.box summary { font-weight:500; }
 .details .parts .link { font-size:12px; padding:0 4px; }
 .dialog.stickyacts { padding-bottom:0; }
 /* Step dialogs (wizards): fixed frame. Same top and height on every step; only the body scrolls. */
-.modal.wizm { align-items:flex-start; padding-top:max(16px, 5vh); }
+.modal.wizm { --dtop: max(16px, 5vh); }
+.modal.dwupm { --dtop: max(12px, 3vh); } /* John 12 Dec 01:17: the upgrade dialog a bit higher */
 .dialog.wiz { height:min(700px, 90vh); max-height:none; overflow:hidden; padding-bottom:0; }
 .dialog.wiz > :not(.propbody) { flex:none; }
 .dialog.wiz > .propbody { flex:1; min-height:0; overflow:auto; margin:0 -20px; padding:0 20px 12px; }
@@ -1228,7 +1524,7 @@ button.newbar ha-icon { color: var(--df-primary); }
 .fmenu { gap:8px; }
 .fmenu .fmh { display:flex; align-items:center; gap:8px; color: var(--df-primary); --mdc-icon-size:20px; }
 .fmenu .fmh b { color: var(--primary-text-color); font-size:15px; }
-.fmenu .fsel { display:flex; justify-content:space-between; border-bottom:1px solid var(--df-div); padding-bottom:6px; }
+.fmenu .fsel { display:flex; gap:10px; border-bottom:1px solid var(--df-div); padding-bottom:6px; } .fmenu .fsel .incn { margin-right:auto; }
 .fopts { display:flex; flex-direction:column; padding-bottom:52px; }
 .fopt { display:flex; align-items:center; gap:10px; border:0; background:transparent; padding:7px 4px; border-radius:8px; cursor:pointer; font: inherit; font-size:14px; color: inherit; text-align:left; --mdc-icon-size:18px; }
 .fopt:hover { background: var(--df-hover); }
@@ -1314,8 +1610,123 @@ button.newbar ha-icon { color: var(--df-primary); }
 .prog .cnt2 { color: var(--df-sec); font-weight:400; }
 .rroom .rname.wrap { white-space:normal; overflow:visible; }
 .rroom .okt { color: var(--df-ok); }
+.rroom .pint { color: var(--st-todo); } .rroom .nonet { color: var(--st-ap); }
+.pbar i.ppin { background: color-mix(in srgb, var(--st-ok) 40%, transparent); }
+/* 0.15.6: the Quick Guide (a floating window in the look of DF's panels) and What's New */
+.shbox.qg { position:fixed; z-index:30; width:520px; max-width:calc(100vw - 8px); max-height:none; gap:6px; } .shbox.qg.min { width:auto; overflow:visible; } .shbox.qg.min .ast b, .shbox.qg.min .ast small { white-space:nowrap; }
+.shbox.qg .qgx { margin-left:4px; width:28px; height:28px; color: var(--df-sec); } .shbox.qg .qgx ha-icon { --mdc-icon-size:18px; } .shbox.qg .qgx svg { width:16px; height:16px; fill:none; stroke: currentColor; stroke-width:2; }
+.qgintro { margin:2px 0 0; font-size:12.5px; line-height:1.45; color: var(--df-sec); }
+.qgst { display:flex; align-items:center; gap:6px; font-size:12.5px; color: var(--primary-text-color); padding:6px 0; border-bottom:1px solid var(--df-div); --mdc-icon-size:16px; } .qgst ha-icon { color: var(--df-primary); }
+.qghd { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:12px; font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); padding:4px 11px 0; } .qghd > span:last-child { padding-left:11px; }
+.qgov { display:flex; flex-direction:column; gap:6px; }
+.qgrow { position:relative; display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:12px; align-items:start; text-align:left; width:100%; border:0; background:transparent; padding:10px; margin:0; cursor:pointer; color: var(--primary-text-color); font:inherit; border-radius:0; }
+.qgl1 { display:flex; flex-direction:column; gap:4px; min-width:0; } .qgl0 { display:flex; align-items:flex-start; gap:10px; min-width:0; }
+.qgup { position:absolute; right:8px; top:8px; display:flex; transform:rotate(180deg); } .qgup svg { width:16px; height:16px; fill:none; stroke: var(--df-sec); stroke-width:2; } .qgrow:has(.qgup) .qgw { padding-right:22px; }
+.qgact { position:relative; border:1px solid var(--df-div); border-radius:10px; }
+.qgact > .qgrow { border-radius:9px; } .qgact.open > .qgrow { border-radius:9px 9px 0 0; }
+.qgnum { position:absolute; left:-9px; top:10px; z-index:1; width:18px; height:18px; box-sizing:border-box; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:10.5px; font-weight:600; background: var(--df-card); border:1.5px solid var(--df-sec); color: var(--df-sec); }
+.qgnum.cur { background: var(--df-primary); border-color: var(--df-primary); color:#fff; }
+.qgnum.done { background: var(--df-ok); border-color: var(--df-ok); color:#fff; }
+div.qgrow { cursor:default; }
+.qgact.cur > .qgrow { background: var(--df-tint); }
+.qgdet { padding:10px; border-top:1px solid var(--df-div); display:flex; flex-direction:column; gap:8px; }
+.qgtip { font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); }
+.qgrow .qgh { display:flex; flex-direction:column; gap:2px; min-width:0; } .qgrow .qgh > b { font-size:13px; font-weight:600; display:flex; align-items:center; gap:4px; --mdc-icon-size:15px; } .qgrow .qgh > b ha-icon { color: var(--df-ok); } /* only the title: a DF term in a sentence stays in the line (rule 25) */
+.qgrow small { font-size:12px; line-height:1.4; color: var(--df-sec); }
+.qgrow .qgw { font-size:12px; line-height:1.4; color: var(--df-sec); border-left:1px solid var(--df-div); padding-left:10px; }
+.qgl { display:flex; flex-wrap:wrap; gap:4px; margin-top:2px; } .qgl i { white-space:nowrap; font-style:normal; font-size:11px; padding:1px 7px; border-radius:999px; background: color-mix(in srgb, var(--df-sec) 10%, var(--df-card)); color: var(--df-sec); } .qgl i.opt { background: var(--df-tint); color: var(--df-primary); }
+.qgrow.done { display:flex; align-items:center; gap:8px; padding:9px 10px; --mdc-icon-size:18px; } .qgrow.done > ha-icon { color: var(--df-ok); } .qgrow.done b { flex:1; font-weight:500; } .qgrow.done .qgc { font-size:12px; color: var(--df-sec); }
+.qgrow.done svg, .qgrow.qgn > span > svg { width:16px; height:16px; fill:none; stroke: var(--df-sec); stroke-width:2; flex:none; }
+.qgp { width:56px; height:34px; flex:none; overflow:visible; } .qgp.qgi { display:flex; align-items:center; justify-content:center; color: var(--df-sec); --mdc-icon-size:26px; }
+.qgp .qw { fill: color-mix(in srgb, var(--df-sec) 8%, var(--df-card)); stroke: var(--df-sec); stroke-width:3; }
+.qgp .qa { stroke: var(--df-primary); stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round; } .qgp .qd { stroke-dasharray:3 3; } .qgp .qaf { fill: var(--df-primary); }
+.qgp .qok { stroke: var(--df-ok); stroke-width:1.6; fill:none; stroke-linecap:round; } .qgp .qokc { fill: var(--df-card); stroke: var(--df-ok); stroke-width:1.8; } .qgp .qokf { fill: var(--df-ok); }
+.qgp .qno { stroke: var(--df-sec); stroke-width:1.2; stroke-dasharray:3 3; fill:none; opacity:.7; }
+.qgp .qam { fill:none; stroke: var(--st-ap, #d9a441); stroke-width:1.8; stroke-dasharray:4 3; }
+.qgp .qh { fill: var(--df-card); stroke: var(--df-primary); stroke-width:1.6; }
+.qgp .qpill { fill: var(--df-card); stroke: var(--df-primary); stroke-width:1.4; } .qgp .qsel { stroke-width:2.2; }
+.qgp .qcard { fill: var(--df-card); stroke: var(--df-sec); stroke-width:1.4; }
+.qgp .qt { stroke:none; font-size:11px; fill: var(--df-primary); text-anchor:middle; font-weight:500; }
+.qgp .q1 { fill: color-mix(in srgb, #8b6fc9 30%, var(--df-card)); stroke:#8b6fc9; stroke-width:1.2; } .qgp .q2 { fill: color-mix(in srgb, #3f9c8f 30%, var(--df-card)); stroke:#3f9c8f; stroke-width:1.2; }
+.qgp .q3 { fill: color-mix(in srgb, #d9a441 30%, var(--df-card)); stroke:#d9a441; stroke-width:1.2; } .qgp .q4 { fill: color-mix(in srgb, #d4537e 30%, var(--df-card)); stroke:#d4537e; stroke-width:1.2; }
+.qgrow2 { display:flex; align-items:center; gap:12px; } .qgrow2 > span:last-child { display:flex; flex-direction:column; min-width:0; } .qgrow2 b { font-size:13px; font-weight:600; } .qgrow2 small { font-size:12px; line-height:1.4; color: var(--df-sec); }
+.qgrow2 .qgp { width:74px; height:44px; }
+.qgconn { display:flex; flex-direction:column; border-top:1px solid var(--df-div); padding-top:8px; } .qgconn b { font-size:13px; font-weight:600; } .qgconn small { font-size:12px; color: var(--df-sec); }
+.qgfin { display:flex; align-items:center; gap:8px; font-size:13px; padding:8px 4px 2px; --mdc-icon-size:20px; } .qgfin ha-icon { color: var(--df-ok); }
+.qgft { font-size:11.5px; color: var(--df-sec); padding-top:4px; }
+/* WN-1: What's New. The announcement: the version on top stays, the list scrolls under it, Got it at the bottom */
+.modal.wnm { align-items:center; padding:12px; }
+.wnbox { position:relative; display:flex; flex-direction:column; width:min(720px, 100%); max-height:calc(100vh - 24px); background: var(--df-card); color: var(--primary-text-color); border:1px solid var(--df-div); border-radius:16px; box-shadow:0 12px 40px rgba(0,0,0,.35); overflow:hidden; }
+.wntop { display:flex; align-items:center; justify-content:space-between; padding:8px 10px 0 16px; font-size:12px; color: var(--df-sec); }
+.wnhero { text-align:center; }
+.wnhero.wnbig { padding:0 16px 12px; border-bottom:1px solid var(--df-div); }
+.wnhero.wnbig .wnname { font-size:15px; font-weight:600; }
+.wnhero.wnbig .wnver { font-size:60px; line-height:1; font-weight:700; color: var(--df-primary); letter-spacing:-.02em; margin:2px 0 4px; }
+.wnhero.wnbig .wntag { font-size:19px; font-weight:600; }
+.wnhero .wnsub { font-size:12px; color: var(--df-sec); margin-top:6px; }
+.wnscroll { flex:1 1 auto; min-height:0; overflow:auto; padding:4px 16px 24px; }
+.wnscroll h3 { font-size:20px; margin:16px 0 4px; }
+.wnit { display:grid; grid-template-columns:108px minmax(0,1fr); gap:14px; padding:12px 0; border-bottom:1px solid var(--df-div); }
+.wnpic svg { display:block; width:108px; height:72px; border-radius:8px; }
+.wnbd { position:relative; padding-bottom:2px; } .wnbd > b { font-size:14px; }
+.wnbd p, .wncb p { margin:4px 0 0; font-size:13px; color: var(--df-sec); }
+.wnbd p.wnact, .wncb p.wnact { display:flex; gap:6px; align-items:flex-start; color: var(--primary-text-color); padding-right:30px; }
+.wnact ha-icon { --mdc-icon-size:16px; flex:none; color: var(--df-sec); margin-top:1px; }
+.wnlk { display:inline-block; margin-top:6px; font-size:13px; }
+.wngd { position:absolute; right:0; bottom:0; display:flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; color: var(--df-primary); }
+.wngd:hover { background: color-mix(in srgb, var(--df-primary) 12%, transparent); } .wngd ha-icon { --mdc-icon-size:16px; }
+.wnimp { position:relative; padding:7px 34px 7px 0; } .wnimp b { display:block; font-size:13px; } .wnimp span { font-size:13px; color: var(--df-sec); }
+.wnfix { display:flex; gap:8px; align-items:flex-start; padding:5px 0; font-size:13px; color: var(--df-sec); } .wnfix ha-icon { --mdc-icon-size:15px; flex:none; margin-top:1px; }
+.wnfoot { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-top:1px solid var(--df-div); }
+.wnfl { display:flex; flex-direction:column; gap:2px; min-width:0; } .wnfl small { font-size:12px; color: var(--df-sec); }
+.wnfoot.wnfm { padding:8px 2px 2px; border-top:0; }
+.wnnotes { font-size:13px; color: var(--df-primary); text-decoration:none; } .wnnotes:hover { text-decoration:underline; }
+.wnmore { position:absolute; left:50%; bottom:40px; transform:translateX(-50%); width:32px; height:32px; border-radius:50%; border:1px solid var(--df-div); background: var(--df-card); color: var(--primary-text-color); display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.25); }
+.wnmore ha-icon { --mdc-icon-size:18px; } .wnbox.end .wnmore { display:none; }
+/* WN-1: from Settings & tools, DF's floating window, compact and folding */
+.shbox.qgnews { width:440px; }
+.wnhero.wnmini { align-self:stretch; margin:4px 0 2px; padding:10px; border-radius:10px; background: color-mix(in srgb, var(--df-primary) 10%, transparent); }
+.wnhero.wnmini .wnname { display:none; } .wnhero.wnmini .wnver { font-size:26px; font-weight:700; line-height:1.1; color: var(--df-primary); } .wnhero.wnmini .wntag { font-size:13px; font-weight:600; }
+.wnsh { display:flex; align-items:center; gap:8px; width:100%; padding:10px 2px 6px; border:0; border-top:1px solid var(--df-div); background:none; color:inherit; cursor:pointer; text-align:left; font:inherit; }
+.wnsh b { font-size:17px; } .wnsh small { flex:1; color: var(--df-sec); font-size:12px; }
+.wnsh svg, .wnrow svg { width:16px; height:16px; fill:none; stroke: var(--df-sec); stroke-width:2; }
+.wnlist { display:flex; flex-direction:column; gap:6px; padding-bottom:6px; }
+.wncard { border:1px solid var(--df-div); border-radius:10px; }
+.wnrow { display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px 7px 7px; border:0; background:none; color:inherit; cursor:pointer; text-align:left; font:inherit; }
+.wnrow b { flex:1; font-size:13px; }
+.wnico { flex:none; width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; background: color-mix(in srgb, var(--df-primary) 10%, transparent); color: var(--df-primary); } .wnico ha-icon { --mdc-icon-size:20px; }
+.wnico.wnuk { flex-direction:column; padding:8px 6px; } .wnico.wnuk i { flex:1; align-self:stretch; background:#3b6fd6; } .wnico.wnuk i + i { background:#f6d84a; }
+.wncb { position:relative; padding:0 10px 10px 53px; }
+.qgrow.qgn { grid-template-columns: 56px minmax(0, 1fr) 16px; gap:10px; align-items:center; }
+.qgref { border-top:1px solid var(--df-div); padding:10px 4px 2px; display:flex; flex-direction:column; gap:6px; } .qgref p { margin:0; font-size:12.5px; line-height:1.45; color: var(--df-sec); }
+.qgrefh { display:flex; align-items:center; gap:8px; --mdc-icon-size:20px; } .qgrefh > ha-icon { color: var(--df-sec); } .qgrefh .ast { display:flex; flex-direction:column; } .qgrefh b { font-size:13px; font-weight:600; } .qgrefh small { font-size:12px; color: var(--df-sec); } .qgrefa { display:flex; justify-content:flex-end; }
+.shbox.qg .shhd .asi { position:relative; } .shbox.qg .shhd .asi .qgdot { top:-3px; right:-3px; }
+.newbar .nbmain { flex:1; min-width:0; display:flex; align-items:center; gap:8px; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; padding:0; --mdc-icon-size:20px; } .newbar .nbmain ha-icon { color: var(--df-primary); } .newbar .nbx { flex:none; }
+.stick > .newbar + .newbar { margin-top:6px; }
+/* 0.15.9 rule 4: lines only between things. One rule for every list row, section and heading: no line after the last one,
+   and none where a footer follows (the footer draws its own). */
+:is(.insp .prt, .idrow2, .idrow, .lpsec, .row, .mrow, .fmenu .fsel, .list .grp, .appset .assec, .incsec, .rbpace2 .rbprow, .insp .ihd, .layerpop .lpophd, .ghead, .sthd, .appset .ashd, .inchd):is(:last-child, :has(+ .acts)) { border-bottom:0; }
+.rmeta.rmw { column-gap:13px; row-gap:0; overflow:hidden; } .rmeta.rmw > .rdot { position:relative; } .rmeta.rmw > .rdot::before { content:"·"; position:absolute; left:-9px; }
+.chkt { color: var(--df-primary); font-weight:500; } .rwhy { display:block; font-size:12px; line-height:1.35; color: var(--df-sec); white-space:normal; }
+.asdot { width:8px; height:8px; border-radius:50%; background: var(--df-primary); flex:none; }
+.mdiff { display:flex; align-items:center; gap:8px; font-size:13px; color: var(--df-sec); padding:0 2px; } .mdiff > span:first-child { flex:1; } .mdiff b { color: var(--primary-text-color); font-weight:500; } .mdiff.over, .mdiff.over b { font-weight:700; color: var(--primary-text-color); }
+.toolbar .guidelink { position:relative; } .qgdot { position:absolute; top:4px; right:4px; width:8px; height:8px; border-radius:50%; background: var(--df-primary); box-shadow:0 0 0 2px var(--df-card); }
+/* 0.15.6: a selected room name on the plan and its × */
+.pin.sel { border-width:2px; box-shadow:0 0 0 3px color-mix(in srgb, var(--df-primary) 28%, transparent), 0 1px 4px rgba(0,0,0,.2); z-index:3; }
+.pin .pinx { border:0; background:transparent; color: var(--df-primary); font:inherit; font-size:15px; line-height:1; padding:0 0 1px 6px; margin:0 -2px 0 2px; cursor:pointer; border-left:1px solid color-mix(in srgb, var(--df-primary) 35%, transparent); }
+.pin .pinx:hover { color: var(--error-color, #b3261e); } .pin.drag .pinx { display:none; }
+.rguide .btn { --mdc-icon-size:16px; }
+.shbox.qg .shchip { cursor:help; font-weight:500; }
+/* 0.15.5: the guide line next to the steps in Mark rooms (Auto-Shape) */
+.rguide { display:flex; align-items:center; gap:10px; min-width:0; padding-left:14px; margin-left:4px; border-left:1px solid var(--df-div); --mdc-icon-size:24px; }
+.rguide > ha-icon { color: var(--df-primary); flex:none; }
+.rguide .rgt { display:flex; flex-direction:column; line-height:1.3; min-width:0; }
+.rguide .rgt b { font-size:14px; font-weight:600; }
+.rguide .rgt small { font-size:12px; color: var(--df-sec); }
+.rguide .rgc { font-size:13px; color: var(--df-sec); white-space:nowrap; }
 .shchip { display:flex; align-items:center; gap:2px; border:1px solid var(--df-div); background: var(--df-card); border-radius:10px; padding:3px 6px; cursor:pointer; color: var(--df-sec); font-size:13px; font-weight:700; --mdc-icon-size:16px; flex:none; }
 .shchip.done { background: var(--df-ok-tint); color: var(--df-ok); border-color: transparent; }
+.shchip.todo { border-color: var(--df-primary); color: var(--df-primary); font-size:12px; font-weight:500; gap:4px; padding:3px 8px; white-space:nowrap; }
 .shchip.act { border-color: var(--df-primary); color: var(--df-primary); }
 .ihint.sugg { background: var(--df-tint); border-radius:10px; padding:8px 10px; }
 .ihint.sugg .btn { margin-top:6px; }
@@ -1323,7 +1734,6 @@ button.newbar ha-icon { color: var(--df-primary); }
   header h1 { display:none; }
   .toolbar { padding:6px 8px; }
   .step { padding:6px 9px; font-size:13px; }
-  .guide { margin:6px 0 0; }
   .ovctl.scalectl { display:none; }
   .ready small { display:none; }
 }
@@ -1377,6 +1787,10 @@ button.newbar ha-icon { color: var(--df-primary); }
 .cline .lk:hover { text-decoration: underline; }
 .lpill { font-size:12.5px; font-weight:500; color: var(--st-todo); background: color-mix(in srgb, var(--st-todo) 14%, transparent); border-radius:8px; padding:3px 8px; white-space:nowrap; }
 .allok { font-size:12.5px; color: var(--st-ok); white-space:nowrap; }
+.grp.quiet .ghead { opacity:.6; } /* R-2: a room with nothing to do */
+.chkn { color:#b45309; }
+.lgbadge.dwbdg.chk, .opbadge.chk { position:static; transform:none; }
+.dwchkrow { position:static; transform:none; margin-left:auto; }
 .grp.room > .ghead .gname b { font-weight:500; }
 .gsec .gsh { display:flex; align-items:center; padding:0 4px 0 14px; }
 .gstog { flex:1; display:flex; align-items:center; gap:8px; border:0; background:transparent; padding:8px 4px; font: inherit; font-size:13px; color: inherit; cursor:pointer; --mdc-icon-size:16px; text-align:left; }
@@ -1429,8 +1843,38 @@ button.newbar ha-icon { color: var(--df-primary); }
 .lgbadge.stk { background:#6b7280; }
 .lgbadge.phc { background: var(--primary-text-color); color: var(--df-card); }
 /* 0.14.9.11: marker guide (two groups, real markers) */
-.mkhelp { max-width:680px !important; gap:0 !important; }
-.mkgrp { display:flex; flex-direction:column; padding:8px 0 4px; }
+.mkhelp { max-width:720px !important; gap:0 !important; }
+/* MG-1: the user's own bars in step 3, and John's dialog (11 Dec 18:24) */
+.dwbarh { display:flex; align-items:center; gap:8px; margin:6px 2px 2px; font-size:12px; color: var(--df-sec); }
+.dwbarh b { flex:1; font-weight:500; text-transform:uppercase; letter-spacing:.04em; font-size:11px; }
+.dwthumb { display:inline-flex; flex:none; border-radius:6px; overflow:hidden; }
+.dwpg.bar:not(.on) { flex-direction:row; align-items:center; padding:0; }
+.dwpg.bar:not(.on) .dwpgh { flex:1; min-width:0; }
+.dwpg .dwupone { margin:0 8px 0 4px; flex:none; width:auto; min-width:0; height:28px; padding:0 12px; font-size:13px; border-radius:14px; }
+.dwpgh .dwpn .dwbdg.chk { margin-right:4px; }
+.dwupg { max-width:680px !important; gap:10px !important; padding-top:12px !important; }
+.dwuph { display:flex; align-items:center; font-size:13px; color: var(--df-sec); margin:0 0 -14px; } /* John 12 Dec 01:13: no empty top */
+.dwupg .dwupk { text-align:center; font-size:11px; letter-spacing:.08em; color: var(--df-primary); margin:0; }
+.dwupg h2 { text-align:center; font-size:22px; margin:-6px 0 -6px; }
+.dwupg .dwups { text-align:center; font-size:15px; margin:0; }
+.dwupg .dwupt { text-align:center; color: var(--primary-text-color); }
+.dwupic svg { display:block; width:100%; height:auto; border-radius:8px; }
+.dwup3 { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; text-align:center; }
+.dwup3 ha-icon { color: var(--df-primary); --mdc-icon-size:22px; }
+.dwup3 p { margin:2px 0 0; font-weight:500; color: var(--primary-text-color); font-size:13px; }
+.dwupsec { border-top:1px solid var(--df-div); padding-top:12px; display:flex; flex-direction:column; gap:6px; }
+.dwupsec .dwuph2 { font-size:16px; font-weight:500; color: var(--primary-text-color); }
+.dwupp { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin:4px 0; }
+.dwupp > div > b { display:block; font-size:13px; font-weight:500; margin-top:6px; }
+.dwupp span { display:block; font-size:12px; color: var(--df-sec); line-height:1.4; }
+.dwupok { display:flex; gap:8px; align-items:flex-start; }
+.dwupok ha-icon { color: var(--df-ok, #43a047); --mdc-icon-size:20px; flex:none; }
+.dwupok b { font-weight:500; font-size:13px; }
+@media (max-width:560px) { .dwupp, .dwup3 { grid-template-columns:1fr; } }
+
+/* 0.15.16 (D-33): both guides read in two columns where the dialog is wide enough (left, then right), one on a phone */
+.mkgrp { display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); column-gap:22px; align-items:start; padding:8px 0 4px; }
+.mkgrp > .ash, .mkgrp > .opnote { grid-column: 1 / -1; }
 .mkgrp + .mkgrp { border-top:1px solid var(--df-div); }
 .mkgrp .ash { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color: var(--df-sec); padding:4px 0 2px; }
 .mkrow { display:flex; align-items:center; gap:14px; padding:6px 0; }
@@ -1446,12 +1890,19 @@ button.newbar ha-icon { color: var(--df-primary); }
 .mkdemo.few .mk { width:22px; height:22px; margin:0 -1px; }
 .mkdemo.few .mk .ring { width:16px; height:16px; border-width:2px; --mdc-icon-size:10px; }
 .mkpair { display:flex; align-items:center; gap:2px; flex:none; }
+.mkdemo.mkspl2 { gap:2px; } .mkdemo.mkspl2 > .mkdemo { height:auto; min-width:0; } .mkspl { flex:none; } /* 0.15.11: split rows */
 .mkarr { color: var(--df-sec); font-size:14px; padding:0 2px; }
 .mkgrp.mkapp .mkrow > .mkdemo { width:96px; justify-content:center; }
 .mkgrp.mkrel .mkpair { width:220px; justify-content:flex-start; gap:4px; }
 .mkgrp.mkrel .mkdemo.few .mk { width:28px; height:28px; }
 .mkgrp.mkrel .mkdemo.few .mk .ring { width:22px; height:22px; --mdc-icon-size:13px; }
 .mkrow.selrow { padding-top:14px; }
+.mkgrp.mkrel .mkrow { flex-direction:column; align-items:flex-start; gap:6px; } /* wide pictures above their words */
+.ophelp .optop { margin:4px 0 6px; font-size:13.5px; line-height:1.45; }
+.ophelp .opnote { margin:0 0 2px; font-size:12.5px; color: var(--df-sec); }
+.mkdemo.optile { width:84px; height:38px; border-radius:6px; background:#e9e3d8; gap:4px; } /* the plan's colour, in light and dark */
+.optile .lgmk { background:#fff; }
+.optile .opbadge { position:absolute; bottom:-5px; left:50%; transform:translateX(-50%); }
 .mkphv { display:flex; flex-direction:column; align-items:center; }
 .mkphv small { font-size:11px; font-weight:600; color: var(--primary-text-color); margin-top:-2px; }
 .lgchips { display:flex; flex-wrap:wrap; gap:6px; }
@@ -1467,7 +1918,7 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .lgcard:not(.open) .lgchips { flex:1 1 auto; min-width:0; }
 .lgcard:not(.open) .lgchip { padding:3px 10px 3px 4px; }  /* 0.14.9.12: names stay when collapsed */
 /* 0.14.9.13: AI assistants */
-.aidlg { max-width:680px !important; gap:12px !important; }
+.aidlg { max-width:720px !important; gap:12px !important; }
 .aipic { display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:10px; padding:12px; border-radius:14px; background: color-mix(in srgb, var(--df-sec) 7%, var(--df-card)); }
 .aipic .aiplan { width:100%; height:auto; max-height:150px; }
 .aipic .air { stroke: color-mix(in srgb, var(--df-sec) 75%, transparent); stroke-width:3; }
@@ -1550,7 +2001,7 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .appset .asft a { color: var(--df-sec); display:flex; }
 .appset .asft a:hover { color: var(--primary-text-color); }
 /* 0.14.9.9: Device inclusion */
-.incdlg { max-width:760px !important; width:100%; }
+.incdlg { max-width:720px !important; width:100%; }
 .inchd { display:flex; align-items:center; gap:14px; padding-bottom:10px; border-bottom:1px solid var(--df-div); }
 .inchd .ast { flex:1; display:flex; flex-direction:column; }
 .inchd h2 { margin:0; }
@@ -1560,6 +2011,13 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .inch h3 { margin:0; font-size:15px; font-weight:600; color: var(--primary-text-color); }
 .inch.tog { border:0; background:transparent; padding:0; font: inherit; cursor:pointer; text-align:left; width:100%; }
 .inch.tog svg { width:16px; height:16px; color: var(--df-sec); }
+/* 0.15.7: Integrations header: the title opens / closes; count, Select all, Clear and the chevron sit beside it */
+.inch .intog { flex:1; width:auto; }
+.inch .inchev { color: var(--df-sec); }
+.inch .inchev svg { width:16px; height:16px; }
+.fmenu .fsel { gap:12px; align-items:center; }
+.fmenu .fsel .incn { font-size:12.5px; }
+.ipop .ipb { white-space: pre-line; }
 .incn { font-size:13px; color: var(--df-sec); }
 .inch .link { font-size:13px; }
 .incgrid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:6px; }
@@ -1604,7 +2062,6 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .btn:disabled { opacity:.45; cursor:default; pointer-events:none; }
 .appset .asbtns .btn:hover { background: var(--df-hover); }
 .appset .asrow.danger, .appset .asrow.danger .asi { color: var(--error-color, #b3261e); }
-.menu.flmenu .assec:last-child { border-bottom:0; }
 /* 0.14.9.10: shared dialog sections (Floor settings, Frame, Robot) */
 .fdlg .inchd, .dialog .inchd { margin-bottom:6px; }
 .fsec { padding:10px 0; border-top:1px solid var(--df-div); display:flex; flex-direction:column; gap:6px; }
@@ -1699,6 +2156,7 @@ function glueShapes(shapes, ratio, tol = 4) {
   for (const k of ids) S[k] = shapes[k].map((p) => [p[0], p[1] / ratio, ...p.slice(2)]);
   const area = (P) => P.reduce((a, p, i) => a + p[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * p[1], 0) / 2;
   const edge = (P, i) => {
+    if (Number(P[i][3])) return null;
     const A = P[i];
     const B = P[(i + 1) % P.length];
     const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
@@ -1781,7 +2239,8 @@ function glueShapes(shapes, ratio, tol = 4) {
   return { shapes: out, moved, pairs: [...pairs.values()], strips: strips.map((x) => ({ key: x.key, pts: back(x.pts) })), lines: lines.map(back) };
 }
 
-function ptInPoly(x, y, poly) {
+function ptInPoly(x, y, poly, ratio = 1) {
+  poly = dfFlatShape(poly, ratio) || [];
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i];
@@ -1815,6 +2274,362 @@ function entName(hass, e) {
   return e;
 }
 
+const dfName = () => `<span class="dfname"><b>D</b>evice <b>F</b>loorplan</span>`;
+const OP_AGLOW = '<defs><filter id="dfAGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs>';
+const OP_BOXO = '<defs><linearGradient id="dfBoxO" x1="0" y1="0" x2="1" y2="1"><stop class="dfbo0" offset="0" stop-color="#dcefff"/><stop class="dfbo1" offset="1" stop-color="#a9d3f5"/></linearGradient></defs>';
+const OPC = {
+  wood: "#a6825b", woodE: "#7d5f40", glass: "#e3ecf0", glassE: "#6c7d87", open: "#8ccbe8", openE: "#4fc3f7",
+  hinge: "#5b6368", slat: "#7c858b", boxF: "#e6e8e8", boxO: "url(#dfBoxO)", boxE: "#aab2b6", head: "#5d666b", quiet: "#bdb5a8", quietE: "#a39b8e",
+  unk: "#7d858a", gate: "#5b6368", track: "#c9c2b6", pass: "#4f7fe0", num: "#3b4a6b", alert: "#e0453a",
+};
+
+function opDraw(sp) {
+  const SZ = sp.sz || {}, L = sp.L, T = sp.T, st = sp.st || {}, out = [], into = sp.into || 1, h = sp.h === 2 ? 2 : 1;
+  const open = st.open || [], unk = !!st.unk, quiet = !!st.quiet && !unk;
+  const fo = (j) => (st.of ? Math.max(0, Math.min(1, +st.of[j] || 0)) : open[j] ? 1 : 0);
+  const glass = sp.mt === "glass";
+  const fill = () => (unk ? "none" : quiet ? OPC.quiet : glass || sp.k === "window" ? OPC.glass : OPC.wood);
+  const edge = () => (unk ? OPC.unk : quiet ? OPC.quietE : glass || sp.k === "window" ? OPC.glassE : OPC.woodE);
+  const up = (x, y) => (sp.rot ? ` transform="rotate(${r1(-sp.rot)} ${r1(x)} ${r1(y)})"` : "");
+  const arrow = (x0, x1, y) => {
+    const d = x1 > x0 ? 1 : -1, hd = Math.max(2.5, Math.abs(x1 - x0) * 0.18);
+    return `<path d="M${r1(x0)} ${r1(y)}H${r1(x1)}M${r1(x1 - d * hd)} ${r1(y - hd * 0.7)}L${r1(x1)} ${r1(y)}L${r1(x1 - d * hd)} ${r1(y + hd * 0.7)}" fill="none" stroke="${OPC.hinge}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  };
+  const dash = unk ? ' stroke-dasharray="3 2"' : "";
+  const r1 = (v) => +v.toFixed(2);
+  const leaf = (x, y, len, ang, o, th = SZ.leaf ?? Math.max(3, T * 0.28)) => `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${r1(ang)})"><rect x="0" y="${r1(-th / 2)}" width="${r1(len)}" height="${r1(th)}" rx="1.2" fill="${fill(o)}" stroke="${edge(o)}" stroke-width="1"${dash}/></g>`;
+  const dot = (x, y, r = SZ.dot ?? Math.max(2, T * 0.18), c = OPC.hinge) => `<circle cx="${r1(x)}" cy="${r1(y)}" r="${r1(r)}" fill="${c}"/>`;
+  const arcPts = (hx, len, sgn, toX) => {
+    const p = [];
+    for (let k = 0; k <= 12; k++) {
+      const a = (k / 12) * (Math.PI / 2);
+      p.push(`${r1(hx + (toX - hx) * Math.sin(a))},${r1(sgn * len * Math.cos(a))}`);
+    }
+    return `<polyline points="${p.join(" ")}" fill="none" stroke="#8d8577" stroke-width="1" stroke-dasharray="3 3"/>`;
+  };
+  if (sp.mask && sp.k !== "passage") {
+    const cap = Math.max(3, T * 0.3);
+    out.push(`<rect x="${r1(-cap / 2)}" y="${r1(-T / 2)}" width="${r1(L + cap)}" height="${r1(T)}" fill="${sp.mask.fill}"/>`);
+    out.push(`<rect x="${r1(-cap)}" y="${r1(-T / 2)}" width="${r1(cap)}" height="${r1(T)}" fill="${sp.mask.cap}"/><rect x="${r1(L)}" y="${r1(-T / 2)}" width="${r1(cap)}" height="${r1(T)}" fill="${sp.mask.cap}"/>`);
+  }
+  if (sp.maskOnly) return `<g style="stroke:none">${out.join("")}</g>`;
+  const k = sp.k, mo = sp.mo || (k === "garage" ? "up" : k === "gate" ? "swing" : "hinged"), pn = sp.pn === 2 ? 2 : 1;
+  const left = (i) => (sp.flip ? 1 - i : i);
+  const fAll = Math.max(fo(0), fo(1)), f0 = pn === 2 ? fo(left(0)) : fAll, f1 = pn === 2 ? fo(left(1)) : fAll;
+  const mis = !unk && (st.shMis || []).some(Boolean), anyAlert = !unk && !st.plain && (st.alert || (st.shAlert || []).some(Boolean) || mis);
+  if (k !== "passage" && !unk && !st.plain && !(k === "garage" && st.gp != null)) {
+    let clear = [];
+    if (mo === "sliding" && pn === 2) {
+      const w = L / 2 + L * 0.04, x0 = f0 * (L - w - L * 0.08), x1 = L - w - f1 * (L - w - L * 0.08);
+      if (f0 || f1) {
+        const a = Math.min(x0, x1), b = Math.max(x0 + w, x1 + w);
+        clear = [[0, a, Math.max(f0, f1)], [b, L, Math.max(f0, f1)]].filter(([p, q]) => q - p > 0.5);
+      }
+    } else if ((mo === "hinged" || mo === "swing") && pn === 2) clear = [f0 ? [0, L / 2, f0] : null, f1 ? [L / 2, L, f1] : null].filter(Boolean);
+    else if (fAll) clear = [[0, L, fAll]];
+    const th = Math.max(T, 6), col = st.alert ? OPC.alert : OPC.openE;
+    if (!anyAlert) for (const [p, q, f] of clear) out.push(`<rect class="opclear" x="${r1(p)}" y="${r1(-th / 2)}" width="${r1(q - p)}" height="${r1(th)}" fill="${col}" opacity="${r1(0.85 * f)}"/>`);
+  }
+  if (anyAlert && k !== "passage") {
+    const th = Math.max(T, 6);
+    let ay = -th / 2, ah = th;
+    if (k === "garage" && st.gp != null) {
+      const so = sp.out || -1, a1 = -so * (T * 0.35), a2 = so * (T / 2 + Math.max(2, T * 0.35));
+      ay = Math.min(a1, a2); ah = Math.abs(a2 - a1);
+    }
+    const g = Math.max(3, Math.min(5, th * 0.45)), rr = Math.min(ah / 2, 3);
+    if (!out.includes(OP_AGLOW)) out.unshift(OP_AGLOW);
+    out.push(`<rect x="${r1(-g)}" y="${r1(ay - g)}" width="${r1(L + 2 * g)}" height="${r1(ah + 2 * g)}" rx="${r1(rr + g)}" class="opag" fill="${OPC.alert}" opacity=".6" filter="url(#dfAGlow)"/>`);
+    out.push(`<rect x="${r1(-g)}" y="${r1(ay - g)}" width="${r1(L + 2 * g)}" height="${r1(ah + 2 * g)}" rx="${r1(rr + g)}" fill="${OPC.alert}" opacity=".35"/>`);
+    out.push(`<rect class="opclear${mis ? " opmis" : ""}" x="0" y="${r1(ay)}" width="${r1(L)}" height="${r1(ah)}" rx="${r1(rr)}" fill="${OPC.alert}" opacity=".9"/>`);
+  }
+  if (k === "passage") {
+    out.push(`<line x1="0" y1="0" x2="${r1(L)}" y2="0" stroke="${OPC.pass}" stroke-width="${r1(Math.max(2, T * 0.25))}" stroke-dasharray="0.5 6" stroke-linecap="round"/>`);
+  } else if (mo === "sliding" && pn === 1) {
+    const th = k === "gate" ? SZ.leaf ?? Math.max(2.5, T * 0.22) : k === "door" ? SZ.leaf ?? Math.max(3, T * 0.28) : SZ.pane ?? Math.max(3, T * 0.22);
+    const o = fAll > 0.5, toEnd = sp.sd === 2, x = fAll * (toEnd ? L * 0.92 : -L * 0.92), opa = r1(1 - 0.55 * fAll);
+    if (k === "gate") out.push(`<line x1="${r1(x)}" y1="0" x2="${r1(x + L)}" y2="0" stroke="${OPC.gate}" stroke-width="${r1(th)}" stroke-linecap="round" opacity="${opa}"${dash}/>`);
+    else out.push(`<g opacity="${opa}">${leaf(x, 0, L, 0, o, th)}</g>`);
+    const ay = (into >= 0 ? 1 : -1) * (T / 2 + Math.max(4, T * 0.35));
+    if (sp.arrows !== false) out.push(toEnd ? arrow(L * 0.3, L * 0.75, ay) : arrow(L * 0.7, L * 0.25, ay));
+  } else if (mo === "sliding") {
+    const w = L / 2 + L * 0.04, th = SZ.pane ?? Math.max(3, T * 0.22), y0 = -T * 0.18, y1 = T * 0.18;
+    out.push(`<line x1="0" y1="${r1(y0)}" x2="${r1(L)}" y2="${r1(y0)}" stroke="${OPC.track}"/><line x1="0" y1="${r1(y1)}" x2="${r1(L)}" y2="${r1(y1)}" stroke="${OPC.track}"/>`);
+    const o0 = f0 > 0.5, o1 = f1 > 0.5;
+    const x0 = f0 * (L - w - L * 0.08), x1 = L - w - f1 * (L - w - L * 0.08);
+    if (k === "gate") {
+      out.push(`<line x1="${r1(x0)}" y1="0" x2="${r1(x0 + w)}" y2="0" stroke="${OPC.gate}" stroke-width="${r1(th)}" stroke-linecap="round"${dash}/>`, `<line x1="${r1(x1)}" y1="0" x2="${r1(x1 + w)}" y2="0" stroke="${OPC.gate}" stroke-width="${r1(th)}" stroke-linecap="round"${dash}/>`);
+    } else {
+      out.push(leaf(x0, y0, w, 0, o0, th), leaf(x1, y1, w, 0, o1, th));
+    }
+    const ay = (into >= 0 ? 1 : -1) * (T / 2 + Math.max(4, T * 0.35));
+    if (sp.arrows !== false) out.push(arrow(L * 0.08, L * 0.4, ay), arrow(L * 0.92, L * 0.6, ay));
+  } else if (mo === "pivot") {
+    const th = SZ.pane ?? Math.max(3, T * 0.28);
+    if (fAll < 0.05) out.push(leaf(0, 0, L, 0, false, th));
+    else {
+      const d = fAll * Math.max(T * 1.4, Math.min(L * 0.35, T * 5)), x0 = L * 0.02, w = L * 0.96;
+      out.push(`<rect x="${r1(x0)}" y="${r1(-d / 2)}" width="${r1(w)}" height="${r1(d)}" rx="1.2" fill="${fill(true)}" fill-opacity=".72" stroke="${edge(true)}" stroke-width="1"${dash}/>`);
+      out.push(`<line x1="${r1(x0)}" y1="0" x2="${r1(x0 + w)}" y2="0" stroke="${edge(true)}" stroke-width="1" stroke-dasharray="3 2.5"/>`);
+    }
+    out.push(dot(0, 0), dot(L, 0));
+  } else if (k === "garage" && st.gp != null && !unk) {
+    if (!out.includes(OP_BOXO)) out.unshift(OP_BOXO);
+    const so = sp.out || -1, ex = Math.max(2, T * 0.35), yIn = -so * (T * 0.35), yOut = so * (T / 2 + ex), D = Math.abs(yOut - yIn);
+    const y0 = Math.min(yIn, yOut), p = Math.max(0, Math.min(100, st.gp)), cov = D * (1 - p / 100);
+    out.push(`<rect x="0" y="${r1(y0)}" width="${r1(L)}" height="${r1(D)}" fill="${OPC.boxO}" stroke="${OPC.boxE}" stroke-width="1"/>`);
+    if (cov > 0.05) out.push(`<rect x="0.5" y="${r1(so > 0 ? yIn : yIn - cov)}" width="${r1(L - 1)}" height="${r1(cov)}" fill="${OPC.boxF}"/>`);
+    for (let s2 = cov - 1; s2 >= 0.6; s2 -= 2.4) {
+      const y = so > 0 ? yIn + s2 : yIn - s2;
+      out.push(`<line x1="1" y1="${r1(y)}" x2="${r1(L - 1)}" y2="${r1(y)}" stroke="${OPC.slat}" stroke-width="1.2"/>`);
+    }
+    if (cov > 1 && cov < D - 0.5) out.push(`<line x1="1" y1="${r1(so > 0 ? yIn + cov : yIn - cov)}" x2="${r1(L - 1)}" y2="${r1(so > 0 ? yIn + cov : yIn - cov)}" stroke="${OPC.head}" stroke-width="1.6"/>`);
+    if (sp.pct && st.gpPct) out.push(opFix(L / 2, yOut, `<text x="0" y="${so > 0 ? 11 : -5}" font-size="9" text-anchor="middle" fill="#4d555a"${up(0, so > 0 ? 8 : -8)}>${Math.round(p)}%</text>`));
+  } else if (k === "garage") {
+    if (fAll > 0.5) out.push(`<rect x="0" y="${r1(sp.into > 0 ? T / 2 + 3 : -T / 2 - 3 - T * 0.5)}" width="${r1(L)}" height="${r1(T * 0.5)}" fill="none" stroke="#7a8388" stroke-dasharray="3 2"/>`);
+    else {
+      out.push(`<rect x="0" y="${r1(-T * 0.35)}" width="${r1(L)}" height="${r1(T * 0.7)}" fill="${unk ? "none" : OPC.boxF}" stroke="${unk ? OPC.unk : "#7a8388"}"${dash}/>`);
+      for (let x = 4; x < L - 2; x += 4) out.push(`<line x1="${x}" y1="${r1(-T * 0.3)}" x2="${x}" y2="${r1(T * 0.3)}" stroke="${OPC.slat}" stroke-width="1.2"/>`);
+    }
+  } else {
+    const win = k === "window", ang = win ? 45 : 90, sgn = into >= 0 ? 1 : -1;
+    const leaves = pn === 2 ? [[0, L / 2, 0], [L, L / 2, 1]] : [[h === 1 ? 0 : L, L, 0]];
+    leaves.forEach(([hx, len, i]) => {
+      const f = pn === 2 ? (i ? f1 : f0) : fAll, o = f > 0.5, base = hx === 0 ? 0 : 180, a = base + f * ((hx === 0 ? sgn * ang : 180 - sgn * ang) - base);
+      if (k === "gate") {
+        const ex = hx + len * Math.cos((a * Math.PI) / 180), ey = len * Math.sin((a * Math.PI) / 180);
+        out.push(`<line x1="${r1(hx)}" y1="0" x2="${r1(ex)}" y2="${r1(ey)}" stroke="${OPC.gate}" stroke-width="${r1(SZ.leaf ?? Math.max(2.5, T * 0.22))}" stroke-linecap="round"${dash}/>`);
+      } else out.push(leaf(hx, 0, len, a, o, win ? SZ.pane ?? Math.max(3, T * 0.28) : undefined));
+      if (sp.arc && !win) out.push(arcPts(hx, len, sgn, hx === 0 ? len : L - len));
+      out.push(dot(hx, 0));
+    });
+    if (!sp.lock && !win && k !== "gate" && fAll < 0.05 && pn === 1) out.push(dot(h === 1 ? L - Math.max(4, T * 0.4) : Math.max(4, T * 0.4), 0, Math.max(1, T * 0.08), "#333"));
+  }
+  if (sp.sh && k !== "passage") {
+    const so = sp.out || -1, n = sp.sh.n === 2 ? 2 : 1, D = SZ.box ?? T, gap = n === 2 ? 2 : 0;
+    for (let i = 0; i < n; i++) {
+      const bx = n === 2 ? (left(i) === 0 ? 0 : L / 2 + gap / 2) : 0, bw = n === 2 ? L / 2 - gap / 2 : L;
+      const pOpen = Math.max(0, Math.min(100, (st.shut || [])[i] ?? 100)), yIn = so * (T / 2), yOut = so * (T / 2 + D);
+      const y0 = Math.min(yIn, yOut), shUnk = unk || (st.shutUnk || [])[i];
+      if (sp.sh.t === "roller") {
+        if (!shUnk && !out.includes(OP_BOXO)) out.unshift(OP_BOXO);
+        out.push(`<rect x="${r1(bx)}" y="${r1(y0)}" width="${r1(bw)}" height="${r1(D)}" fill="${shUnk ? OPC.boxF : OPC.boxO}" stroke="${shUnk ? OPC.unk : OPC.boxE}" stroke-width="1"${shUnk ? ' stroke-dasharray="3 2"' : ""}/>`);
+        out.push(`<rect x="${r1(bx)}" y="${r1(so > 0 ? yOut : yOut - 2)}" width="${r1(bw)}" height="2" rx="1" fill="${OPC.head}"/>`);
+        if (shUnk) out.push(`<text x="${r1(bx + bw / 2)}" y="${r1((yIn + yOut) / 2 + 3.5)}" font-size="${r1(Math.max(8, D * 0.7))}" text-anchor="middle" fill="${OPC.unk}"${up(bx + bw / 2, (yIn + yOut) / 2)}>?</text>`);
+        else {
+          const cov = D * (1 - pOpen / 100);
+          if (cov > 0.05) out.push(`<rect x="${r1(bx + 0.5)}" y="${r1(so > 0 ? yOut - cov : yOut)}" width="${r1(bw - 1)}" height="${r1(cov)}" fill="${OPC.boxF}"/>`);
+          for (let s = cov - 1; s >= 0.6; s -= 2.4) {
+            const y = so > 0 ? yOut - s : yOut + s;
+            out.push(`<line x1="${r1(bx + 1)}" y1="${r1(y)}" x2="${r1(bx + bw - 1)}" y2="${r1(y)}" stroke="${OPC.slat}" stroke-width="1.2"/>`);
+          }
+          if (cov > 1 && cov < D - 0.5) out.push(`<line x1="${r1(bx + 1)}" y1="${r1(so > 0 ? yOut - cov : yOut + cov)}" x2="${r1(bx + bw - 1)}" y2="${r1(so > 0 ? yOut - cov : yOut + cov)}" stroke="${OPC.head}" stroke-width="1.6"/>`);
+        }
+      } else {
+        const closed = pOpen < 50, th = SZ.bar ?? Math.max(2.5, T * 0.2), yb = so * (T / 2 + th);
+        if (sp.sh.t === "sliding" && !shUnk) {
+          const dir = n === 2 ? (left(i) === 0 ? -1 : 1) : sp.sd === 2 ? 1 : -1;
+          out.push(`<rect x="${r1(bx + dir * bw * 0.92 * (pOpen / 100))}" y="${r1(yb - th / 2)}" width="${r1(bw)}" height="${r1(th)}" fill="${OPC.slat}"/>`);
+        } else out.push(closed ? `<rect x="${r1(bx)}" y="${r1(yb - th / 2)}" width="${r1(bw)}" height="${r1(th)}" fill="${OPC.slat}"${shUnk ? ' stroke-dasharray="3 2"' : ""}/>` : `<rect x="${r1(bx)}" y="${r1(yb - th / 2)}" width="${r1(bw * 0.2)}" height="${r1(th)}" fill="${OPC.slat}"/>`);
+      }
+      if (sp.pct && !shUnk && !sp.sh.man && sp.sh.t === "roller" && (st.shPct || [true, true])[i]) out.push(opFix(bx + bw / 2, yOut, `<text x="0" y="${so > 0 ? 11 : -5}" font-size="9" text-anchor="middle" fill="#4d555a"${up(0, so > 0 ? 8 : -8)}>${Math.round(pOpen)}%</text>`));
+      if (sp.nums && n === 2) out.push(opFix(bx + bw / 2, (yIn + yOut) / 2, `<circle cx="0" cy="0" r="6.5" fill="${OPC.num}"/><text x="0" y="3" font-size="8.5" text-anchor="middle" fill="#fff"${up(0, 0)}>${i + 1}</text>`));
+    }
+  }
+  if (sp.cv && k !== "passage") {
+    const si = -(sp.out || -1), n = sp.cv.n === 2 ? 2 : 1, dark = sp.cv.lt === "dark", th = Math.max(3, (SZ.bar ?? T * 0.2) * 1.1), y = si * (T / 2 + th * 0.9 + 1);
+    const fillC = dark ? "#59616a" : "#f2eee6", edgeC = dark ? "#3d444b" : "#b6ad9f", op = dark ? 0.95 : 0.8;
+    for (let i = 0; i < n; i++) {
+      const pOpen = Math.max(0, Math.min(100, (st.cov || [])[i] ?? 100)), shut = 1 - pOpen / 100, cUnk = unk || (st.covUnk || [])[i];
+      const half = n === 2 ? L / 2 : L, x0 = n === 2 && left(i) === 1 ? L / 2 : 0, from0 = n === 1 || left(i) === 0;
+      if (sp.cv.t === "curtain") {
+        const w = Math.max(half * 0.12, half * shut), xa = from0 ? x0 : x0 + half - w, pts = [];
+        for (let k2 = 0; k2 <= 8; k2++) pts.push(`${r1(xa + (w * k2) / 8)},${r1(y + (k2 % 2 ? th * 0.45 : -th * 0.45))}`);
+        out.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="${dark ? fillC : edgeC}" stroke-width="${r1(Math.max(1.6, th * 0.55))}" stroke-linejoin="round" opacity="${op}"${cUnk ? ' stroke-dasharray="3 2"' : ""}/>`);
+      } else {
+        const w = half * shut;
+        if (w > 0.5) out.push(`<rect x="${r1(x0 + (half - w) / 2)}" y="${r1(y - th / 2)}" width="${r1(w)}" height="${r1(th)}" rx="1" fill="${fillC}" stroke="${edgeC}" stroke-width="1" opacity="${op}"${cUnk ? ' stroke-dasharray="3 2"' : ""}/>`);
+        else out.push(`<line x1="${r1(x0 + 1)}" y1="${r1(y)}" x2="${r1(x0 + half - 1)}" y2="${r1(y)}" stroke="${edgeC}" stroke-width="1" stroke-dasharray="2 3"/>`);
+      }
+    }
+  }
+  out.push(opLockBadge(sp, L, T));
+  if (unk && !sp.sh) out.push(`<text x="${r1(L / 2)}" y="${r1(into * (T / 2 + 10) + 3)}" font-size="${r1(Math.max(9, T * 0.6))}" text-anchor="middle" fill="${OPC.unk}"${up(L / 2, into * (T / 2 + 10))}>?</text>`);
+  if (sp.nums && pn === 2 && k !== "passage" && k !== "garage") {
+    for (const i of [0, 1]) {
+      const x = left(i) === 0 ? L / 4 : (3 * L) / 4;
+      out.push(opFix(x, 0, `<circle cx="0" cy="0" r="6.5" fill="${OPC.num}"/><text x="0" y="3" font-size="8.5" text-anchor="middle" fill="#fff"${up(0, 0)}>${i + 1}</text>`));
+    }
+  }
+  return `<g style="stroke:none">${out.join("")}</g>`;
+}
+const OP_LOCK = "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
+const OP_LOCK_OPEN = "M18,1C15.24,1 13,3.24 13,6V8H4A2,2 0 0,0 2,10V20A2,2 0 0,0 4,22H16A2,2 0 0,0 18,20V10A2,2 0 0,0 16,8H15V6A3,3 0 0,1 18,3A3,3 0 0,1 21,6V8H23V6C23,3.24 20.76,1 18,1M10,13A2,2 0 0,1 12,15A2,2 0 0,1 10,17A2,2 0 0,1 8,15A2,2 0 0,1 10,13Z";
+
+function opFix(x, y, inner) {
+  return `<g transform="translate(${+x.toFixed(2)} ${+y.toFixed(2)})"><g class="opfx">${inner}</g></g>`;
+}
+
+function opLockAt(sp, L, T) {
+  const k = sp.k;
+  if (!sp.lock || (k !== "door" && k !== "gate")) return null;
+  const R = Math.max(7, Math.min(10, T * 0.55)), h = sp.h === 2 ? 2 : 1, pn = sp.pn === 2 ? 2 : 1;
+  return { cx: pn === 2 ? L / 2 : sp.lkLine ? (h === 1 ? L - R - 1 : R + 1) : h === 1 ? L + R + 1 : -R - 1, R };
+}
+
+function opLockBadge(sp, L, T) {
+  const at = opLockAt(sp, L, T);
+  if (!at) return "";
+  const r1 = (v) => +v.toFixed(2), R = at.R, cx = at.cx, cy = 0, s1 = (1.3 * R) / 24;
+  const lk = (sp.st || {}).lock, d = lk === false ? OP_LOCK_OPEN : OP_LOCK, bg = lk === true ? "#43a047" : lk === false ? "#e69500" : "#2b3238";
+  return `<g class="oplk" transform="translate(${r1(cx)} ${r1(cy)})"><g class="opfx"><circle cx="0" cy="0" r="${r1(R)}" fill="${bg}" stroke="#fff" stroke-width="${r1(Math.max(1.2, R * 0.18))}"/><path transform="rotate(${r1(-(sp.rot || 0))}) translate(${r1(-12 * s1)} ${r1(-11.5 * s1)}) scale(${r1(s1 * 1000) / 1000})" fill="#fff" d="${d}"/></g></g>`;
+}
+
+function opDrawClassic(sp) {
+  const L = sp.L, T = sp.T, st = sp.st || {}, out = [], r1 = (v) => +v.toFixed(2), k = sp.k;
+  if (k === "passage") return "";
+  const open = st.open || [], fo = (j) => (st.of ? Math.max(0, Math.min(1, +st.of[j] || 0)) : open[j] ? 1 : 0), pn = sp.pn === 2 ? 2 : 1;
+  const left = (i) => (sp.flip ? 1 - i : i), fAll = Math.max(fo(0), fo(1));
+  const bar = (x, y, w, fill, extra = "") => `<rect x="${r1(x)}" y="${r1(y - 3.5)}" width="${r1(Math.max(0, w))}" height="7" rx="3.5" fill="${fill}"${extra}/>`;
+  const glow = (x, w, col, f) => `<rect x="${r1(x - 3)}" y="-6.5" width="${r1(w + 6)}" height="13" rx="6.5" fill="${col}" opacity="${r1(0.35 * f)}"/>${bar(x, 0, w, col, ` opacity="${r1(f)}"`)}`;
+  if (st.unk) out.push(bar(0, 0, L, "none", ' stroke="rgba(255,255,255,.75)" stroke-width="2" stroke-dasharray="4 3" opacity=".6"'));
+  else {
+    const col = st.alert ? OPC.alert : OPC.openE;
+    if (pn === 2) {
+      const a = fo(left(0)), b = fo(left(1));
+      if (a) out.push(glow(0, L / 2 - 1, col, a));
+      if (b) out.push(glow(L / 2 + 1, L / 2 - 1, col, b));
+    } else if (fAll) out.push(glow(0, L, col, fAll));
+  }
+  const off = Math.max(11, T / 2 + 6), so = sp.out || -1;
+  const part = (n, i) => ({ bx: n === 2 ? (left(i) === 0 ? 0 : L / 2 + 1) : 0, bw: n === 2 ? L / 2 - 1 : L });
+  if (sp.sh) {
+    const n = sp.sh.n === 2 ? 2 : 1, y = so * off, roll = sp.sh.t === "roller";
+    for (let i = 0; i < n; i++) {
+      const { bx, bw } = part(n, i), pOpen = Math.max(0, Math.min(100, (st.shut || [])[i] ?? 100)), shut = 1 - pOpen / 100;
+      if (st.unk || (st.shutUnk || [])[i]) { out.push(bar(bx, y, bw, "none", ' stroke="rgba(255,255,255,.75)" stroke-width="2" stroke-dasharray="4 3" opacity=".6"')); continue; }
+      if ((st.shMis || [])[i]) { out.push(bar(bx, y, bw, "#ff5722", ' class="opmis" stroke="#ff7043" stroke-width="1.5"')); continue; }
+      const red = (st.shAlert || [])[i] ? ` stroke="${OPC.alert}" stroke-width="2"` : ' stroke="rgba(0,0,0,.18)" stroke-width="1"';
+      if (sp.track && shut < 0.99) out.push(bar(bx, y, bw, "none", ' stroke="rgba(255,255,255,.7)" stroke-width="1.5"'));
+      if (shut > 0.01) out.push(bar(roll ? bx + (bw * (1 - shut)) / 2 : bx, y, bw * shut, "#fff", red));
+    }
+  }
+  if (sp.cv) {
+    const n = sp.cv.n === 2 ? 2 : 1, y = -so * off, fill = sp.cv.lt === "dark" ? "#59616a" : "#fff";
+    for (let i = 0; i < n; i++) {
+      const { bx, bw } = part(n, i), pOpen = Math.max(0, Math.min(100, (st.cov || [])[i] ?? 100)), shut = 1 - pOpen / 100;
+      if ((st.covUnk || [])[i]) { out.push(bar(bx, y, bw, "none", ' stroke="rgba(255,255,255,.75)" stroke-width="2" stroke-dasharray="4 3" opacity=".6"')); continue; }
+      const from0 = n === 1 || left(i) === 0, cur = sp.cv.t === "curtain";
+      if (shut > 0.01) out.push(bar(cur ? (from0 ? bx : bx + bw * (1 - shut)) : bx + (bw * (1 - shut)) / 2, y, bw * shut, fill, ' stroke="rgba(0,0,0,.18)" stroke-width="1"'));
+    }
+  }
+  out.push(opLockBadge(sp, L, T));
+  return `<g style="stroke:none">${out.join("")}</g>`;
+}
+
+const OP_STYLES = { realistic: opDraw, classic: opDrawClassic };
+
+const OP_MOVE_MS = 350;
+function opReduced() {
+  try {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch (_e) {
+    return false;
+  }
+}
+function opTween(store, id, st, now) {
+  const v = [st.open && st.open[0] ? 1 : 0, st.open && st.open[1] ? 1 : 0, ...[0, 1].map((i) => +((st.shut || [])[i] ?? 100)), ...[0, 1].map((i) => +((st.cov || [])[i] ?? 100)), +(st.gp ?? -1)];
+  const at = (e) => {
+    const t = Math.min(1, Math.max(0, (now - e.t0) / OP_MOVE_MS)), q = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+    return e.from.map((f, i) => f + (e.to[i] - f) * q);
+  };
+  let e = store[id];
+  if (!e) e = store[id] = { from: v, to: v, t0: -1e9 };
+  else if (e.to.some((x, i) => x !== v[i])) {
+    const small = now - e.t0 >= OP_MOVE_MS && e.to.every((x, i) => (i < 2 ? x === v[i] : Math.abs(x - v[i]) <= 3));
+    e = store[id] = small ? { from: v, to: v, t0: -1e9 } : { from: opReduced() ? v : at(e), to: v, t0: now };
+  }
+  const c = at(e);
+  return { st: { ...st, of: [c[0], c[1]], shut: [c[2], c[3]], cov: [c[4], c[5]], ...(st.gp != null && e.from[6] >= 0 ? { gp: c[6] } : {}) }, moving: now - e.t0 < OP_MOVE_MS };
+}
+
+function opSizes(pxM, T, outer) {
+  const m = (v) => v * pxM * 1.5;
+  return { leaf: Math.max(3, m(outer ? 0.07 : 0.04)), pane: Math.max(3, m(0.07)), dot: Math.max(2, m(0.03)), box: Math.max(6, Math.min(T, m(0.22))), bar: Math.max(3, m(0.05)), badge: 7 };
+}
+
+function opMask(mode, kind, sampled) {
+  const win = kind === "window";
+  if (mode === "off") return null;
+  if (mode === "light") return { fill: win ? "#c9c9c6" : "#f3f1ec", cap: "#c9c9c6" };
+  if (mode === "dark") return { fill: win ? "#1f2326" : "#2b2f33", cap: "#1f2326" };
+  return sampled && sampled.fill ? sampled : { fill: win ? "#4c5459" : "#f3f1ec", cap: "#4c5459" };
+}
+
+function opLiveState(o, slots, states, alert) {
+  const nSh = o.sh ? (o.sh.n === 2 ? 2 : 1) : 0, nCv = o.cv ? (o.cv.n === 2 ? 2 : 1) : 0;
+  const st = { open: [false, false], shut: [100, 100], shutUnk: [false, false], shAlert: [false, false], shMis: [false, false], cov: [100, 100], covUnk: [false, false] };
+  if (!(o.c || []).length) {
+    st.plain = true;
+    if ((o.k === "door" || o.k === "gate") && !(o.dr || {}).outer) st.open = [true, true];
+    return st;
+  }
+  const shContact = [false, false], shHasC = [false, false];
+  st.shPct = [false, false];
+  const pos = (s) => (Number.isFinite(Number(s.attributes.current_position)) ? Number(s.attributes.current_position) : ["closed", "closing"].includes(s.state) ? 0 : 100);
+  for (const [eid, role] of o.c || []) {
+    const s = states[eid], dead = !s || ["unavailable", "unknown"].includes(s.state);
+    const sl = slots[eid] || (role === "lock" ? "l" : role === "shutter" ? "s0" : "pw"), g = sl[0], i = sl[1] === "1" ? 1 : 0;
+    if (role === "lock") {
+      if (!dead) st.lock = s.state === "locked";
+      continue;
+    }
+    if (g === "c") {
+      if (role !== "shutter") continue;
+      if (dead) st.covUnk[i] = true;
+      else st.cov[i] = pos(s);
+      continue;
+    }
+    if (g === "s") {
+      if (role === "shutter") {
+        if (dead) st.shutUnk[i] = true;
+        else {
+          st.shut[i] = pos(s);
+          st.shPct[i] = true;
+          if (st.shut[i] > 0 && alert && alert(eid)) st.shAlert[i] = true;
+        }
+      } else if (!dead) {
+        shHasC[i] = true;
+        if (s.state === "on" || s.state === "open") {
+          shContact[i] = true;
+          if (alert && alert(eid)) st.shAlertC = [...(st.shAlertC || [false, false])].map((v, j) => v || j === i);
+        }
+      }
+      continue;
+    }
+    if (dead) {
+      st.unk = true;
+      continue;
+    }
+    const on = role === "shutter" ? pos(s) > 0 || s.state === "opening" : s.state === "on" || s.state === "open";
+    if (on && alert && alert(eid)) st.alert = true;
+    if (sl === "pw") st.gp = Math.max(st.gp ?? 0, eid.startsWith("cover.") ? pos(s) : on ? 100 : 0);
+    if (sl === "pw" && eid.startsWith("cover.") && s.attributes.current_position != null) st.gpPct = true;
+    if (sl === "pw") st.open = [on || st.open[0], on || st.open[1]];
+    else st.open[i] = st.open[i] || on;
+  }
+  for (const i of [0, 1]) if (shHasC[i] && !st.shPct[i] && !st.shutUnk[i]) st.shut[i] = shContact[i] ? 100 : 0;
+  for (const i of [0, 1]) if (!st.shPct[i] && (st.shAlertC || [])[i]) st.shAlert[i] = true;
+  for (const i of [0, 1]) if (shContact[i] && st.shut[i] < 1) st.shMis[i] = true;
+  if (nSh < 2) {
+    st.shut[1] = st.shut[0];
+    st.shPct[1] = st.shPct[0];
+    st.shAlert[1] = st.shAlert[0];
+    st.shMis[1] = st.shMis[0];
+  }
+  if (nCv < 2) st.cov[1] = st.cov[0];
+  return st;
+}
 function dfRoomIcon(name) {
   const n = String(name || "").toLowerCase();
   const by = [
@@ -1826,6 +2641,974 @@ function dfRoomIcon(name) {
   const hit = by.find(([re]) => re.test(n));
   return hit ? hit[1] : "mdi:floor-plan";
 }
+
+const WHAT_ICON = {
+  "lights:light": ["mdi:lightbulb", ["light"]], "plugs_switches:plug": ["mdi:power-socket-eu", ["switch", "light"]],
+  "climate:ac": ["mdi:air-conditioner", ["climate"]], "climate:fan": ["mdi:fan", ["fan"]],
+  "appliances:air_purifier": ["mdi:air-purifier", ["fan"]], "appliances:dehumidifier": ["mdi:air-humidifier", ["humidifier"]],
+  "contacts:door": ["mdi:door", ["binary_sensor", "cover"]], "contacts:window": ["mdi:window-closed-variant", ["binary_sensor", "cover"]],
+  "covers:shutter": ["mdi:window-shutter", ["cover"]], "contacts:garage": ["mdi:garage", ["cover", "binary_sensor"]], "security:lock": ["mdi:lock", ["lock"]],
+  "motion:motion": ["mdi:motion-sensor", ["binary_sensor"]], "sensors:temp": ["mdi:thermometer", ["sensor"]],
+  "security:alarm": ["mdi:shield-home", ["alarm_control_panel"]], "safety:smoke": ["mdi:smoke-detector-variant", ["binary_sensor"]], "cameras:camera": ["mdi:cctv", ["camera"]],
+  "appliances:washer": ["mdi:washing-machine", []], "appliances:dryer": ["mdi:tumble-dryer", []], "appliances:dishwasher": ["mdi:dishwasher", []],
+  "appliances:oven": ["mdi:stove", []], "appliances:fridge": ["mdi:fridge-outline", []], "appliances:coffee": ["mdi:coffee-maker-outline", []],
+  "appliances:printer": ["mdi:printer-3d", []], "appliances:vacuum": ["mdi:robot-vacuum", ["vacuum"]], "appliances:mower": ["mdi:robot-mower", ["lawn_mower"]],
+  "media:tv": ["mdi:television", ["media_player"]], "media:speaker": ["mdi:speaker", ["media_player"]], "network:router": ["mdi:router-wireless", []],
+  "energy:meter": ["mdi:meter-electric", ["sensor"]], "energy:solar": ["mdi:solar-power", ["sensor"]], "energy:battery": ["mdi:home-battery", ["sensor"]],
+  "moving:phone": ["mdi:cellphone", []], "moving:car": ["mdi:car", []], "garden:valve": ["mdi:valve", ["valve", "switch"]], "garden:plant": ["mdi:flower", ["plant", "sensor"]],
+  "buttons:panel": ["mdi:tablet-dashboard", []], "buttons:remote": ["mdi:remote", ["event", "sensor", "binary_sensor", "button", "remote"]], "lights:wall_switch": ["mdi:light-switch", []],
+  "plugs_switches:strip": ["mdi:power-socket-eu", []], "plugs_switches:relay": ["mdi:electric-switch", ["light"]], "security:doorbell": ["mdi:doorbell-video", []],
+  "helpers:service": ["mdi:puzzle-outline", []], "helpers:room": ["mdi:home-search-outline", []], "network:bt_proxy": ["mdi:bluetooth-connect", []],
+  "network:hub": ["mdi:hub-outline", []],
+  "buttons:controller": ["mdi:tune-vertical-variant", []], "network:client": ["mdi:lan-connect", ["device_tracker"]], "appliances:printer_part": ["mdi:printer-3d-nozzle", []],
+};
+function dfWhatIcon(line, eid) {
+  const wi = line && WHAT_ICON[line];
+  return wi && !wi[1].includes(String(eid || "").split(".")[0]) ? wi[0] : null;
+}
+
+function wlSmooth(v, n) {
+  const out = v.slice();
+  for (let i = 0; i < out.length; ) {
+    let e = i;
+    while (e < out.length && out[e] === out[i]) e++;
+    if (e - i < n && i > 0 && e < out.length && out[i - 1] === out[e]) for (let k = i; k < e; k++) out[k] = out[i - 1];
+    i = e;
+  }
+  return out;
+}
+
+function wlGaps(read) {
+  const { W, H, env } = read;
+  if (!env) return [];
+  const t = Math.max(2, read.t), N = W * H, seen = new Uint8Array(N), st = new Int32Array(N), out = [];
+  for (let s = 0; s < N; s++) {
+    if (!env[s] || seen[s]) continue;
+    const comp = [];
+    let e = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+    st[e++] = s; seen[s] = 1;
+    while (e) {
+      const i = st[--e], x = i % W, y = (i / W) | 0;
+      comp.push(i);
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1]) if (j >= 0 && env[j] && !seen[j]) { seen[j] = 1; st[e++] = j; }
+    }
+    for (const hz of [true, false]) {
+      const L = hz ? x1 - x0 + 1 : y1 - y0 + 1;
+      if (L < 1.2 * t) continue;
+      const deep = new Int32Array(L), lo = new Int32Array(L).fill(1e9), hi = new Int32Array(L).fill(-1);
+      for (const i of comp) {
+        const x = i % W, y = (i / W) | 0, k = hz ? x - x0 : y - y0, q = hz ? y : x;
+        deep[k]++;
+        if (q < lo[k]) lo[k] = q;
+        if (q > hi[k]) hi[k] = q;
+      }
+      const ok = wlSmooth(Array.from(deep, (d) => d >= 0.5 * t), Math.ceil(0.5 * t));
+      for (let k = 0; k < L; ) {
+        if (!ok[k]) { k++; continue; }
+        let e2 = k, sq = 0, n = 0;
+        while (e2 < L && ok[e2]) {
+          if (hi[e2] >= 0) {
+            const V = read.open, at = (hz ? x0 : y0) + e2, c0 = Math.round((lo[e2] + hi[e2]) / 2);
+            let a0 = c0, a1 = c0;
+            const on = (q) => { const j = hz ? q * W + at : at * W + q; return (hz ? q >= 0 && q < H : q >= 0 && q < W) && !!V && (V[j] || read.wall[j]); };
+            if (on(c0)) { while (on(a0 - 1) && c0 - a0 < 3 * t) a0--; while (on(a1 + 1) && a1 - c0 < 3 * t) a1++; }
+            sq += on(c0) ? (a0 + a1) / 2 : (lo[e2] + hi[e2]) / 2;
+            n++;
+          }
+          e2++;
+        }
+        if (e2 - k >= 1.2 * t && n) {
+          const m = sq / n;
+          out.push(hz ? { x1: x0 + k, y1: m, x2: x0 + e2, y2: m, hz } : { x1: m, y1: y0 + k, x2: m, y2: y0 + e2, hz });
+        }
+        k = e2;
+      }
+    }
+  }
+  const len = (o) => Math.hypot(o.x2 - o.x1, o.y2 - o.y1);
+  out.sort((a, b) => len(b) - len(a));
+  const keep = [];
+  for (const o of out) {
+    const mx = (o.x1 + o.x2) / 2, my = (o.y1 + o.y2) / 2;
+    if (keep.some((k) => k.hz !== o.hz && mx >= Math.min(k.x1, k.x2) - t && mx <= Math.max(k.x1, k.x2) + t && my >= Math.min(k.y1, k.y2) - t && my <= Math.max(k.y1, k.y2) + t)) continue;
+    keep.push(o);
+  }
+  return keep.map(({ x1, y1, x2, y2 }) => ({ x1, y1, x2, y2 }));
+}
+
+function wlBorders(read, polys, pix) {
+  const { W, H, wall } = read, V = read.open, t = Math.max(2, read.t), reach = 2.5 * t, step = 1, out = [];
+  const inP = (x, y, P) => {
+    let c = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < ((P[j][0] - P[i][0]) * (y - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+    return c;
+  };
+  const px = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return xi >= 0 && yi >= 0 && xi < W && yi < H ? yi * W + xi : -1; };
+  for (let a = 0; a < polys.length; a++) {
+    const A = polys[a];
+    if (!A || A.length < 3) continue;
+    for (let i = 0; i < A.length; i++) {
+      const p = A[i], q = A[(i + 1) % A.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (L < t) continue;
+      const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+      let nx = -uy, ny = ux;
+      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      if (inP(mx + nx * 2, my + ny * 2, A)) { nx = -nx; ny = -ny; }
+      const hits = [];
+      for (let s = 0.5 * t; s <= L - 0.5 * t; s += step) {
+        const sx = p[0] + ux * s, sy = p[1] + uy * s;
+        let hit = -1, d = 0;
+        for (let b = a + 1; b < polys.length && hit < 0; b++) {
+          const B = polys[b];
+          if (!B || B.length < 3) continue;
+          for (let r = -t; r <= reach; r += 1) if (inP(sx + nx * r, sy + ny * r, B)) { hit = b; d = Math.max(0, r); break; }
+        }
+        if (hit < 0) { hits.push(null); continue; }
+        const c0 = Math.min(0, d / 2 - t / 2) - 1, c1 = Math.max(d, d / 2 + t / 2) + 1;
+        let nv = 0, nw = 0;
+        for (let r = c0; r <= c1; r += 1) {
+          const j = px(sx + nx * r, sy + ny * r);
+          if (j < 0) continue;
+          if (V && V[j]) nv++;
+          else if (wall[j]) nw++;
+        }
+        const what = nv >= Math.max(2, 0.4 * t) ? "door" : nw >= Math.max(2, 0.4 * t) ? "wall" : "open";
+        let off = d / 2;
+        if (what === "door") {
+          let sum = 0, cnt = 0;
+          for (let r = c0; r <= c1; r += 1) { const j = px(sx + nx * r, sy + ny * r); if (j >= 0 && V && V[j]) { sum += r; cnt++; } }
+          if (cnt) off = sum / cnt;
+        }
+        hits.push({ b: hit, s, sx, sy, mx: sx + nx * off, my: sy + ny * off, what });
+      }
+      const kinds = wlSmooth(hits.map((h) => (h ? `${h.b}:${h.what}` : "-")), Math.ceil(0.5 * t));
+      for (let k = 0; k < hits.length; ) {
+        let e = k;
+        while (e < hits.length && kinds[e] === kinds[k]) e++;
+        const [bs, what] = kinds[k].split(":");
+        const run = hits.slice(k, e).filter(Boolean);
+        if (bs !== "-" && what !== "wall" && run.length && (e - k) * step >= 1.2 * t) {
+          const f = run[0], l = run[run.length - 1];
+          const wallAt = (cx, cy) => { let n = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = px(cx + dx, cy + dy); if (j >= 0 && wall[j]) n++; } return n >= 5; };
+          const walled = what === "open" && (e - k) * step <= 5 * t && wallAt(f.mx - ux * 0.75 * t, f.my - uy * 0.75 * t) && wallAt(l.mx + ux * 0.75 * t, l.my + uy * 0.75 * t) && wlFloorDiff(pix, W, H, run.map((h) => [h.mx, h.my]), nx, ny, 1.5 * t) >= 20;
+          out.push({ a, b: +bs, kind: what === "door" || walled ? "door" : "open", x1: f.mx, y1: f.my, x2: l.mx, y2: l.my });
+        }
+        k = e;
+      }
+    }
+  }
+  return out;
+}
+
+function wlGapAt(read, x, y, gaps) {
+  const { W, H } = read, V = read.open, t = Math.max(2, read.t), N = W * H;
+  if (!V) return null;
+  let near = null, nd = 2 * t;
+  for (const g of gaps || wlGaps(read)) {
+    const dx = g.x2 - g.x1, dy = g.y2 - g.y1, L2 = dx * dx + dy * dy || 1, u = Math.max(0, Math.min(1, ((x - g.x1) * dx + (y - g.y1) * dy) / L2));
+    const d = Math.hypot(x - (g.x1 + u * dx), y - (g.y1 + u * dy));
+    if (d < nd) { nd = d; near = g; }
+  }
+  if (near) return { ...near };
+  const R = Math.round(2 * t), x0 = Math.round(x), y0 = Math.round(y);
+  let best = -1, bd = Infinity;
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+    const xx = x0 + dx, yy = y0 + dy;
+    if (xx < 0 || yy < 0 || xx >= W || yy >= H || !V[yy * W + xx] || (read.env && read.env[yy * W + xx])) continue;
+    const d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = yy * W + xx; }
+  }
+  if (best < 0) return null;
+  const lim = 12 * t, seen = new Uint8Array(N), st = new Int32Array(N);
+  let e = 0, a0 = W, b0 = H, a1 = 0, b1 = 0;
+  const bx = best % W, by = (best / W) | 0;
+  st[e++] = best; seen[best] = 1;
+  while (e) {
+    const i = st[--e], xx = i % W, yy = (i / W) | 0;
+    if (xx < a0) a0 = xx; if (xx > a1) a1 = xx; if (yy < b0) b0 = yy; if (yy > b1) b1 = yy;
+    for (const j of [xx > 0 ? i - 1 : -1, xx < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1]) {
+      if (j < 0 || !V[j] || seen[j] || (read.env && read.env[j])) continue;
+      const jx = j % W, jy = (j / W) | 0;
+      if (Math.abs(jx - bx) > lim || Math.abs(jy - by) > lim) continue;
+      seen[j] = 1; st[e++] = j;
+    }
+  }
+  const w = a1 - a0 + 1, h = b1 - b0 + 1;
+  if (Math.max(w, h) < 1.2 * t || Math.min(w, h) < 0.4 * t) return null;
+  return w >= h ? { x1: a0, y1: (b0 + b1 + 1) / 2, x2: a1 + 1, y2: (b0 + b1 + 1) / 2 } : { x1: (a0 + a1 + 1) / 2, y1: b0, x2: (a0 + a1 + 1) / 2, y2: b1 + 1 };
+}
+
+function wlFloorDiff(pix, W, H, pts, nx, ny, dist) {
+  if (!pix || !pix.d || !pts.length) return 99;
+  const sx = pix.W / W, sy = pix.H / H, r = Math.max(2, Math.round(2 * sx));
+  const med = (x, y) => {
+    const X = Math.round(x * sx), Y = Math.round(y * sy), ch = [[], [], []];
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const xx = X + dx, yy = Y + dy;
+      if (xx < 0 || yy < 0 || xx >= pix.W || yy >= pix.H) continue;
+      const i = (yy * pix.W + xx) * 4;
+      for (let c = 0; c < 3; c++) ch[c].push(pix.d[i + c]);
+    }
+    return ch.map((v) => (v.sort((a, b) => a - b), v[v.length >> 1] || 0));
+  };
+  const ds = [pts[0], pts[pts.length >> 1], pts[pts.length - 1]].map(([x, y]) => {
+    const a = med(x + nx * dist, y + ny * dist), b = med(x - nx * dist, y - ny * dist);
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  });
+  return ds.sort((a, b) => a - b)[1];
+}
+
+function wlDoorways(read) {
+  const { W, H } = read, V = read.open, env = read.env, t = Math.max(2, read.t), N = W * H;
+  if (!V) return [];
+  const seen = new Uint8Array(N), st = new Int32Array(N), out = [];
+  for (let s0 = 0; s0 < N; s0++) {
+    if (!V[s0] || (env && env[s0]) || seen[s0]) continue;
+    let e = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+    st[e++] = s0; seen[s0] = 1;
+    while (e) {
+      const i = st[--e], x = i % W, y = (i / W) | 0;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1]) if (j >= 0 && V[j] && !(env && env[j]) && !seen[j]) { seen[j] = 1; st[e++] = j; }
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (Math.max(w, h) < 1.2 * t || Math.min(w, h) < 0.4 * t) continue;
+    out.push(w >= h ? { x1: x0, y1: (y0 + y1 + 1) / 2, x2: x1 + 1, y2: (y0 + y1 + 1) / 2 } : { x1: (x0 + x1 + 1) / 2, y1: y0, x2: (x0 + x1 + 1) / 2, y2: y1 + 1 });
+  }
+  return out;
+}
+
+function wlOutside(read, polys) {
+  const { W, H, wall } = read, t = Math.max(2, read.t), reach = 2.5 * t, lines = [], outdoor = [];
+  const inP = (x, y, P) => {
+    let c = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < ((P[j][0] - P[i][0]) * (y - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+    return c;
+  };
+  const isW = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return xi >= 0 && yi >= 0 && xi < W && yi < H && wall[yi * W + xi]; };
+  polys.forEach((P, a) => {
+    if (!P || P.length < 3) return;
+    const found = [];
+    let nOut = 0, nW = 0, nAll = 0;
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i], q = P[(i + 1) % P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (L < t) continue;
+      const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+      let nx = -uy, ny = ux;
+      if (inP((p[0] + q[0]) / 2 + nx * 2, (p[1] + q[1]) / 2 + ny * 2, P)) { nx = -nx; ny = -ny; }
+      const v = [], band = [];
+      for (let s = 0; s <= L; s += 1) {
+        const sx = p[0] + ux * s, sy = p[1] + uy * s;
+        let other = false, nw = 0, r0 = -1, r1 = -1;
+        for (let r = 1; r <= reach; r++) {
+          if (polys.some((B, b) => b !== a && B && B.length >= 3 && inP(sx + nx * r, sy + ny * r, B))) { other = true; break; }
+          if (isW(sx + nx * r, sy + ny * r)) { nw++; if (r0 < 0) r0 = r; r1 = r; }
+        }
+        const c = other ? "o" : nw >= Math.max(2, 0.4 * t) ? "w" : "g";
+        nAll++;
+        if (c !== "o") { nOut++; if (c === "w") nW++; }
+        v.push(c);
+        band.push(c === "w" ? (r0 + r1) / 2 : -1);
+      }
+      const k = wlSmooth(v, Math.ceil(0.5 * t));
+      for (let s = 0; s < k.length; ) {
+        let e = s;
+        while (e < k.length && k[e] === k[s]) e++;
+        if (k[s] === "g" && e - s >= 1.5 * t && e - s <= 40 * t) {
+          const near = [];
+          for (let j = s - 1; j >= Math.max(0, s - 2 * t); j--) if (band[j] >= 0) { near.push(band[j]); break; }
+          for (let j = e; j < Math.min(band.length, e + 2 * t); j++) if (band[j] >= 0) { near.push(band[j]); break; }
+          const off = near.length ? near.reduce((x, y) => x + y, 0) / near.length : t / 2;
+          found.push({ a, x1: p[0] + ux * s + nx * off, y1: p[1] + uy * s + ny * off, x2: p[0] + ux * (e - 1) + nx * off, y2: p[1] + uy * (e - 1) + ny * off });
+        }
+        s = e;
+      }
+    }
+    if (nOut >= 0.25 * nAll && nW < 0.2 * nOut) outdoor.push(a);
+    else lines.push(...found);
+  });
+  return { lines, outdoor };
+}
+
+function wlSwing(pix, line, t) {
+  if (!pix || !pix.d) return null;
+  const { W, H, d } = pix;
+  const lum = (x, y) => {
+    x = Math.round(x); y = Math.round(y);
+    if (x < 0 || y < 0 || x >= W || y >= H) return 255;
+    const i = (y * W + x) * 4;
+    return d[i + 3] < 128 ? 255 : 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  };
+  const dx = line.x2 - line.x1, dy = line.y2 - line.y1, L = Math.hypot(dx, dy);
+  if (L < 6) return null;
+  const ux = dx / L, uy = dy / L, nx = -uy, ny = ux, T = Math.max(2, t || 4);
+  const med = (a) => { const s = a.slice().sort((p, q) => p - q); return s[s.length >> 1]; };
+  const fl = [], wl = [];
+  for (const sg of [1, -1]) for (const f of [0.2, 0.5, 0.8]) for (const k of [1.25, 1.5]) fl.push(lum(line.x1 + dx * f + sg * nx * L * k, line.y1 + dy * f + sg * ny * L * k));
+  for (const [ex, ey, s] of [[line.x1, line.y1, -1], [line.x2, line.y2, 1]]) for (const k of [1, 1.5, 2]) wl.push(lum(ex + s * ux * T * k, ey + s * uy * T * k));
+  const flm = med(fl), wlm = med(wl);
+  if (flm - wlm < 40) return null;
+  const r = Math.max(1.5, 0.25 * T), st = r / 2, thr = (flm + wlm) / 2, dark = (x, y) => {
+    for (let a = -r; a <= r; a += st) for (let b = -r; b <= r; b += st) if (lum(x + a, y + b) < thr) return true;
+    return false;
+  };
+  const sc = [];
+  for (const h of [1, 2]) for (const side of [1, -1]) {
+    const hx = h === 1 ? line.x1 : line.x2, hy = h === 1 ? line.y1 : line.y2, ox = h === 1 ? line.x2 : line.x1, oy = h === 1 ? line.y2 : line.y1;
+    const vx = side * nx, vy = side * ny;
+    let hit = 0, n = 0;
+    for (let f = 0.2; f <= 0.95; f += 0.05) { n++; if (dark(hx + vx * L * f, hy + vy * L * f)) hit++; }
+    const ax = ox - hx, ay = oy - hy;
+    for (let k = 1; k < 9; k++) {
+      const a = (k / 9) * (Math.PI / 2), c = Math.cos(a), s = Math.sin(a);
+      n++;
+      if (dark(hx + vx * L * c + ax * s, hy + vy * L * c + ay * s)) hit++;
+    }
+    sc.push({ h, side, score: hit / n });
+  }
+  sc.sort((p, q) => q.score - p.score);
+  return sc[0].score >= 0.45 && sc[0].score - sc[1].score >= 0.15 ? sc[0] : null;
+}
+const RESHAPE = { name: "Re-Shape", what: "Floorplan geometry engine", version: "1.2.0", by: "John Kotrolos", license: "Apache License 2.0", year: 2026 };
+
+function wlReadPicture(pix, picks) {
+  const t0 = Date.now(), k0 = Math.max(1, Math.max(pix.W, pix.H) / 1000);
+  const W = Math.max(1, Math.round(pix.W / k0)), H = Math.max(1, Math.round(pix.H / k0)), N = W * H, S = Math.max(W, H), sx = pix.W / W, sy = pix.H / H, d = pix.d;
+  const acc = new Float32Array(N * 3), cnt = new Uint32Array(N), raw = new Uint8Array(N * 3);
+  for (let y = 0; y < pix.H; y++) { const ty = Math.min(H - 1, (y / sy) | 0) * W; for (let x = 0; x < pix.W; x++) { const i = (y * pix.W + x) * 4, j = (ty + Math.min(W - 1, (x / sx) | 0)) * 3, a = d[i + 3] / 255, w = 255 * (1 - a); acc[j] += d[i] * a + w; acc[j + 1] += d[i + 1] * a + w; acc[j + 2] += d[i + 2] * a + w; cnt[j / 3]++; } }
+  for (let j = 0; j < N; j++) { const c = cnt[j] || 1; raw[j * 3] = acc[j * 3] / c + 0.5; raw[j * 3 + 1] = acc[j * 3 + 1] / c + 0.5; raw[j * 3 + 2] = acc[j * 3 + 2] / c + 0.5; }
+  const rgb = new Uint8Array(N * 3), v = new Uint8Array(9);
+  for (let y = 0; y < H; y++) { const r0 = (y > 0 ? y - 1 : 0) * W, r1 = y * W, r2 = (y < H - 1 ? y + 1 : y) * W;
+    for (let x = 0; x < W; x++) { const x0 = x > 0 ? x - 1 : 0, x2 = x < W - 1 ? x + 1 : x;
+      for (let c = 0; c < 3; c++) {
+        v[0] = raw[(r0 + x0) * 3 + c]; v[1] = raw[(r0 + x) * 3 + c]; v[2] = raw[(r0 + x2) * 3 + c]; v[3] = raw[(r1 + x0) * 3 + c]; v[4] = raw[(r1 + x) * 3 + c]; v[5] = raw[(r1 + x2) * 3 + c]; v[6] = raw[(r2 + x0) * 3 + c]; v[7] = raw[(r2 + x) * 3 + c]; v[8] = raw[(r2 + x2) * 3 + c];
+        for (let a = 1; a < 9; a++) { const q = v[a]; let b = a - 1; while (b >= 0 && v[b] > q) { v[b + 1] = v[b]; b--; } v[b + 1] = q; }
+        rgb[(r1 + x) * 3 + c] = v[4];
+      } } }
+  const LA = new Float32Array(N * 3), lin = new Float32Array(256), fl = (u) => (u > 0.008856 ? Math.cbrt(u) : 7.787 * u + 16 / 116);
+  for (let u = 0; u < 256; u++) { const c = u / 255; lin[u] = c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92; }
+  for (let i = 0; i < N; i++) { const r = lin[rgb[i * 3]], g = lin[rgb[i * 3 + 1]], b = lin[rgb[i * 3 + 2]], X = (0.412453 * r + 0.35758 * g + 0.180423 * b) / 0.950456, Y = 0.212671 * r + 0.71516 * g + 0.072169 * b, Z = (0.019334 * r + 0.119193 * g + 0.950227 * b) / 1.088754, fy = fl(Y);
+    LA[i * 3] = (Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y) * 2.55; LA[i * 3 + 1] = 500 * (fl(X) - fy) + 128; LA[i * 3 + 2] = 200 * (fy - fl(Z)) + 128; }
+  const K = 8, ns = Math.min(N, 60000), smp = new Int32Array(ns); for (let i = 0; i < ns; i++) smp[i] = Math.floor(((i + 0.5) * N) / ns);
+  let rs = 7; const rnd = () => { rs = (rs + 0x6d2b79f5) | 0; let z = Math.imul(rs ^ (rs >>> 15), 1 | rs); z = (z + Math.imul(z ^ (z >>> 7), 61 | z)) ^ z; return ((z ^ (z >>> 14)) >>> 0) / 4294967296; };
+  const d2 = (i, c, o) => { const a = LA[i * 3] - c[o], b = LA[i * 3 + 1] - c[o + 1], e = LA[i * 3 + 2] - c[o + 2]; return a * a + b * b + e * e; };
+  let cen = null, bestIn = Infinity;
+  for (let att = 0; att < 3; att++) {
+    const c = new Float32Array(K * 3), dm = new Float32Array(ns).fill(Infinity); let p = smp[(rnd() * ns) | 0];
+    for (let k = 0; k < K; k++) {
+      c[k * 3] = LA[p * 3]; c[k * 3 + 1] = LA[p * 3 + 1]; c[k * 3 + 2] = LA[p * 3 + 2]; if (k === K - 1) break;
+      let sum = 0; for (let i = 0; i < ns; i++) { const q = d2(smp[i], c, k * 3); if (q < dm[i]) dm[i] = q; sum += dm[i]; }
+      let r = rnd() * sum, pi = 0; for (; pi < ns - 1; pi++) { r -= dm[pi]; if (r <= 0) break; } p = smp[pi];
+    }
+    let inertia = 0;
+    for (let it = 0; it < 25; it++) {
+      const sm = new Float64Array(K * 3), n = new Int32Array(K); inertia = 0;
+      for (let i = 0; i < ns; i++) { let b = 0, bd = Infinity; for (let k = 0; k < K; k++) { const q = d2(smp[i], c, k * 3); if (q < bd) { bd = q; b = k; } } inertia += bd; n[b]++; const s = smp[i] * 3; sm[b * 3] += LA[s]; sm[b * 3 + 1] += LA[s + 1]; sm[b * 3 + 2] += LA[s + 2]; }
+      let moved = 0; for (let k = 0; k < K; k++) if (n[k]) for (let j = 0; j < 3; j++) { const nv = sm[k * 3 + j] / n[k]; moved += Math.abs(nv - c[k * 3 + j]); c[k * 3 + j] = nv; }
+      if (moved < 0.5) break;
+    }
+    if (inertia < bestIn) { bestIn = inertia; cen = c; }
+  }
+  const lb = new Uint8Array(N), csum = new Float64Array(K * 3), cn = new Int32Array(K);
+  for (let i = 0; i < N; i++) { let b = 0, bd = Infinity; for (let k = 0; k < K; k++) { const q = d2(i, cen, k * 3); if (q < bd) { bd = q; b = k; } } lb[i] = b; cn[b]++; csum[b * 3] += rgb[i * 3]; csum[b * 3 + 1] += rgb[i * 3 + 1]; csum[b * 3 + 2] += rgb[i * 3 + 2]; }
+  const edge = new Uint8Array(N), st = new Int32Array(N), cntL = new Int32Array(K), bg = new Uint8Array(N); let sp = 0;
+  const push = (i) => { if (!edge[i]) { edge[i] = 1; st[sp++] = i; } };
+  for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); } for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
+  while (sp) { const i = st[--sp], l = lb[i], x = i % W; cntL[l]++; if (x > 0 && lb[i - 1] === l) push(i - 1); if (x < W - 1 && lb[i + 1] === l) push(i + 1); if (i >= W && lb[i - W] === l) push(i - W); if (i < N - W && lb[i + W] === l) push(i + W); }
+  let bx0 = W, bx1 = -1, by0 = H, by1 = -1;
+  for (let i = 0; i < N; i++) { if (edge[i] && cntL[lb[i]] > 0.02 * N) bg[i] = 1; else { const x = i % W, y = (i / W) | 0; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; } }
+  const box = Math.max(1, (bx1 - bx0 + 1) * (by1 - by0 + 1));
+  const Lr = Math.max(8, Math.floor(0.06 * S)), hr = new Uint16Array(N), vr = new Uint16Array(N);
+  const runs = (m) => {
+    for (let y = 0; y < H; y++) { const b = y * W; let s = -1; for (let x = 0; x <= W; x++) { if (x < W && m[b + x]) { if (s < 0) s = x; } else if (s >= 0) { const len = x - s; for (let q = s; q < x; q++) hr[b + q] = len; s = -1; } } }
+    for (let x = 0; x < W; x++) { let s = -1; for (let y = 0; y <= H; y++) { if (y < H && m[y * W + x]) { if (s < 0) s = y; } else if (s >= 0) { const len = y - s; for (let q = s; q < y; q++) vr[q * W + x] = len; s = -1; } } }
+  };
+  const thinLong = (m, out) => { runs(m); let t = 0; for (let i = 0; i < N; i++) { const a = hr[i], b = vr[i], lo = a > b ? a : b, sh = a > b ? b : a; out[i] = m[i] && lo >= Lr && sh * 5 <= lo ? 1 : 0; t += out[i]; } return t; };
+  const dilate = (m, r) => { const a = new Uint8Array(N), o = new Uint8Array(N);
+    for (let y = 0; y < H; y++) { const b = y * W; let last = -1e9; for (let x = 0; x < W; x++) { if (m[b + x]) last = x; if (x - last <= r) a[b + x] = 1; } last = 1e9; for (let x = W - 1; x >= 0; x--) { if (m[b + x]) last = x; if (last - x <= r) a[b + x] = 1; } }
+    for (let x = 0; x < W; x++) { let last = -1e9; for (let y = 0; y < H; y++) { if (a[y * W + x]) last = y; if (y - last <= r) o[y * W + x] = 1; } last = 1e9; for (let y = H - 1; y >= 0; y--) { if (a[y * W + x]) last = y; if (last - y <= r) o[y * W + x] = 1; } }
+    return o; };
+  const nb8 = (i, f) => { const x = i % W, l = x > 0, r = x < W - 1, u = i >= W, dn = i < N - W; if (l) f(i - 1); if (r) f(i + 1); if (u) { f(i - W); if (l) f(i - W - 1); if (r) f(i - W + 1); } if (dn) { f(i + W); if (l) f(i + W - 1); if (r) f(i + W + 1); } };
+  const tl = new Uint8Array(N), m = new Uint8Array(N), rB = Math.max(2, Math.floor(0.04 * S));
+  const feat = (inSet) => {
+    let n = 0; for (let i = 0; i < N; i++) { m[i] = !bg[i] && inSet(lb[i]) ? 1 : 0; n += m[i]; }
+    if (!n) return { n: 0, t: 0, purity: 0, spread: 0, network: 0, score: 0 };
+    const t = thinLong(m, tl); if (!t) return { n, t: 0, purity: 0, spread: 0, network: 0, score: 0 };
+    let x0 = W, x1 = -1, y0 = H, y1 = -1; for (let i = 0; i < N; i++) if (tl[i]) { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const spread = Math.min(1, ((x1 - x0 + 1) * (y1 - y0 + 1)) / box);
+    const dl = dilate(tl, rB), seen = new Uint8Array(N); let bestA = 0, bestT = 0;
+    for (let s0 = 0; s0 < N; s0++) { if (!dl[s0] || seen[s0]) continue; let h = 0, e = 0, tt = 0; st[e++] = s0; seen[s0] = 1; const add = (j) => { if (dl[j] && !seen[j]) { seen[j] = 1; st[e++] = j; } };
+      while (h < e) { const i = st[h++]; tt += tl[i]; nb8(i, add); } if (e > bestA) { bestA = e; bestT = tt; } }
+    const purity = t / n, network = bestT / t;
+    return { n, t, purity, spread, network, score: (t / N) * purity * purity * purity * spread * network };
+  };
+  const palette = []; for (let k = 0; k < K; k++) { const f = feat((l) => l === k), c = cn[k] || 1; palette.push({ rgb: [Math.round(csum[k * 3] / c), Math.round(csum[k * 3 + 1] / c), Math.round(csum[k * 3 + 2] / c)], share: f.n / N, purity: f.purity, spread: f.spread, network: f.network, score: f.score }); }
+  const order = palette.map((_, k) => k).sort((a, b) => palette[b].score - palette[a].score);
+  let chosen = [order[0]], picked = false;
+  const tapped = []; for (const q of picks || []) { const x = Math.floor(q[0] / sx), y = Math.floor(q[1] / sy); if (x >= 0 && y >= 0 && x < W && y < H && !tapped.includes(lb[y * W + x])) tapped.push(lb[y * W + x]); }
+  if (tapped.length) { chosen = tapped; picked = true; }
+  feat((l) => chosen.includes(l)); const wall = new Uint8Array(N); let e = 0, h = 0;
+  for (let i = 0; i < N; i++) if (tl[i]) { wall[i] = 1; st[e++] = i; }
+  const grow = (j) => { if (m[j] && !wall[j]) { wall[j] = 1; st[e++] = j; } }; while (h < e) nb8(st[h++], grow);
+  {
+    const top = new Int32Array(N), left = new Int32Array(N), add = [];
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) if (m[i]) { top[i] = y > 0 && m[i - W] ? top[i - W] : y; left[i] = x > 0 && m[i - 1] ? left[i - 1] : x; }
+    const fits = (sig, a, th) => { for (let k = 0; k < sig.length; k += 2) { const tol = Math.max(1, sig[k + 1] >> 2); if (Math.abs(a - sig[k]) <= tol && Math.abs(a + th - sig[k] - sig[k + 1]) <= tol) return true; } return false; };
+    for (let y = 0; y < H; y++) { const sig = [], b = y * W;
+      for (let x = 0; x < W; x++) { const i = b + x; if (tl[i] && hr[i] >= vr[i] && !fits(sig, top[i], vr[i])) sig.push(top[i], vr[i]); }
+      if (sig.length) for (let x = 0; x < W; x++) { const i = b + x; if (m[i] && !wall[i] && fits(sig, top[i], vr[i])) add.push(i); } }
+    for (let x = 0; x < W; x++) { const sig = [];
+      for (let y = 0; y < H; y++) { const i = y * W + x; if (tl[i] && vr[i] > hr[i] && !fits(sig, left[i], hr[i])) sig.push(left[i], hr[i]); }
+      if (sig.length) for (let y = 0; y < H; y++) { const i = y * W + x; if (m[i] && !wall[i] && fits(sig, left[i], hr[i])) add.push(i); } }
+    for (const i of add) wall[i] = 1;
+    const hs = new Int32Array(S + 2), add2 = []; let c0 = 0, t0 = 0; for (let i = 0; i < N; i++) if (wall[i]) { hs[Math.min(hr[i], vr[i])]++; c0++; }
+    for (let q = 1, c = 0; q <= S; q++) { c += hs[q]; if (c >= c0 / 2) { t0 = q; break; } }
+    const lo = 0.5 * t0, hi = 3 * t0, D = 6 * t0;
+    const hit = (sig, a, th, p) => { for (let k = 0; k < sig.length; k += 3) { const tol = Math.max(1, sig[k + 1] >> 2); if (Math.abs(a - sig[k]) <= tol && Math.abs(a + th - sig[k] - sig[k + 1]) <= tol) return Math.abs(p - sig[k + 2]) <= D ? k : -2 - k; } return -1; };
+    for (let y = 0; y < H; y++) for (const d of [1, -1]) { const sig = [];
+      for (let x = d > 0 ? 0 : W - 1; x >= 0 && x < W; x += d) { const i = y * W + x;
+        if (wall[i]) { if (hr[i] >= 2 * vr[i] && vr[i] >= lo && vr[i] <= hi) { const k = hit(sig, top[i], vr[i], x); if (k === -1) sig.push(top[i], vr[i], x); else sig[(k >= 0 ? k : -2 - k) + 2] = x; } }
+        else if (m[i] && hr[i] >= vr[i]) { const k = hit(sig, top[i], vr[i], x); if (k >= 0) { add2.push(i); sig[k + 2] = x; } } } }
+    for (let x = 0; x < W; x++) for (const d of [1, -1]) { const sig = [];
+      for (let y = d > 0 ? 0 : H - 1; y >= 0 && y < H; y += d) { const i = y * W + x;
+        if (wall[i]) { if (vr[i] >= 2 * hr[i] && hr[i] >= lo && hr[i] <= hi) { const k = hit(sig, left[i], hr[i], y); if (k === -1) sig.push(left[i], hr[i], y); else sig[(k >= 0 ? k : -2 - k) + 2] = y; } }
+        else if (m[i] && vr[i] >= hr[i]) { const k = hit(sig, left[i], hr[i], y); if (k >= 0) { add2.push(i); sig[k + 2] = y; } } } }
+    for (const i of add2) wall[i] = 1;
+  }
+  runs(wall); const hist = new Int32Array(S + 2); let wn = 0; for (let i = 0; i < N; i++) if (wall[i]) { hist[Math.min(hr[i], vr[i])]++; wn++; }
+  let t = 0; for (let q = 1, c = 0; q <= S; q++) { c += hist[q]; if (c >= wn / 2) { t = q; break; } }
+  return { W, H, sx, sy, lb, bg, wall, palette, order, chosen, picked, t, share: wn / N, ms: Date.now() - t0 };
+}
+
+function wlRooms(read, pins) {
+  const { W, H, wall, bg } = read, N = W * H, S = Math.max(W, H), n = pins.length, OUT = n + 1, r = Math.max(2, Math.floor(0.006 * S));
+  const at = (p) => Math.min(H - 1, Math.max(0, Math.round(p[1]))) * W + Math.min(W - 1, Math.max(0, Math.round(p[0])));
+  const disc = (a, c, rad, v, ok) => { const cx = c % W, cy = (c / W) | 0;
+    for (let y = Math.max(0, cy - rad); y <= Math.min(H - 1, cy + rad); y++) for (let x = Math.max(0, cx - rad); x <= Math.min(W - 1, cx + rad); x++) if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= rad * rad && (!ok || ok(y * W + x))) a[y * W + x] = v; };
+  const border = []; for (let x = 0; x < W; x++) border.push(x); for (let y = 1; y < H - 1; y++) border.push(y * W, y * W + W - 1); for (let x = 0; x < W; x++) border.push((H - 1) * W + x);
+  const flood = (out) => {
+    const free = new Uint8Array(N); for (let i = 0; i < N; i++) free[i] = !wall[i] && !(out && out[i]) ? 1 : 0;
+    const CAP = 3 * S, dt = new Int32Array(N); for (let i = 0; i < N; i++) dt[i] = free[i] ? CAP : 0;
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { let v = dt[i]; if (!v) continue;
+      if (x > 0 && dt[i - 1] + 3 < v) v = dt[i - 1] + 3;
+      if (y > 0) { if (dt[i - W] + 3 < v) v = dt[i - W] + 3; if (x > 0 && dt[i - W - 1] + 4 < v) v = dt[i - W - 1] + 4; if (x < W - 1 && dt[i - W + 1] + 4 < v) v = dt[i - W + 1] + 4; }
+      dt[i] = v; }
+    let maxD = 0;
+    for (let y = H - 1, i = N - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--, i--) { let v = dt[i];
+      if (v) { if (x < W - 1 && dt[i + 1] + 3 < v) v = dt[i + 1] + 3;
+        if (y < H - 1) { if (dt[i + W] + 3 < v) v = dt[i + W] + 3; if (x < W - 1 && dt[i + W + 1] + 4 < v) v = dt[i + W + 1] + 4; if (x > 0 && dt[i + W - 1] + 4 < v) v = dt[i + W - 1] + 4; }
+        dt[i] = v; }
+      if (v > maxD) maxD = v; }
+    let ds = Float32Array.from(dt), tmp = new Float32Array(N);
+    for (let k = 0; k < 3; k++) {
+      for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) tmp[i] = (ds[x > 0 ? i - 1 : i] + 2 * ds[i] + ds[x < W - 1 ? i + 1 : i]) / 4;
+      for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) ds[i] = (tmp[y > 0 ? i - W : i] + 2 * tmp[i] + tmp[y < H - 1 ? i + W : i]) / 4; }
+    for (let i = 0; i < N; i++) if (!free[i]) ds[i] = 0;
+    const climb = (i) => { let x = i % W, y = (i / W) | 0;
+      for (let s = 0; s < 6000; s++) { let bx = x, by = y, bv = ds[y * W + x] + 1e-3;
+        for (let yy = Math.max(0, y - 2); yy <= Math.min(H - 1, y + 2); yy++) for (let xx = Math.max(0, x - 2); xx <= Math.min(W - 1, x + 2); xx++) { const v = ds[yy * W + xx]; if (v > bv) { bv = v; bx = xx; by = yy; } }
+        if (bx === x && by === y) break; x = bx; y = by; }
+      return y * W + x; };
+    const same = (a, b) => Math.hypot((a % W) - (b % W), ((a / W) | 0) - ((b / W) | 0)) <= (0.5 * Math.max(dt[a], dt[b])) / 3;
+    const edge = (i) => { const x = i % W, y = (i / W) | 0; return x < 2 || y < 2 || x > W - 3 || y > H - 3; };
+    const sm = pins.map((p) => climb(at(p))), info = new Array(n).fill(null), groups = [];
+    for (let i = 0; i < n; i++) {
+      const g = groups.find((gg) => same(sm[i], sm[gg[0]])); if (g) g.push(i); else groups.push([i]); }
+    const lg = new Int16Array(N), GO = groups.length + 1;
+    groups.forEach((g, gi) => g.forEach((i) => disc(lg, sm[i], r, gi + 1)));
+    for (const i of border) if (free[i]) lg[i] = GO;
+    if (out) for (let i = 0; i < N; i++) if (out[i]) lg[i] = GO;
+    const head = new Int32Array(maxD + 1).fill(-1), tail = new Int32Array(maxD + 1).fill(-1), next = new Int32Array(N); let cur = maxD;
+    const push = (i) => { const l = maxD - dt[i]; next[i] = -1; if (head[l] < 0) head[l] = i; else next[tail[l]] = i; tail[l] = i; if (l < cur) cur = l; };
+    for (let i = 0; i < N; i++) if (lg[i] && !(out && out[i])) push(i);
+    while (cur <= maxD) { const i = head[cur]; if (i < 0) { cur++; continue; } head[cur] = next[i]; const l = lg[i], x = i % W;
+      if (x > 0 && !lg[i - 1] && free[i - 1]) { lg[i - 1] = l; push(i - 1); }
+      if (x < W - 1 && !lg[i + 1] && free[i + 1]) { lg[i + 1] = l; push(i + 1); }
+      if (i >= W && !lg[i - W] && free[i - W]) { lg[i - W] = l; push(i - W); }
+      if (i < N - W && !lg[i + W] && free[i + W]) { lg[i + W] = l; push(i + W); } }
+    const lab = new Int16Array(N); for (let i = 0; i < N; i++) if (lg[i] === GO) lab[i] = OUT;
+    const single = new Int16Array(GO + 1); groups.forEach((g, gi) => { if (g.length === 1) single[gi + 1] = g[0] + 1; });
+    for (let i = 0; i < N; i++) if (single[lg[i]]) lab[i] = single[lg[i]];
+    groups.forEach((g, gi) => { if (g.length < 2) return; const que = new Int32Array(N); let h = 0, e = 0;
+      for (const i of g) { info[i] = "shared"; const s = at(pins[i]); disc(lab, lg[s] === gi + 1 ? s : sm[i], 2, i + 1, (j) => lg[j] === gi + 1); }
+      for (let i = 0; i < N; i++) if (lg[i] === gi + 1 && lab[i]) que[e++] = i;
+      const go = (j, l) => { if (lg[j] === gi + 1 && !lab[j]) { lab[j] = l; que[e++] = j; } };
+      while (h < e) { const i = que[h++], l = lab[i], x = i % W; if (x > 0) go(i - 1, l); if (x < W - 1) go(i + 1, l); if (i >= W) go(i - W, l); if (i < N - W) go(i + W, l); } });
+    return { lab, info, groups, free, atEdge: sm.map(edge) };
+  };
+  let res = flood(null), out = null, was = null;
+  if (bg) { const o = new Uint8Array(N); let any = 0; for (let i = 0; i < N; i++) if (bg[i] && !wall[i] && (res.lab[i] === OUT || !res.lab[i])) { o[i] = 1; any = 1; }
+    if (any) { was = res.lab; out = o; res = flood(out); } }
+  const { lab, info, groups, free } = res;
+  const area = new Array(n).fill(0), far = new Array(n).fill(0); for (let i = 0; i < N; i++) { const a = lab[i]; if (a && a <= n) { area[a - 1]++; if (was && was[i] === OUT) far[a - 1]++; } }
+  for (let i = 0; i < n; i++) if (was ? far[i] * 2 > area[i] : res.atEdge[i]) info[i] = "outside";
+  let least = Infinity; for (let i = 0; i < n; i++) if (info[i] !== "outside" && area[i] > (2 * r + 1) * (2 * r + 1)) least = Math.min(least, area[i]);
+  let pockets = 0; const seen = new Uint8Array(N), stack = new Int32Array(N);
+  if (n) for (let s0 = 0; s0 < N; s0++) { if (!free[s0] || lab[s0] || seen[s0]) continue; let e = 0, c = 0; stack[e++] = s0; seen[s0] = 1;
+    const go = (j) => { if (free[j] && !lab[j] && !seen[j]) { seen[j] = 1; stack[e++] = j; } };
+    while (e) { const i = stack[--e], x = i % W; c++; if (x > 0) go(i - 1); if (x < W - 1) go(i + 1); if (i >= W) go(i - W); if (i < N - W) go(i + W); }
+    if (c > least) pockets++; }
+  return { lab, area, n, info, groups, pockets, least };
+}
+
+function wlChecks(read, rooms, pins, names) {
+  const out = [], r = Math.max(2, Math.floor(0.006 * Math.max(read.W, read.H)));
+  pins.forEach((p, i) => {
+    if (rooms.info[i] === "outside") out.push({ i, kind: "outside", text: "it lies mostly outside the walls: there is no wall to follow there, so its border is a guess." });
+    else if (rooms.info[i] === "shared") { const g = (rooms.groups.find((gg) => gg.includes(i)) || []).filter((j) => j !== i).map((j) => names[j]); out.push({ i, kind: "shared", text: `one open space with ${g.join(", ")}: the border between them is a guess.` }); }
+    else if (rooms.area[i] <= (2 * r + 1) * (2 * r + 1)) out.push({ i, kind: "none", text: "no space was found around it. Move the name, or check the walls." });
+  });
+  return out;
+}
+function wlOpenings(read) {
+  const { W, H, wall } = read, N = W * H, t = Math.max(2, read.t), V = new Uint8Array(N), lim = 3 * t, low = 0.5 * read.t, gap = 6 * t;
+  const top = new Int32Array(N), len = new Int32Array(N), left = new Int32Array(N), wid = new Int32Array(N);
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; ) { if (!wall[y * W + x]) { y++; continue; } let e = y; while (e < H && wall[e * W + x]) e++; for (let k = y; k < e; k++) { top[k * W + x] = y; len[k * W + x] = e - y; } y = e; }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; ) { if (!wall[y * W + x]) { x++; continue; } let e = x; while (e < W && wall[y * W + e]) e++; for (let k = x; k < e; k++) { left[y * W + k] = x; wid[y * W + k] = e - x; } x = e; }
+  const same = (a0, al, b0, bl) => { if (al > lim || bl > lim || al < low || bl < low) return false; const tol = Math.max(1, Math.min(al, bl) >> 2); return Math.abs(a0 - b0) <= tol && Math.abs(a0 + al - b0 - bl) <= tol; };
+  const tt = Math.max(2, Math.round(t));
+  const inside = (i, d, rows) => { const out = [], th = rows ? len : wid, al = rows ? wid : len, st = rows ? top : left, step = rows ? d : d * W; let x = i % W, y = (i / W) | 0;
+    for (let s = 0, j = i; s <= tt; s++, j += step) { if (rows ? x + d * s < 0 || x + d * s >= W : y + d * s < 0 || y + d * s >= H) break; if (!wall[j] || th[j] > lim) break; if (th[j] >= low && al[j] >= th[j] && (!out.length || out[out.length - 2] !== st[j] || out[out.length - 1] !== th[j])) out.push(st[j], th[j]); }
+    return out; };
+  const kindOf = (i, rows) => { const th = rows ? len : wid, al = rows ? wid : len; if (al[i] < low) return 0; if (th[i] > lim) return 2; return inside(i, -1, rows).length || inside(i, 1, rows).length ? 1 : th[i] < low ? 0 : 2; };
+  const meet = (p, i, rows) => { const A = inside(p, -1, rows), B = inside(i, 1, rows); for (let u = 0; u < A.length; u += 2) for (let v = 0; v < B.length; v += 2) if (same(A[u], A[u + 1], B[v], B[v + 1])) return true; return false; };
+  const bands = (max) => { const R = new Uint8Array(N), C = new Uint8Array(N);
+    for (let y = 0; y < H; y++) { let p = -1, pk = 0; for (let x = 0; x < W; x++) { const i = y * W + x; if (!wall[i]) continue;
+      const k = kindOf(i, true); if (!k) continue;
+      if (p >= 0 && x - p > 1 && x - p - 1 <= max && pk === 1 && k === 1 && meet(y * W + p, i, true)) for (let j = p + 1; j < x; j++) if (!wall[y * W + j]) R[y * W + j] = 1; p = x; pk = k; } }
+    for (let x = 0; x < W; x++) { let p = -1, pk = 0; for (let y = 0; y < H; y++) { const i = y * W + x; if (!wall[i]) continue;
+      const k = kindOf(i, false); if (!k) continue;
+      if (p >= 0 && y - p > 1 && y - p - 1 <= max && pk === 1 && k === 1 && meet(p * W + x, i, false)) for (let j = p + 1; j < y; j++) if (!wall[j * W + x]) C[j * W + x] = 1; p = y; pk = k; } }
+    return [R, C]; };
+  { const [R, C] = bands(gap); for (let i = 0; i < N; i++) V[i] = R[i] | C[i]; }
+  const ins = new Uint8Array(N), env = (read.env = new Uint8Array(N)), half = Math.max(2, 0.5 * read.t);
+  for (let i = 0; i < N; i++) ins[i] = wall[i] && Math.min(wid[i], len[i]) >= half ? 1 : 0;
+  for (let it = 0, ch = true; ch && it < 50; it++) { ch = false;
+    for (let y = 0; y < H; y++) { let a = -1, b = -1; for (let x = 0; x < W; x++) if (ins[y * W + x]) { if (a < 0) a = x; b = x; } for (let x = a + 1; a >= 0 && x < b; x++) if (!ins[y * W + x]) { ins[y * W + x] = 1; ch = true; } }
+    for (let x = 0; x < W; x++) { let a = -1, b = -1; for (let y = 0; y < H; y++) if (ins[y * W + x]) { if (a < 0) a = y; b = y; } for (let y = a + 1; a >= 0 && y < b; y++) if (!ins[y * W + x]) { ins[y * W + x] = 1; ch = true; } } }
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { if (!ins[i] || wall[i]) continue; let edge = !x || !y || x === W - 1 || y === H - 1;
+    for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) if (!ins[i + dy * W + dx]) { edge = true; break; }
+    if (edge) env[i] = V[i] = 1; }
+  const line = wlBox(env, W, H, Math.max(1, Math.round(0.25 * t)), 1), seen = new Uint8Array(N), st = new Int32Array(N);
+  for (const M of bands(Infinity)) { seen.fill(0);
+    for (let s = 0; s < N; s++) { if (!M[s] || seen[s]) continue; const comp = []; let e = 0, on = 0; st[e++] = s; seen[s] = 1;
+      while (e) { const i = st[--e], x = i % W; comp.push(i); if (line[i]) on = 1; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1]) if (j >= 0 && M[j] && !seen[j]) { seen[j] = 1; st[e++] = j; } }
+      if (on) for (const i of comp) env[i] = V[i] = 1; } }
+  return V;
+}
+function wlRoomsShut(read, pins, names, mid) {
+  const { W, H, wall } = read, N = W * H, n = pins.length, OUT = n + 1, V = read.open || (read.open = wlOpenings(read)), env = read.env, w2 = new Uint8Array(N);
+  for (let i = 0; i < N; i++) w2[i] = wall[i] | V[i];
+  const shut = { ...read, wall: w2 }, rooms = wlRooms(shut, pins), lab = rooms.lab;
+  const g = new Int32Array(N), que = new Int32Array(N), nb4 = (i) => { const x = i % W; return [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1]; };
+  let np = 0; const size = [0]; for (let i = 0; i < N; i++) g[i] = lab[i];
+  for (let s = 0; s < N; s++) { if (g[s] || w2[s]) continue; const id = OUT + 1 + np++; let e = 0, c = 0; que[e++] = s; g[s] = id; while (e) { c++; for (const j of nb4(que[--e])) if (j >= 0 && !g[j] && !w2[j]) { g[j] = id; que[e++] = j; } } size.push(c); }
+  { let h = 0, e = 0; for (let i = 0; i < N; i++) { if (V[i] && !wall[i]) g[i] = 0; else if (g[i]) que[e++] = i; } while (h < e) { const i = que[h++]; for (const j of nb4(i)) if (j >= 0 && V[j] && !wall[j] && !g[j]) { g[j] = g[i]; que[e++] = j; } } }
+  const cnt = new Map(), add = (a, b) => { if (!cnt.has(a)) cnt.set(a, new Map()); cnt.get(a).set(b, (cnt.get(a).get(b) || 0) + 1); }, open = new Uint8Array(OUT + np + 2);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { const a = g[i]; if (!a) continue;
+    if (a > OUT && (!x || !y || x === W - 1 || y === H - 1 || lab[i - 1] === OUT || lab[i + 1] === OUT || lab[i - W] === OUT || lab[i + W] === OUT)) open[a] = 1;
+    for (const j of [x < W - 1 ? i + 1 : -1, y < H - 1 ? i + W : -1]) { if (j < 0) continue; const b = g[j]; if (b && b !== a && ((V[i] && !wall[i]) || (V[j] && !wall[j])) && !env[i] && !env[j]) { add(a, b); add(b, a); } } }
+  const to = new Int32Array(OUT + np + 2); for (let k = 0; k < to.length; k++) to[k] = k;
+  for (let k = 1; k <= np; k++) if (open[OUT + k] && size[k] > rooms.least) rooms.pockets--;
+  for (;;) { let best = 0, bp = 0, bt = 0; for (let k = OUT + 1; k <= OUT + np; k++) { if (to[k] !== k || open[k]) continue; for (const [b, c] of cnt.get(k) || []) { const r = to[b]; if (r >= 1 && r <= n && c > best) { best = c; bp = k; bt = r; } } }
+    if (!bp) break; if (size[bp - OUT] > rooms.least) rooms.pockets--;
+    for (let k = OUT + 1; k <= OUT + np; k++) if (to[k] === bp) to[k] = bt; }
+  const seen = new Uint8Array(N);
+  for (let s = 0; s < N; s++) { if (!V[s] || wall[s] || seen[s]) continue; const comp = []; let e = 0, room = -1; que[e++] = s; seen[s] = 1;
+    let sd = 0; while (e) { const i = que[--e], r = to[g[i]] || 0, nb = nb4(i); comp.push(i); room = room === -1 || room === r ? r : 0; for (let k = 0; k < 4; k++) { const j = nb[k]; if (j < 0) continue; if (V[j] && !wall[j]) { if (!seen[j]) { seen[j] = 1; que[e++] = j; } } else if (!w2[j] && g[j] && to[g[j]] >= 1 && to[g[j]] <= n) sd |= 1 << k; } }
+    if (room >= 1 && room <= n && ((sd & 3) === 3 || (sd & 12) === 12)) for (const i of comp) lab[i] = room; }
+  for (let i = 0; i < N; i++) if (!w2[i] && !lab[i] && g[i] > OUT) { const r = to[g[i]]; if (r >= 1 && r <= n) lab[i] = r; }
+  rooms.area.fill(0); for (let i = 0; i < N; i++) if (lab[i] && lab[i] <= n) rooms.area[lab[i] - 1]++;
+  if (wlCentre(read, rooms, pins, mid)) { rooms.area.fill(0); for (let i = 0; i < N; i++) if (lab[i] && lab[i] <= n) rooms.area[lab[i] - 1]++; }
+  return { rooms, issues: wlChecks(shut, rooms, pins, names) };
+}
+function wlCentre(read, rooms, pins, mid) {
+  const { W, H } = read, N = W * H, n = pins.length, lab = rooms.lab, info = rooms.info, t = Math.max(2, read.t), M = n + 2;
+  const par = Array.from({ length: n }, (_, i) => i), find = (u) => { while (par[u] !== u) { par[u] = par[par[u]]; u = par[u]; } return u; }, touch = new Map();
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { const a = lab[i]; if (!a || a > n || info[a - 1] === "outside") continue;
+    for (const j of [x < W - 1 ? i + 1 : -1, y < H - 1 ? i + W : -1]) { if (j < 0) continue; const b = lab[j]; if (b && b <= n && b !== a && info[b - 1] !== "outside") { const k = a < b ? a * M + b : b * M + a; touch.set(k, (touch.get(k) || 0) + 1); } } }
+  for (const [k, c] of touch) { const a = (k / M) | 0, b = k % M; if ((info[a - 1] === "shared" && info[b - 1] === "shared") || (c >= 6 * t && c >= 0.5 * Math.sqrt(Math.min(rooms.area[a - 1], rooms.area[b - 1])))) par[find(a - 1)] = find(b - 1); }
+  const sets = new Map(), grp = new Int32Array(n).fill(-1), todo = []; rooms.floor = [];
+  for (let i = 0; i < n; i++) { const r = find(i); if (!sets.has(r)) sets.set(r, []); sets.get(r).push(i); }
+  for (const ids of sets.values()) { if (ids.length < 2) continue; const centred = !!mid && ids.every((i) => mid[i]); rooms.floor.push({ pins: ids, centred }); if (centred) { for (const i of ids) grp[i] = todo.length; todo.push(ids); } }
+  if (!todo.length) return false;
+  const B = wlBlock(read), st = new Int32Array(N);
+  let changed = false; const own = new Int32Array(N);
+  for (let gi = 0; gi < todo.length; gi++) { const ids = todo[gi], Q = [], byR = new Map(), inG = (i) => { const a = lab[i]; return a === 0 || (a <= n && grp[a - 1] === gi); };
+    for (const r of ids) { let sx = Math.max(0, Math.min(W - 1, Math.round(pins[r][0]))), sy = Math.max(0, Math.min(H - 1, Math.round(pins[r][1])));
+      if (B[sy * W + sx] || own[sy * W + sx]) { let best = -1, bd = Infinity; for (let d = 1; d < 60 && best < 0; d++) for (let y = Math.max(0, sy - d); y <= Math.min(H - 1, sy + d); y++) for (let x = Math.max(0, sx - d); x <= Math.min(W - 1, sx + d); x++) { const i = y * W + x; if (!B[i] && !own[i] && inG(i)) { const dd = (x - sx) ** 2 + (y - sy) ** 2; if (dd < bd) { bd = dd; best = i; } } } if (best < 0) continue; sx = best % W; sy = (best / W) | 0; }
+      own[sy * W + sx] = r + 1; const o = { r, q: [sx, sy, sx, sy], stop: [0, 0, 0, 0], firm: [0, 0, 0, 0] }; Q.push(o); byR.set(r + 1, o); }
+    const hard = (i) => B[i] || !inG(i);
+    const look = (o, s) => { const [x0, y0, x1, y1] = o.q, r = o.r; let v = 0; const at = (i) => { if (hard(i)) v = 2; else if (own[i] && own[i] !== r + 1 && !v) v = 1; };
+      if (s === 0) { if (y0 === 0) return 2; for (let x = x0; x <= x1; x++) at((y0 - 1) * W + x); } else if (s === 2) { if (y1 === H - 1) return 2; for (let x = x0; x <= x1; x++) at((y1 + 1) * W + x); }
+      else if (s === 3) { if (x0 === 0) return 2; for (let y = y0; y <= y1; y++) at(y * W + x0 - 1); } else { if (x1 === W - 1) return 2; for (let y = y0; y <= y1; y++) at(y * W + x1 + 1); } return v; };
+    const step = (o, s) => { const q = o.q, v = o.r + 1; if (s === 0) { q[1]--; for (let x = q[0]; x <= q[2]; x++) own[q[1] * W + x] = v; } else if (s === 2) { q[3]++; for (let x = q[0]; x <= q[2]; x++) own[q[3] * W + x] = v; } else if (s === 3) { q[0]--; for (let y = q[1]; y <= q[3]; y++) own[y * W + q[0]] = v; } else { q[2]++; for (let y = q[1]; y <= q[3]; y++) own[y * W + q[2]] = v; } };
+    for (let moved = true; moved; ) { moved = false; for (const o of Q) for (let s = 0; s < 4; s++) { if (o.stop[s]) continue; const v = look(o, s); if (v) { o.stop[s] = 1; o.firm[s] = v === 2 ? 1 : 0; if (!o.stop[(s + 2) % 4]) o.stop[(s + 2) % 4] = 2; continue; } step(o, s); moved = true; } }
+    for (let moved = true; moved; ) { moved = false; for (const o of Q) for (let s = 0; s < 4; s++) if (!o.firm[s] && !look(o, s)) { step(o, s); moved = true; } }
+    { const left = (i) => { const a = lab[i]; return a && a <= n && grp[a - 1] === gi && !own[i]; }, U = new Int32Array(N), D = new Int32Array(N), L = new Int32Array(N), R = new Int32Array(N), du = new Int32Array(N), dd = new Int32Array(N), dl = new Int32Array(N), dr = new Int32Array(N);
+      for (let x = 0; x < W; x++) { let last = 0, p = 0; for (let y = 0; y < H; y++) { const i = y * W + x; if (own[i]) { last = own[i]; p = y; } else if (hard(i)) last = 0; else if (last) { U[i] = last; du[i] = y - p; } }
+        last = 0; for (let y = H - 1; y >= 0; y--) { const i = y * W + x; if (own[i]) { last = own[i]; p = y; } else if (hard(i)) last = 0; else if (last) { D[i] = last; dd[i] = p - y; } } }
+      for (let y = 0; y < H; y++) { let last = 0, p = 0; for (let x = 0; x < W; x++) { const i = y * W + x; if (own[i]) { last = own[i]; p = x; } else if (hard(i)) last = 0; else if (last) { L[i] = last; dl[i] = x - p; } }
+        last = 0; for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (own[i]) { last = own[i]; p = x; } else if (hard(i)) last = 0; else if (last) { R[i] = last; dr[i] = p - x; } } }
+      const pick = (a, sa, da, b, sb, db) => { if (a === b) return a; const fa = byR.get(a).firm[sa], fb = byR.get(b).firm[sb]; return fa && !fb ? b : fb && !fa ? a : da <= db ? a : b; }, nx = new Int32Array(N);
+      for (let i = 0; i < N; i++) { if (!left(i)) continue; const v = U[i] && D[i] && byR.has(U[i]) && byR.has(D[i]), h = L[i] && R[i] && byR.has(L[i]) && byR.has(R[i]);
+        if (v && (!h || du[i] + dd[i] <= dl[i] + dr[i])) nx[i] = pick(U[i], 2, du[i], D[i], 0, dd[i]); else if (h) nx[i] = pick(L[i], 1, dl[i], R[i], 3, dr[i]); }
+      for (let i = 0; i < N; i++) if (nx[i]) own[i] = nx[i]; }
+    const lf = new Uint8Array(N); for (let i = 0; i < N; i++) { const a = lab[i]; lf[i] = a && a <= n && grp[a - 1] === gi && !own[i] ? 1 : 0; }
+    const rr = Math.max(1, Math.round(0.25 * t)), thick = wlBox(wlBox(lf, W, H, rr, 0), W, H, rr, 1);
+    for (let pass = 0; pass < 7; pass++) { const cp = new Int32Array(N), cnt = new Map(), ok = (i) => { const a = lab[i]; return a && a <= n && grp[a - 1] === gi && !own[i] && (pass > 0 || thick[i]); }; let nc = 0, any = false;
+      for (let s0 = 0; s0 < N; s0++) { if (!ok(s0) || cp[s0]) continue; let e2 = 0; st[e2++] = s0; cp[s0] = ++nc;
+        while (e2) { const i = st[--e2], x = i % W; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1]) { if (j < 0) continue; const b = lab[j]; if (own[j]) { if (b && b <= n && grp[b - 1] === gi) cnt.set(nc * M + own[j], (cnt.get(nc * M + own[j]) || 0) + 1); } else if (ok(j) && !cp[j]) { cp[j] = nc; st[e2++] = j; } } } }
+      if (!nc) { if (pass) break; continue; } const to = new Int32Array(nc + 1), ln = new Int32Array(nc + 1); for (const [k, v] of cnt) { const c = (k / M) | 0; if (v > ln[c]) { ln[c] = v; to[c] = k % M; } }
+      for (let i = 0; i < N; i++) if (cp[i] && to[cp[i]]) { own[i] = to[cp[i]]; any = true; } if (!any && pass) break; }
+    for (let i = 0; i < N; i++) { const a = lab[i]; if (a && a <= n && grp[a - 1] === gi && own[i] && own[i] !== a) { lab[i] = own[i]; changed = true; } } }
+  const comp = new Int32Array(N), at = (p) => Math.min(H - 1, Math.max(0, Math.round(p[1]))) * W + Math.min(W - 1, Math.max(0, Math.round(p[0])));
+  for (let pass = 0; changed && pass < 4; pass++) { comp.fill(0); const room = [0], size = [0], main = new Int32Array(n + 1), cnt = new Map(); let nc = 0;
+    for (let s0 = 0; s0 < N; s0++) { const a = lab[s0]; if (!a || a > n || grp[a - 1] < 0 || comp[s0]) continue; let e = 0, c = 0; st[e++] = s0; comp[s0] = ++nc; room.push(a);
+      while (e) { const i = st[--e], x = i % W; c++; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1]) if (j >= 0 && lab[j] === a && !comp[j]) { comp[j] = nc; st[e++] = j; } }
+      size.push(c); }
+    for (let c = 1; c <= nc; c++) if (!main[room[c]] || size[c] > size[main[room[c]]]) main[room[c]] = c;
+    for (const ids of todo) for (const r of ids) { const q = at(pins[r]); if (lab[q] === r + 1) main[r + 1] = comp[q]; }
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { const c = comp[i]; if (!c) continue;
+      for (const j of [x < W - 1 ? i + 1 : -1, y < H - 1 ? i + W : -1]) { if (j < 0) continue; const d = comp[j]; if (!d || d === c || room[d] === room[c] || grp[room[d] - 1] !== grp[room[c] - 1]) continue;
+        if (main[room[c]] !== c) cnt.set(c * M + room[d], (cnt.get(c * M + room[d]) || 0) + 1); if (main[room[d]] !== d) cnt.set(d * M + room[c], (cnt.get(d * M + room[c]) || 0) + 1); } }
+    const to = new Int32Array(nc + 1), len = new Int32Array(nc + 1); for (const [k, v] of cnt) { const c = (k / M) | 0; if (v > len[c]) { len[c] = v; to[c] = k % M; } }
+    let moved = false; for (let i = 0; i < N; i++) if (to[comp[i]]) { lab[i] = to[comp[i]]; moved = true; }
+    if (!moved) break; }
+  for (const ids of todo) for (const i of ids) if (info[i] === "shared") info[i] = null;
+  return changed;
+}
+function wlShapes(read, rooms, pins) {
+  const { W, H, wall } = read, n = pins.length, lab = rooms.lab, t = Math.max(2, read.t), K = Math.max(3, Math.round(t) | 1), EPS = Math.max(2, 0.5 * t), PAD = K + 3;
+  const grid = (x0, y0, w, h) => ({ x0, y0, w, h, d: new Uint8Array(w * h) });
+  const like = (g) => Object.assign(grid(g.x0, g.y0, g.w, g.h), { own: g.own });
+  const any = (g) => { for (let i = 0; i < g.d.length; i++) if (g.d[i]) return true; return false; };
+  const biggest = (g) => { const { w, h, d } = g, id = new Int32Array(w * h), st = new Int32Array(w * h); let best = 0, bestN = 0, c = 0;
+    for (let s = 0; s < w * h; s++) { if (!d[s] || id[s]) continue; c++; let e = 0, m = 0; st[e++] = s; id[s] = c;
+      while (e) { const i = st[--e], x = i % w, y = (i / w) | 0; m++;
+        for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) { const j = yy * w + xx; if (d[j] && !id[j]) { id[j] = c; st[e++] = j; } } }
+      if (m > bestN) { bestN = m; best = c; } }
+    const o = like(g); if (!best) return o; for (let i = 0; i < w * h; i++) o.d[i] = id[i] === best ? 1 : 0;
+    const out = new Uint8Array(w * h); let e = 0; const push = (j) => { if (!o.d[j] && !out[j]) { out[j] = 1; st[e++] = j; } };
+    for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); } for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+    if (g.own) for (let y = 0, j = 0; y < h; y++) for (let x = 0; x < w; x++, j++) { const X = x + g.x0, Y = y + g.y0; if (o.d[j] || X < 0 || Y < 0 || X >= W || Y >= H) continue; const L = lab[Y * W + X]; if (L && !g.own[L]) push(j); }
+    while (e) { const i = st[--e], x = i % w; if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (i >= w) push(i - w); if (i < w * h - w) push(i + w); }
+    for (let i = 0; i < w * h; i++) if (!out[i]) o.d[i] = 1; return o; };
+  const box = (g, k, shrink) => { const { w, h, d } = g, r = k >> 1, a = new Uint8Array(w * h), o = like(g);
+    for (let y = 0; y < h; y++) { let c = 0; const b = y * w; for (let x = -r; x < w + r; x++) { const xi = x + r; if (xi < w) c += shrink ? 1 - d[b + xi] : d[b + xi]; const xo = x - r - 1; if (xo >= 0 && xo < w) c -= shrink ? 1 - d[b + xo] : d[b + xo]; if (x >= 0 && x < w) a[b + x] = c ? 1 : 0; } }
+    for (let x = 0; x < w; x++) { let c = 0; for (let y = -r; y < h + r; y++) { const yi = y + r; if (yi < h) c += a[yi * w + x]; const yo = y - r - 1; if (yo >= 0 && yo < h) c -= a[yo * w + x]; if (y >= 0 && y < h) o.d[y * w + x] = shrink ? (c ? 0 : 1) : c ? 1 : 0; } }
+    return o; };
+  const trace = (g) => { const { w, h, d } = g, at = (x, y) => x >= 0 && y >= 0 && x < w && y < h && d[y * w + x]; let s = -1; for (let i = 0; i < w * h; i++) if (d[i]) { s = i; break; } if (s < 0) return [];
+    const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1], sx = s % w, sy = (s / w) | 0, pts = [[sx, sy]]; let x = sx, y = sy, dir = 4, guard = 4 * w * h + 8;
+    while (guard-- > 0) { let f = -1; for (let q = 1; q <= 8; q++) { const k = (dir + q) % 8; if (at(x + DX[k], y + DY[k])) { f = k; break; } } if (f < 0) break;
+      x += DX[f]; y += DY[f]; dir = (f + 4) % 8; if (x === sx && y === sy) break; pts.push([x, y]); }
+    return pts; };
+  const simplify = (pts, eps) => { const m = pts.length; if (m < 4) return pts; let far = 0, fd = -1; for (let i = 1; i < m; i++) { const dd = (pts[i][0] - pts[0][0]) ** 2 + (pts[i][1] - pts[0][1]) ** 2; if (dd > fd) { fd = dd; far = i; } }
+    const keep = new Uint8Array(m + 1), P = (i) => pts[i % m]; keep[0] = keep[far] = keep[m] = 1; const st = [[0, far], [far, m]];
+    while (st.length) { const [a, b] = st.pop(); if (b - a < 2) continue; const A = P(a), B = P(b), dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1; let bi = -1, bd = eps;
+      for (let i = a + 1; i < b; i++) { const p = P(i), dd = L > 1e-9 && (dx || dy) ? Math.abs((p[0] - A[0]) * dy - (p[1] - A[1]) * dx) / L : Math.hypot(p[0] - A[0], p[1] - A[1]); if (dd > bd) { bd = dd; bi = i; } }
+      if (bi >= 0) { keep[bi] = 1; st.push([a, bi], [bi, b]); } }
+    const o = []; for (let i = 0; i < m; i++) if (keep[i]) o.push(pts[i]); return o; };
+  const outerLevel = (h, a, b, c, tol, pts, g) => { if (!pts || !g) return c; const i = h ? 1 : 0, j = 1 - i, lo = Math.min(a[j], b[j]), hi = Math.max(a[j], b[j]), mid = Math.round((lo + hi) / 2);
+    const inG = (u, v) => { const x = h ? u : v, y = h ? v : u; return x >= 0 && y >= 0 && x < g.w && y < g.h && g.d[y * g.w + x]; };
+    const r = Math.max(2, Math.round(tol)), up = inG(mid, Math.round(c) - r), dn = inG(mid, Math.round(c) + r); if (up === dn) return c;
+    const dir = up ? 1 : -1; let best = c;
+    for (const p of pts) if (p[j] > lo && p[j] < hi && Math.abs(p[i] - c) <= tol && (p[i] - best) * dir > 0) best = p[i];
+    return best; };
+  const rectify = (P, tol, pts, g) => { const m = P.length; if (m < 4) return P; const kind = [], c = [];
+    for (let k = 0; k < m; k++) { const a = P[k], b = P[(k + 1) % m], dx = b[0] - a[0], dy = b[1] - a[1]; if (Math.abs(dy) <= 0.25 * Math.abs(dx)) { kind.push("H"); c.push(outerLevel(true, a, b, (a[1] + b[1]) / 2, tol, pts, g)); } else if (Math.abs(dx) <= 0.25 * Math.abs(dy)) { kind.push("V"); c.push(outerLevel(false, a, b, (a[0] + b[0]) / 2, tol, pts, g)); } else { kind.push("D"); c.push(0); } }
+    const o = [];
+    for (let k = 0; k < m; k++) { const k0 = (k + m - 1) % m, A = kind[k0], B = kind[k], v = P[k];
+      if (A === "H" && B === "V") o.push([c[k], c[k0]]); else if (A === "V" && B === "H") o.push([c[k0], c[k]]);
+      else if (A === "H" && B === "H") { if (Math.abs(c[k0] - c[k]) > tol) o.push([v[0], c[k0]], [v[0], c[k]]); }
+      else if (A === "V" && B === "V") { if (Math.abs(c[k0] - c[k]) > tol) o.push([c[k0], v[1]], [c[k], v[1]]); }
+      else if (A === "H") o.push([v[0], c[k0]]); else if (B === "H") o.push([v[0], c[k]]); else if (A === "V") o.push([c[k0], v[1]]); else if (B === "V") o.push([c[k], v[1]]); else o.push([v[0], v[1]]); }
+    return o.length >= 3 ? o : P; };
+  const bumps = (g, raw) => { const { w, h, d } = g, o = like(g), isW = (x, y) => { const X = x + g.x0, Y = y + g.y0; return (X >= 0 && Y >= 0 && X < W && Y < H && wall[Y * W + X]) || !!(raw && raw.d[y * w + x]); }; o.d.set(d);
+    for (let pass = 0; pass < 2; pass++) { const n1 = pass ? w : h, n2 = pass ? h : w, at = (a, b) => (pass ? b * w + a : a * w + b), c = new Uint8Array(w * h);
+      for (let a = 0; a < n1; a++) { let lo = -1, hi = -1; for (let b = 0; b < n2; b++) if (d[at(a, b)]) { if (lo < 0) lo = b; hi = b; } for (let b = lo + 1; b < hi; b++) if (!d[at(a, b)]) c[at(a, b)] = 1; }
+      for (let b = 0; b < n2; b++) for (let a = 0; a < n1; ) { if (!c[at(a, b)]) { a++; continue; } let e = a; while (e < n1 && c[at(e, b)]) e++;
+        if (e - a < t && ((a > 0 && d[at(a - 1, b)]) || (e < n1 && d[at(e, b)]))) for (let k = a; k < e; k++) if (pass ? isW(k, b) : isW(b, k)) o.d[at(k, b)] = 1; a = e; } }
+    return o; };
+  const outline = (g) => { let f = biggest(box(box(biggest(g), K, 1), K, 0)); if (!any(f)) f = biggest(g); if (!any(f)) return null; f = bumps(f, g); let s = box(box(box(box(f, K, 0), K, 1), K, 1), K, 0); if (!any(s)) s = f;
+    const B = biggest(s), pts = trace(B); if (pts.length < 3) return null; return rectify(simplify(pts, EPS), EPS, pts, B); };
+  const paint = (P, g) => { const o = like(g), Q = P.map((p) => [Math.round(p[0]), Math.round(p[1])]), m = Q.length;
+    for (let y = 0; y < g.h; y++) { const xs = []; for (let k = 0; k < m; k++) { const a = Q[k], b = Q[(k + 1) % m]; if (a[1] === b[1]) continue; if ((a[1] <= y && b[1] > y) || (b[1] <= y && a[1] > y)) xs.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1])); }
+      xs.sort((u, v) => u - v); for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.max(0, Math.ceil(xs[k])); x <= Math.min(g.w - 1, Math.floor(xs[k + 1])); x++) o.d[y * g.w + x] = 1; }
+    for (let k = 0; k < m; k++) { const a = Q[k], b = Q[(k + 1) % m], st = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) || 1; for (let s = 0; s <= st; s++) { const x = Math.round(a[0] + ((b[0] - a[0]) * s) / st), y = Math.round(a[1] + ((b[1] - a[1]) * s) / st); if (x >= 0 && y >= 0 && x < g.w && y < g.h) o.d[y * g.w + x] = 1; } }
+    return o; };
+  const bb = Array.from({ length: n }, () => [W, H, -1, -1]);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { const a = lab[i]; if (a && a <= n) { const b = bb[a - 1]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } }
+  const cutOut = (ids) => { let x0 = W, y0 = H, x1 = -1, y1 = -1; for (const i of ids) { const b = bb[i]; if (b[2] < 0) continue; x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); } if (x1 < 0) return null;
+    const g = grid(x0 - PAD, y0 - PAD, x1 - x0 + 1 + 2 * PAD, y1 - y0 + 1 + 2 * PAD), own = new Uint8Array(n + 2); for (const i of ids) own[i + 1] = 1; g.own = own;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (own[lab[y * W + x]]) g.d[(y - g.y0) * g.w + x - g.x0] = 1; return g; };
+  const polys = new Array(n).fill(null), place = (P, g) => (P ? P.map((p) => [p[0] + g.x0, p[1] + g.y0]) : null);
+  const par = Array.from({ length: n }, (_, i) => i), find = (u) => { while (par[u] !== u) { par[u] = par[par[u]]; u = par[u]; } return u; };
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { const a = lab[i]; if (!a || a > n || rooms.info[a - 1] !== "shared") continue;
+    for (const j of [x < W - 1 ? i + 1 : -1, y < H - 1 ? i + W : -1]) { if (j < 0) continue; const b = lab[j]; if (b && b <= n && b !== a && rooms.info[b - 1] === "shared") par[find(a - 1)] = find(b - 1); } }
+  const groups = new Map(); for (let i = 0; i < n; i++) { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(i); }
+  const done = new Uint8Array(n);
+  for (const ids of groups.values()) { if (ids.length < 2) continue; let g = cutOut(ids); if (!g) continue; g = box(box(g, 3, 0), 3, 1);
+    const Q = outline(g); if (!Q) continue; const { w, h } = g, qm = paint(Q, g), ins = box(qm, 3, 1), cuts = new Uint8Array(w * h), m = Q.length;
+    let ar = 0; for (let k = 0; k < m; k++) ar += Q[k][0] * Q[(k + 1) % m][1] - Q[(k + 1) % m][0] * Q[k][1]; const sgn = ar > 0 ? 1 : -1;
+    for (let k = 0; k < m; k++) { const a = Q[(k + m - 1) % m], v = Q[k], b = Q[(k + 1) % m]; if (((v[0] - a[0]) * (b[1] - v[1]) - (v[1] - a[1]) * (b[0] - v[0])) * sgn >= 0) continue;
+      for (const from of [a, b]) { let dx = v[0] - from[0], dy = v[1] - from[1]; const L = Math.hypot(dx, dy); if (L < t) continue;
+         dx /= L; dy /= L; if (Math.min(Math.abs(dx), Math.abs(dy)) > 0.26) continue;
+        if (Math.abs(dx) > Math.abs(dy)) { dx = Math.sign(dx); dy = 0; } else { dy = Math.sign(dy); dx = 0; }
+        const line = []; let px = Math.round(v[0]) + dx, py = Math.round(v[1]) + dy, len = 0;
+        while (px >= 0 && py >= 0 && px < w && py < h && (len < 2 || ins.d[py * w + px])) { line.push(py * w + px); len++; px += dx; py += dy; }
+        if (line.length - 2 >= Math.max(4, t)) { cuts[Math.round(v[1]) * w + Math.round(v[0])] = 1;
+          for (const i of line) cuts[i] = 1; for (let e = 0; e < 2 && px >= 0 && py >= 0 && px < w && py < h; e++, px += dx, py += dy) cuts[py * w + px] = 1; } } }
+    const lb = new Int32Array(w * h), que = new Int32Array(w * h); let cn = 0;
+    for (let s = 0; s < w * h; s++) { if (!qm.d[s] || cuts[s] || lb[s]) continue; cn++; let e = 0; que[e++] = s; lb[s] = cn;
+      while (e) { const i = que[--e], x = i % w; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < w * h - w ? i + w : -1]) if (j >= 0 && qm.d[j] && !cuts[j] && !lb[j]) { lb[j] = cn; que[e++] = j; } } }
+    { let hh = 0, e = 0; for (let i = 0; i < w * h; i++) if (lb[i]) que[e++] = i; while (hh < e) { const i = que[hh++], x = i % w; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < w * h - w ? i + w : -1]) if (j >= 0 && qm.d[j] && !lb[j]) { lb[j] = lb[i]; que[e++] = j; } } }
+    const cnt = new Map(), add = (u, v) => { if (!cnt.has(u)) cnt.set(u, new Map()); cnt.get(u).set(v, (cnt.get(u).get(v) || 0) + 1); };
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const a = lb[i]; if (!a) continue;
+      if (x < w - 1 && lb[i + 1] && lb[i + 1] !== a) { add(a, lb[i + 1]); add(lb[i + 1], a); } if (y < h - 1 && lb[i + w] && lb[i + w] !== a) { add(a, lb[i + w]); add(lb[i + w], a); } }
+    const names = new Map(), local = (i) => [Math.round(pins[i][0]) - g.x0, Math.round(pins[i][1]) - g.y0];
+    for (const i of ids) { const [x, y] = local(i); let c = x >= 0 && y >= 0 && x < w && y < h ? lb[y * w + x] : 0;
+      if (!c) { let bd = Infinity; for (let j = 0; j < w * h; j++) if (lb[j]) { const dd = ((j % w) - x) ** 2 + (((j / w) | 0) - y) ** 2; if (dd < bd) { bd = dd; c = lb[j]; } } }
+      if (c) { if (!names.has(c)) names.set(c, []); names.get(c).push(i); } }
+    const of = new Int32Array(cn + 1), pieceOf = new Map(), votes = new Array(cn + 1).fill(null); for (const [c, list] of names) { of[c] = c; for (const i of list) pieceOf.set(i + 1, c); }
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const c = lb[i], X = x + g.x0, Y = y + g.y0; if (!c || of[c] || X < 0 || Y < 0 || X >= W || Y >= H) continue;
+      const a = lab[Y * W + X]; if (pieceOf.has(a)) { const v = votes[c] || (votes[c] = new Map()); v.set(a, (v.get(a) || 0) + 1); } }
+    for (let c = 1; c <= cn; c++) { if (of[c] || !votes[c]) continue; let ba = 0, bn = 0; for (const [a, k] of votes[c]) if (k > bn) { bn = k; ba = a; } of[c] = pieceOf.get(ba); }
+    for (;;) { let bu = 0, bt = 0, bs = 0; for (let c = 1; c <= cn; c++) { if (of[c]) continue; for (const [v, k] of cnt.get(c) || []) if (of[v] && k > bs) { bs = k; bu = c; bt = of[v]; } } if (!bu) break; of[bu] = bt; }
+    for (const [c, list] of names) { const part = new Int32Array(w * h);
+      if (list.length === 1) { for (let i = 0; i < w * h; i++) if (lb[i] && of[lb[i]] === c) part[i] = list[0] + 1; }
+      else { let hh = 0, e = 0; for (const i of list) { const [x, y] = local(i); for (let yy = y - 2; yy <= y + 2; yy++) for (let xx = x - 2; xx <= x + 2; xx++) { const j = yy * w + xx; if (xx >= 0 && yy >= 0 && xx < w && yy < h && lb[j] && of[lb[j]] === c && !part[j]) { part[j] = i + 1; que[e++] = j; } } }
+        while (hh < e) { const i = que[hh++], x = i % w; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < w * h - w ? i + w : -1]) if (j >= 0 && lb[j] && of[lb[j]] === c && !part[j]) { part[j] = part[i]; que[e++] = j; } } }
+      for (const i of list) { const gi = like(g); for (let j = 0; j < w * h; j++) gi.d[j] = part[j] === i + 1 ? 1 : 0; polys[i] = place(outline(gi), g); done[i] = 1; } }
+    for (const i of ids) done[i] = 1; }
+  for (let i = 0; i < n; i++) { if (done[i]) continue; const g = cutOut([i]); polys[i] = g ? place(outline(g), g) : null; }
+  return { polys };
+}
+
+function wlFind(pix, picks, pinsPct, names, mid) {
+  const n = pinsPct.length, bad = (c) => c.issues.filter((q) => q.kind !== "shared").length;
+  const run = (pk) => { const read = wlReadPicture(pix, pk), pts = pinsPct.map((p) => [(p[0] / 100) * read.W, (p[1] / 100) * read.H]), f = n ? wlRoomsShut(read, pts, names, mid) : { rooms: null, issues: [] }; if (!n) read.open = wlOpenings(read); return { read, pts, rooms: f.rooms, issues: f.issues }; };
+  let best = run(picks);
+  if (n && !best.read.picked && bad(best) * 2 >= n) { const r0 = best.read, failed = [bad(best)]; let took = 1;
+    for (let j = 1; j < 3 && j < r0.order.length; j++) { const k = r0.order[j]; let i = 0; while (i < r0.lb.length && r0.lb[i] !== k) i++; if (i >= r0.lb.length) { failed.push(null); continue; }
+      const c = run([[((i % r0.W) + 0.5) * (pix.W / r0.W), (((i / r0.W) | 0) + 0.5) * (pix.H / r0.H)]]); failed.push(bad(c)); if (bad(c) < bad(best)) { best = c; took = j + 1; } }
+    best.read.picked = false; best.read.auto = { took, failed, n }; }
+  best.shapes = best.rooms ? wlShapes(best.read, best.rooms, best.pts) : null;
+  return best;
+}
+function wlBlock(read) {
+  if (read.block) return read.block;
+  const { W, H, wall } = read, N = W * H, V = read.open || (read.open = wlOpenings(read)), F = 6 * Math.max(2, read.t);
+  const B = new Uint8Array(N), seen = new Uint8Array(N), st = new Int32Array(N);
+  for (let i = 0; i < N; i++) B[i] = wall[i] | V[i];
+  for (let s0 = 0; s0 < N; s0++) { if (!B[s0] || seen[s0]) continue; const comp = []; let e = 0, x0 = W, y0 = H, x1 = 0, y1 = 0; st[e++] = s0; seen[s0] = 1;
+    while (e) { const i = st[--e], x = i % W, y = (i / W) | 0; comp.push(i); if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(H - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(W - 1, x + 1); xx++) { const j = yy * W + xx; if (B[j] && !seen[j]) { seen[j] = 1; st[e++] = j; } } }
+    if (x1 - x0 + 1 < F && y1 - y0 + 1 < F) for (const i of comp) B[i] = 0; }
+  return (read.block = B);
+}
+function wlBox(m, W, H, r, dil) {
+  const N = W * H, a = new Uint8Array(N), o = new Uint8Array(N), run = new Int32Array(Math.max(W, H) + 1);
+  for (let y = 0; y < H; y++) { run[0] = 0; for (let x = 0; x < W; x++) run[x + 1] = run[x] + m[y * W + x];
+    for (let x = 0; x < W; x++) { const l = Math.max(0, x - r), h = Math.min(W - 1, x + r), c = run[h + 1] - run[l]; a[y * W + x] = dil ? (c > 0 ? 1 : 0) : c === h - l + 1 ? 1 : 0; } }
+  for (let x = 0; x < W; x++) { run[0] = 0; for (let y = 0; y < H; y++) run[y + 1] = run[y] + a[y * W + x];
+    for (let y = 0; y < H; y++) { const l = Math.max(0, y - r), h = Math.min(H - 1, y + r), c = run[h + 1] - run[l]; o[y * W + x] = dil ? (c > 0 ? 1 : 0) : c === h - l + 1 ? 1 : 0; } }
+  return o;
+}
+
+function wlFill(poly, W, H, out) {
+  let ya = Infinity, yb = -Infinity, xa = Infinity, xb = -Infinity; for (const p of poly) { ya = Math.min(ya, p[1]); yb = Math.max(yb, p[1]); xa = Math.min(xa, p[0]); xb = Math.max(xb, p[0]); }
+  const n = poly.length, y0 = Math.max(0, Math.floor(ya)), y1 = Math.min(H - 1, Math.ceil(yb)), xs = [];
+  for (let y = y0; y <= y1; y++) { const yc = y + 0.5; xs.length = 0;
+    for (let k = 0; k < n; k++) { const a = poly[k], b = poly[(k + 1) % n]; if ((a[1] <= yc) !== (b[1] <= yc)) xs.push(a[0] + ((yc - a[1]) * (b[0] - a[0])) / (b[1] - a[1])); }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.max(0, Math.ceil(xs[k] - 0.5)); x <= Math.min(W - 1, Math.floor(xs[k + 1] - 0.5)); x++) out[y * W + x] = 1; }
+  return [Math.max(0, Math.floor(xa)), y0, Math.min(W - 1, Math.ceil(xb)), y1];
+}
+function wlDist(m, W, H) {
+  const N = W * H, d = new Float32Array(N), D = Math.SQRT2;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { if (!m[i]) continue; let v = x > 0 ? d[i - 1] + 1 : 1;
+    if (y > 0) { v = Math.min(v, d[i - W] + 1); if (x > 0) v = Math.min(v, d[i - W - 1] + D); if (x < W - 1) v = Math.min(v, d[i - W + 1] + D); } else v = 1;
+    d[i] = v; }
+  for (let y = H - 1, i = N - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--, i--) { if (!m[i]) continue; let v = Math.min(d[i], x < W - 1 ? d[i + 1] + 1 : 1);
+    if (y < H - 1) { v = Math.min(v, d[i + W] + 1); if (x < W - 1) v = Math.min(v, d[i + W + 1] + D); if (x > 0) v = Math.min(v, d[i + W - 1] + D); } else v = Math.min(v, 1);
+    d[i] = v; }
+  return d;
+}
+function wlClean(read, polys) {
+  const { W, H, wall } = read, N = W * H, t = Math.max(2, read.t), V = read.open || (read.open = wlOpenings(read)), env = read.env, deep = Math.max(1, Math.round(0.25 * t));
+  const D = new Float32Array(N), out = new Uint8Array(N), res = wall.slice(), pieces = []; let any = false;
+  for (const P of polys || []) { if (!P || P.length < 3) continue; any = true;
+    const m = new Uint8Array(N), bb = wlFill(P, W, H, m), w = bb[2] - bb[0] + 1, h = bb[3] - bb[1] + 1; if (w < 1 || h < 1) continue;
+    const loc = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) loc[y * w + x] = m[(y + bb[1]) * W + x + bb[0]];
+    const d = wlDist(loc, w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y + bb[1]) * W + x + bb[0]; if (d[y * w + x] > D[i]) D[i] = d[y * w + x]; } }
+  if (!any) return { wall: res, out, pieces, back: 0 };
+  const base = wall.slice(); for (let i = 0; i < N; i++) if (wall[i] && D[i] > deep) { out[i] = 1; base[i] = 0; res[i] = 0; }
+  const seen = new Uint8Array(N), stack = new Int32Array(N), pad = Math.floor(3 * t) + 3, lim = Math.max(3, 0.5 * t), least = Math.max(9, 0.09 * t * t); let back = 0;
+  for (let s = 0; s < N; s++) { if (!out[s] || seen[s]) continue;
+    const comp = []; let e = 0, bx0 = W, by0 = H, bx1 = 0, by1 = 0; stack[e++] = s; seen[s] = 1;
+    while (e) { const i = stack[--e], x = i % W, y = (i / W) | 0; comp.push(i); if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const j = yy * W + xx; if (out[j] && !seen[j]) { seen[j] = 1; stack[e++] = j; } } }
+    if (comp.length < least) continue;
+    const x0 = Math.max(0, bx0 - pad), y0 = Math.max(0, by0 - pad), x1 = Math.min(W - 1, bx1 + pad), y1 = Math.min(H - 1, by1 + pad), w = x1 - x0 + 3, h = y1 - y0 + 3, n = w * h;
+    const g = (j) => { const x = (j % w) - 1 + x0, y = ((j / w) | 0) - 1 + y0; return x < x0 || y < y0 || x > x1 || y > y1 ? -1 : y * W + x; };
+    const P = new Uint8Array(n); let depth = 0; for (const i of comp) { P[((i / W | 0) - y0 + 1) * w + (i % W) - x0 + 1] = 1; if (D[i] > depth) depth = D[i]; }
+    const F = new Uint8Array(n).fill(1), q = new Int32Array(n); let qe = 0; F[0] = 0; q[qe++] = 0;
+    while (qe) { const j = q[--qe], x = j % w, y = (j / w) | 0; for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, y > 0 ? j - w : -1, y < h - 1 ? j + w : -1]) if (k >= 0 && F[k] && !P[k]) { F[k] = 0; q[qe++] = k; } }
+    const ring = new Uint8Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const j = y * w + x; if (F[j]) continue; let near = false;
+      for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && F[yy * w + xx]) { near = true; break; } } ring[j] = near ? 1 : 0; }
+    const fl = new Int32Array(n), size = [0], touch = [0]; let nf = 0;
+    const free = (j) => { if (F[j]) return false; const i = g(j); return i >= 0 && !wall[i] && !V[i] && !(env && env[i]); };
+    for (let a = 0; a < n; a++) { if (fl[a] || !free(a)) continue; nf++; size.push(0); touch.push(0); qe = 0; q[qe++] = a; fl[a] = nf;
+      while (qe) { const j = q[--qe], x = j % w, y = (j / w) | 0; size[nf]++; if (ring[j]) touch[nf]++; for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, y > 0 ? j - w : -1, y < h - 1 ? j + w : -1]) if (k >= 0 && !fl[k] && free(k)) { fl[k] = nf; q[qe++] = k; } } }
+    let spaces = 0; for (let k = 1; k <= nf; k++) if (touch[k] >= lim && size[k] >= t * t) spaces++;
+    const cl = new Uint8Array(n); let places = 0; const con = (j) => { if (!ring[j]) return false; const i = g(j); return i >= 0 && base[i] === 1; };
+    for (let a = 0; a < n; a++) { if (cl[a] || !con(a)) continue; let c = 0; qe = 0; q[qe++] = a; cl[a] = 1;
+      while (qe) { const j = q[--qe], x = j % w, y = (j / w) | 0; c++; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const k = yy * w + xx; if (!cl[k] && con(k)) { cl[k] = 1; q[qe++] = k; } } }
+      if (c >= lim) places++; }
+    let onwall = 0; for (const i of comp) { const x = i % W, y = (i / W) | 0; let hit = false;
+      for (let dy = -1; dy <= 1 && !hit; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && base[yy * W + xx]) { hit = true; break; } } if (hit) onwall++; }
+    const dp = wlDist(P, w, h); let thick = 0; for (let j = 0; j < n; j++) if (dp[j] > thick) thick = dp[j]; thick *= 2;
+    const slim = thick <= 2.5 * t, why = !slim ? null : spaces >= 2 ? "between" : places >= 2 ? "joins" : onwall > 0 && depth <= onwall ? "along" : null;
+    pieces.push({ x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1, area: comp.length, thick: Math.round(thick), back: !!why, why });
+    if (why) { back++; for (const i of comp) { res[i] = 1; out[i] = 0; } } }
+  return { wall: res, out, pieces, back };
+}
+function wlLinks(read, rooms) {
+  const { W, H, wall } = read, N = W * H, t = Math.max(2, read.t), n = rooms.n, lab = rooms.lab, info = rooms.info, V = read.open || (read.open = wlOpenings(read)), found = new Map(), env = read.env;
+  const add = (a, b, ev, x, y, len, hz, th) => { const k = a < b ? a * 1000 + b : b * 1000 + a; if (!found.has(k)) found.set(k, []); found.get(k).push({ ev, x, y, len, hz, th: th || 0 }); };
+  const stack = new Int32Array(N);
+  const wv = new Uint8Array(N); for (let i = 0; i < N; i++) wv[i] = wall[i] | V[i];
+  const blocked = wlBox(wv, W, H, Math.max(2, Math.round(0.5 * t)), true), code = new Map();
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { const a = lab[i]; if (!a || a > n) continue;
+    for (const j of [y < H - 1 ? i + W : -1, x < W - 1 ? i + 1 : -1]) { if (j < 0) continue; const c = lab[j]; if (!c || c > n || c === a) continue; const k = a < c ? a * 1000 + c : c * 1000 + a; if (!code.has(k)) code.set(k, []); const L = code.get(k); if (L[L.length - 1] !== i) L.push(i); } }
+  for (const [k, list] of code) {
+    let x0 = W, y0 = H, x1 = 0, y1 = 0; for (const i of list) { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(W - 1, x1 + 1); y1 = Math.min(H - 1, y1 + 1); const w = x1 - x0 + 1, h = y1 - y0 + 1, m = new Uint8Array(w * h), seen = new Uint8Array(w * h);
+    for (const i of list) { const x = (i % W) - x0, y = ((i / W) | 0) - y0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h) m[yy * w + xx] = 1; } }
+    for (let s = 0; s < w * h; s++) { if (!m[s] || seen[s]) continue; const comp = []; let e = 0, ax = w, ay = h, bx = 0, by = 0, sx = 0, sy = 0; stack[e++] = s; seen[s] = 1;
+      while (e) { const j = stack[--e], x = j % w, y = (j / w) | 0; comp.push(j); sx += x; sy += y; if (x < ax) ax = x; if (x > bx) bx = x; if (y < ay) ay = y; if (y > by) by = y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const q = yy * w + xx; if (m[q] && !seen[q]) { seen[q] = 1; stack[e++] = q; } } }
+      const cw = bx - ax + 1, ch = by - ay + 1, len = Math.max(cw, ch) - 2, hz = cw >= ch; if (len < t) continue;
+      if (len <= 6 * t) { let lo = -1, hi = -1, lv = Infinity, hv = -Infinity; comp.sort((p, q) => p - q);
+        for (const j of comp) { const v = hz ? j % w : (j / w) | 0; if (v < lv) { lv = v; lo = j; } if (v > hv) { hv = v; hi = j; } }
+        const G = (j) => ((j / w | 0) + y0) * W + (j % w) + x0; if (!blocked[G(lo)] || !blocked[G(hi)]) continue; }
+      add((k / 1000 | 0) - 1, (k % 1000) - 1, "touch", sx / comp.length + x0, sy / comp.length + y0, len, hz); } }
+  let gap = new Uint8Array(N); for (let i = 0; i < N; i++) gap[i] = V[i] && !wall[i] ? 1 : 0;
+  gap = wlBox(wlBox(gap, W, H, 1, false), W, H, 1, true); const kr = (Math.max(3, Math.round(0.5 * t)) | 1) >> 1; gap = wlBox(wlBox(gap, W, H, kr, true), W, H, kr, false);
+  const gl = new Int32Array(N), cnt = new Map(); let id = 0;
+  for (let s = 0; s < N; s++) { if (!gap[s] || gl[s]) continue; id++; const comp = []; let e = 0, ax = W, ay = H, bx = 0, by = 0, sx = 0, sy = 0; stack[e++] = s; gl[s] = id;
+    while (e) { const i = stack[--e], x = i % W, y = (i / W) | 0; comp.push(i); sx += x; sy += y; if (x < ax) ax = x; if (x > bx) bx = x; if (y < ay) ay = y; if (y > by) by = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const j = yy * W + xx; if (gap[j] && !gl[j]) { gl[j] = id; stack[e++] = j; } } }
+    const cw = bx - ax + 1, ch = by - ay + 1, len = Math.max(cw, ch), thick = Math.min(cw, ch); if (thick < Math.max(3, 0.25 * t) || len < t) continue;
+    cnt.clear(); for (let y = Math.max(0, ay - 3); y <= Math.min(H - 1, by + 3); y++) for (let x = Math.max(0, ax - 3); x <= Math.min(W - 1, bx + 3); x++) { const i = y * W + x; if (gl[i] === id || wall[i] || V[i]) continue; const v = lab[i]; if (!v || v > n) continue; let near = false;
+      for (let dy = -3; dy <= 3 && !near; dy++) for (let dx = -3; dx <= 3; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && gl[yy * W + xx] === id) { near = true; break; } } if (near) cnt.set(v, (cnt.get(v) || 0) + 1); }
+    { const R = Math.max(4, Math.round(0.5 * t) + 3), bx0 = Math.max(0, ax - R), by0 = Math.max(0, ay - R), bx1 = Math.min(W - 1, bx + R), by1 = Math.min(H - 1, by + R), bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+      const dd = new Int16Array(bw * bh).fill(-1), q = []; for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) if (gl[y * W + x] === id) { dd[(y - by0) * bw + x - bx0] = 0; q.push((y - by0) * bw + x - bx0); }
+      for (let h = 0; h < q.length; h++) { const j = q[h], x = j % bw, y = (j / bw) | 0, dv = dd[j]; if (dv >= R) continue;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= bw || yy >= bh) continue; const k = yy * bw + xx; if (dd[k] >= 0) continue; const gi = (yy + by0) * W + xx + bx0; if (wall[gi] || V[gi]) continue; dd[k] = dv + 1; q.push(k); } }
+      const k = Math.max(2, Math.round(0.25 * t)), thick = (v, x, y) => { for (let yy = y - k; yy <= y + k; yy++) for (let xx = x - k; xx <= x + k; xx++) { if (xx < 0 || yy < 0 || xx >= W || yy >= H || lab[yy * W + xx] !== v) return false; } return true; };
+      const deep = new Map(); for (let j = 0; j < dd.length; j++) if (dd[j] > 0) { const x = (j % bw) + bx0, y = ((j / bw) | 0) + by0, v = lab[y * W + x]; if (v && v <= n && cnt.has(v) && thick(v, x, y)) deep.set(v, (deep.get(v) || 0) + 1); }
+      for (const v of [...cnt.keys()]) if ((deep.get(v) || 0) < Math.max(2, 0.25 * t)) cnt.delete(v); }
+    const two = [...cnt].filter((q) => q[1] >= Math.max(2, 0.25 * t)).sort((p, q) => q[1] - p[1] || p[0] - q[0]).slice(0, 2);
+    let outer = false; if (env) for (const i of comp) { const x = i % W, y = (i / W) | 0; for (let dy = -2; dy <= 2 && !outer; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && env[yy * W + xx]) { outer = true; break; } } if (outer) break; }
+    if (two.length === 2 && !(outer && info[two[0][0] - 1] !== "outside" && info[two[1][0] - 1] !== "outside")) add(two[0][0] - 1, two[1][0] - 1, "gap", sx / comp.length, sy / comp.length, len, cw >= ch, thick); }
+  const out = [];
+  for (const [k, pl] of found) { const a = (k / 1000 | 0), b = k % 1000; let tot = 0; for (const p of pl) if (p.ev === "touch") tot += p.len; const big = pl.reduce((p, q) => (q.len > p.len ? q : p));
+    out.push({ a, b, kind: info[a] === "outside" || info[b] === "outside" ? "outside" : tot / t > 6 ? "open" : "door", x: big.x, y: big.y, len: big.len, hz: big.hz, ev: big.ev, at: pl }); }
+  return out.sort((p, q) => p.a - q.a || p.b - q.b);
+}
+function wlMeet(polys, pairs, tol) {
+  let met = 0;
+  for (const [i, j] of pairs) { const A = polys[i], B = polys[j]; if (!A || !B) continue;
+    for (let p = 0; p < A.length; p++) for (let q = 0; q < B.length; q++) { const a0 = A[p], a1 = A[(p + 1) % A.length], b0 = B[q], b1 = B[(q + 1) % B.length];
+      const ux = a1[0] - a0[0], uy = a1[1] - a0[1], la = Math.hypot(ux, uy), vx = b1[0] - b0[0], vy = b1[1] - b0[1], lb = Math.hypot(vx, vy); if (la < tol || lb < tol) continue;
+      const dx = ux / la, dy = uy / la, nx = -dy, ny = dx; if (Math.abs(dx * vy - dy * vx) / lb > 0.05) continue;
+      const d0 = (b0[0] - a0[0]) * nx + (b0[1] - a0[1]) * ny, d1 = (b1[0] - a0[0]) * nx + (b1[1] - a0[1]) * ny; if (Math.abs(d0) > tol || Math.abs(d1) > tol) continue;
+      const s0 = (b0[0] - a0[0]) * dx + (b0[1] - a0[1]) * dy, s1 = (b1[0] - a0[0]) * dx + (b1[1] - a0[1]) * dy, lo = Math.min(s0, s1), hi = Math.max(s0, s1); if (Math.min(hi, la) - Math.max(lo, 0) < tol) continue;
+      const d = (d0 + d1) / 2, slack = 0.5 * tol, bInA = lo >= -slack && hi <= la + slack, aInB = lo <= slack && hi >= la - slack, m = bInA && !aInB ? 0 : aInB && !bInA ? d : d / 2;
+      a0[0] += nx * m; a0[1] += ny * m; a1[0] += nx * m; a1[1] += ny * m;
+      b0[0] += nx * (m - d0); b0[1] += ny * (m - d0); b1[0] += nx * (m - d1); b1[1] += ny * (m - d1); met++; } }
+  return met;
+}
+function wlPack(m, W, H, maxW) {
+  const f = Math.max(1, Math.ceil(W / maxW)), w = Math.ceil(W / f), h = Math.ceil(H / f), o = new Uint8Array(w * h), bytes = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (m[y * W + x]) o[((y / f) | 0) * w + ((x / f) | 0)] = 1;
+  const put = (n) => { while (n >= 255) { bytes.push(255); n -= 255; } bytes.push(n); };
+  let cur = 0, run = 0; for (let i = 0; i < o.length; i++) { if (o[i] === cur) run++; else { put(run); cur = o[i]; run = 1; } } put(run);
+  let s = ""; for (let i = 0; i < bytes.length; i += 4096) s += String.fromCharCode.apply(null, bytes.slice(i, i + 4096));
+  return { w, h, d: btoa(s) };
+}
+function wlUnpack(p) {
+  const o = new Uint8Array(p.w * p.h), s = atob(p.d); let i = 0, cur = 0, n = 0;
+  for (let k = 0; k < s.length; k++) { const b = s.charCodeAt(k); n += b; if (b === 255) continue; if (cur) o.fill(1, i, i + n); i += n; n = 0; cur ^= 1; }
+  return o;
+}
+
+function dfPtRest(q) {
+  const b = Number(q && q[3]) || 0;
+  if (b) return [q[2] ? 1 : 0, b];
+  return q && q[2] ? [1] : [];
+}
+
+function dfArcPts(A, B, b, n = 12) {
+  const dx = B[0] - A[0], dy = B[1] - A[1];
+  const c = Math.hypot(dx, dy);
+  if (!b || c < 1e-9) return [];
+  b = Math.max(-1, Math.min(1, b));
+  const h = c / 2, s = b * h;
+  const nx = -dy / c, ny = dx / c;
+  const apex = [(A[0] + B[0]) / 2 + nx * s, (A[1] + B[1]) / 2 + ny * s];
+  const r = (h * h + s * s) / (2 * Math.abs(s));
+  const sg = s > 0 ? 1 : -1;
+  const C = [apex[0] - nx * sg * r, apex[1] - ny * sg * r];
+  const th = 4 * Math.atan(Math.abs(b));
+  const a0 = Math.atan2(A[1] - C[1], A[0] - C[0]);
+  const at = (a) => [C[0] + r * Math.cos(a), C[1] + r * Math.sin(a)];
+  const m1 = at(a0 + th / 2), m2 = at(a0 - th / 2);
+  const dir = Math.hypot(m2[0] - apex[0], m2[1] - apex[1]) < Math.hypot(m1[0] - apex[0], m1[1] - apex[1]) ? -1 : 1;
+  const k = Math.max(4, Math.round((n * th) / Math.PI));
+  const out = [];
+  for (let i = 1; i < k; i++) out.push(at(a0 + (dir * th * i) / k));
+  return out;
+}
+
+function dfSideMid(P, Q, ratio = 1) {
+  const R = ratio || 1;
+  const b = Number(P[3]) || 0;
+  const mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2;
+  if (!b) return [mx, my];
+  const dx = Q[0] - P[0], dy = (Q[1] - P[1]) / R;
+  const c = Math.hypot(dx, dy) || 1;
+  const s = b * (c / 2);
+  return [mx + (-dy / c) * s, my + (dx / c) * s * R];
+}
+
+function dfFlatShape(pts, ratio = 1) {
+  if (!Array.isArray(pts) || !pts.some((p) => p && Number(p[3]))) return pts;
+  const R = ratio || 1;
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const P = pts[i], Q = pts[(i + 1) % pts.length];
+    const f = P[2] ? [1] : [];
+    out.push([P[0], P[1], ...f]);
+    for (const q of dfArcPts([P[0], P[1] / R], [Q[0], Q[1] / R], Number(P[3]) || 0)) out.push([r3(Math.min(100, Math.max(0, q[0]))), r3(Math.min(100, Math.max(0, q[1] * R))), ...f]);
+  }
+  return out;
+}
+
+function dfShapeArea(pts, ratio = 1) {
+  const F = dfFlatShape(pts, ratio) || [];
+  let A = 0;
+  for (let i = 0; i < F.length; i++) {
+    const P = F[i], Q = F[(i + 1) % F.length];
+    A += P[0] * Q[1] - Q[0] * P[1];
+  }
+  return Math.abs(A) / 2;
+}
+const STEP_STATE = { sel: null, shapeEdit: null, roomHl: null, rmenu: null, m1: null, m2: null, mh: null, ask: false, placing: null, placingRoom: null, placingBox: null, pop: null, refSel: null, fan: null, partsSel: null, kidsOpen: null, memberView: null, whatOpen: null, idWhy: null, menu: null, listMenu: null, vmore: null, itip: null, hover: null, dwDev: null, dwNew: null, dwAdd: false, dwHl: null, dwOther: false, dwRev: false, dwDropOp: null, dwDropAt: null, dwUntick: null, dwFlash: null, dwHlDev: null, dwRename: null, dwQ: "", dwFinding: null, dwDraft: null, dwFocRoom: null };
 
 class DeviceFloorplanPanel extends HTMLElement {
   constructor() {
@@ -1850,8 +3633,9 @@ class DeviceFloorplanPanel extends HTMLElement {
     this.s = {
       planId: lsGet("plan", null),
       tool: "place",
-      guide: lsGet("guide", true),
-      guideOpen: lsGet("guideOpen", false),
+      qgOpen: false,
+      qgMin: false,
+      nbOff: {},
       more: lsGet("more", false),
       colorBy: lsGet("colorBy", "conn"),
       names: lsGet("names", "hover"),
@@ -1861,6 +3645,7 @@ class DeviceFloorplanPanel extends HTMLElement {
       type: [],
       status: [],
       newOnly: false,
+      goneOnly: false,
       viewBy: {},
       q: "",
       pop: null,
@@ -1891,7 +3676,15 @@ class DeviceFloorplanPanel extends HTMLElement {
       optsHidden: lsGet("optsHidden", false),
       sideW: lsGet("sideW", 360),
       placingBox: null,
-      layers: lsGet("layers", { refs: true, rooms: true, devices: true }),
+      layersBy: layersByStep(),
+      get layers() {
+        const by = this.layersBy;
+        return by[this.tool] || (by[this.tool] = { ...LAYERS_DEFAULT });
+      },
+      set layers(v) {
+        this.layersBy = { ...this.layersBy, [this.tool]: v };
+        lsSet("layersBy", this.layersBy);
+      },
       refSel: null,
       refLen: "",
       menu: null,
@@ -1906,6 +3699,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     this._watchConn(hass);
+    this._sxWatch(hass && hass.connection);
     if (first) {
       this._init();
     } else this._hydrateSoon();
@@ -1921,6 +3715,9 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("keydown", this._onKey);
+    if (!this._onVis) this._onVis = () => document.visibilityState === "visible" && this._freshInput();
+    document.addEventListener("visibilitychange", this._onVis);
+    this._freshInput();
     if (!window.__dfcPic) import(`${STATIC}/device-floorplan-card.js?v=${VERSION}`).then(() => this._render && this.work && this._render()).catch(() => {});
     if (this._vp && this._ro) this._ro.observe(this._vp.parentElement);
   }
@@ -1937,17 +3734,51 @@ class DeviceFloorplanPanel extends HTMLElement {
       }
     };
     conn.addEventListener("ready", this._onReady);
+    if (typeof conn.subscribeEvents === "function") {
+      const on = () => {
+        clearTimeout(this._regT);
+        this._regT = setTimeout(() => this._reloadDevices(), 3000);
+      };
+      this._regUnsub = [];
+      for (const ev of ["device_registry_updated", "entity_registry_updated", "area_registry_updated", "floor_registry_updated"]) conn.subscribeEvents(on, ev).then((u) => this._regUnsub && this._regUnsub.push(u)).catch(() => {});
+    }
+  }
+
+  async _reloadDevices() {
+    if (!this.work || this.s.loading) return;
+    try {
+      const dv = await this._ws("devices");
+      this._applyDevices(dv);
+      this._ruleSkipNew();
+      this._render();
+    } catch (_e) {  }
   }
 
   _unwatchConn() {
+    if (this._sxUnwatch) this._sxUnwatch();
+    clearTimeout(this._regT);
+    for (const u of this._regUnsub || []) { try { u(); } catch (_e) {  } }
+    this._regUnsub = null;
     if (this._conn && this._onReady && typeof this._conn.removeEventListener === "function") this._conn.removeEventListener("ready", this._onReady);
     this._conn = null;
     this._onReady = null;
   }
 
+  _freshInput() {
+    this._gesture = null;
+    if (this._pointers) this._pointers.clear();
+    this._pinch = null;
+    this._listDrag = null;
+    this._listHover = null;
+    const gh = this.shadowRoot && this.shadowRoot.getElementById("dragghost");
+    if (gh) gh.innerHTML = "";
+    if (this._app && this.work) this._render();
+  }
+
   disconnectedCallback() {
     this._unwatchConn();
     window.removeEventListener("keydown", this._onKey);
+    if (this._onVis) document.removeEventListener("visibilitychange", this._onVis);
     if (this._ro) this._ro.disconnect();
     this._flushSave();
   }
@@ -1990,6 +3821,8 @@ class DeviceFloorplanPanel extends HTMLElement {
     } catch (_e) {
       seen = false;
     }
+    this._wasHere = seen;
+    if (!seen) lsSet("qgNews", QG_NEWS);
     if (!seen && !this.s.error) this._showIntro();
   }
 
@@ -2003,7 +3836,8 @@ class DeviceFloorplanPanel extends HTMLElement {
     if (el) el.remove();
     el = document.createElement("device-floorplan-intro");
     el.setAttribute("image-base", `${STATIC}/intro/`);
-    el.style.cssText = "position:relative;z-index:var(--z-intro, 80)";
+    if (this.plans && this.plans.length) el.setAttribute("returning", "");
+    el.style.setProperty("z-index", "var(--z-intro, 80)");
     el.setAttribute("guide-url", `${STATIC}/guide/sketch.html`);
     el.addEventListener("intro-action", (e) => {
       el.remove();
@@ -2020,6 +3854,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     const [st, dv] = await Promise.all([this._ws("state"), this._ws("devices")]);
     this._applyState(st);
     this._applyDevices(dv);
+    this._ruleSkipNew();
     if (!this.plans.find((p) => p.id === this.s.planId)) this.s.planId = this.plans[0] ? this.plans[0].id : null;
     this._openPlan(this.s.planId, true);
   }
@@ -2031,6 +3866,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     this.mainEntity = st.main_entity || {};
     this.deviceOpts = st.device_opts || {};
     this.setupDone = !!st.setup_done;
+    this.inclusion = st.inclusion || null;
     this.aiShare = !!st.ai_share;
     this.property = st.property || null;
     this.backendVersion = st.version || null;
@@ -2042,6 +3878,7 @@ class DeviceFloorplanPanel extends HTMLElement {
   }
 
   _applyDevices(dv) {
+    this.applSugg = dv.appliance_suggestions || [];
     this.areas = dv.areas;
     this.areaById = new Map(this.areas.map((a) => [a.area_id, a]));
     const loose = (dv.loose || []).map((e) => {
@@ -2086,9 +3923,10 @@ class DeviceFloorplanPanel extends HTMLElement {
     this.s.planId = planId;
     lsSet("plan", planId);
     const plan = this._plan();
-    this.work = plan ? { positions: clone(plan.positions) || {}, anchors: clone(plan.anchors) || {}, refs: clone(plan.refs) || [], hidden_rooms: clone(plan.hidden_rooms) || [], bonds: clone(plan.bonds) || {}, bond_meta: clone(plan.bond_meta) || {}, phantoms: clone(plan.phantoms) || {}, shapes: clone(plan.shapes) || {} } : null;
+    this.work = plan ? Object.fromEntries(Object.entries(PLAN_WORK).map(([k, d]) => [k, clone(plan[k] ?? d)])) : null;
     this._undo = [];
     this._redo = [];
+    if (this._adoptSamePos) this._adoptSamePos();
     Object.assign(this.s, { sel: null, memberView: null, stack: null, itip: null, placing: null, placingRoom: null, fan: null, m1: null, m2: null, mh: null, ask: false, z: 1, g: 1, tx: 0, ty: 0, refSel: null, menu: null, layersOpen: false, imgFailed: null });
     if (!this.s.dialog) this.s.form = null;
     if (plan) {
@@ -2109,7 +3947,20 @@ class DeviceFloorplanPanel extends HTMLElement {
       if (dirty) setTimeout(() => this._scheduleSave(), 0);
       this._signImage(plan);
     }
-    if (plan) this.s.tool = this._firstOpenStep();
+    if (plan) this.s.tool = this._keptStep(plan.id) || this._firstOpenStep();
+  }
+
+  _keptStep(planId) {
+    let t = null;
+    try {
+      t = sessionStorage.getItem(`df_step_${planId}`);
+    } catch (e) {
+      return null;
+    }
+    if (!["measure", "rooms", "doors", "place"].includes(t)) return null;
+    if (t === "measure" && this._imageType() === "angled") return null;
+    if ((t === "doors" || t === "place") && this._gluePending()) return null;
+    return t;
   }
 
   _imageType() {
@@ -2188,12 +4039,18 @@ class DeviceFloorplanPanel extends HTMLElement {
     return "unplaced";
   }
 
+  _isGone(d) {
+    const hs = (this._hass && this._hass.states) || {};
+    const es = [d.entity_id, d.main_entity, ...(d.entities || []).map((x) => (x && x.entity_id) || x)].filter((e) => typeof e === "string");
+    return es.length > 0 && es.every((e) => !hs[e] || (hs[e].attributes || {}).restored === true);
+  }
+
   _isNew(d) {
     return this.setupDone && !d.loose && !this.seen.has(d.id) && !d.virtual && !d.net_client;
   }
 
   _listable(d) {
-    if (d.split) return false;
+    if (d.split) return !!(this.work && this.work.positions[d.id]);
     if (!d.loose || d.physical) return true;
     return !!(this.work && this.work.positions[d.id]) || !!this.s.q.trim();
   }
@@ -2285,6 +4142,18 @@ class DeviceFloorplanPanel extends HTMLElement {
     return { x: per.h || one, y: per.v || one, h: per.h, v: per.v, refs: this.work.refs };
   }
 
+  _roomM2(aid) {
+    const p = this._plan();
+    const sc = this._scale();
+    const sh = this.work && (this.work.shapes || {})[aid];
+    if (!p || !sc.x || !sc.y || !Array.isArray(sh) || sh.length < 3) return "";
+    const a = dfShapeArea(sh, this._ratio()) * (p.width / 100) * (p.height / 100) * sc.x * sc.y;
+    if (!(a > 0)) return "";
+    const us = this._hass && this._hass.config && this._hass.config.unit_system && this._hass.config.unit_system.length === "mi";
+    const v = us ? a * 10.7639 : a;
+    return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${us ? "ft²" : "m²"}`;
+  }
+
   _distM(a, b) {
     const p = this._plan();
     const sc = this._scale();
@@ -2294,13 +4163,19 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   _matches(d, st) {
     const s = this.s;
-    if (s.q.trim()) return this._hay(d).includes(s.q.trim().toLowerCase());
+    if (s.q.trim()) {
+      if (!this._hay(d).includes(s.q.trim().toLowerCase())) return false;
+      if (s.conn.length && !d.conns.some((c) => s.conn.includes(c))) return false;
+      if (s.type.length && !s.type.some((t) => this._inType(d, t))) return false;
+      return !s.status.length || s.status.includes(st) || (s.status.includes("skipped") && st === "hiddenroom");
+    }
     if (!this._listable(d)) return false;
     if (!this._inScope(d)) return false;
     if (s.conn.length && !d.conns.some((c) => s.conn.includes(c))) return false;
     if (s.type.length && !s.type.some((t) => this._inType(d, t))) return false;
     if (st === "hiddenroom" && !s.withHidden && !s.status.includes("hiddenroom")) return false;
     if (s.newOnly && !(this._isNew(d) && st !== "skipped")) return false;
+    if (s.goneOnly && !(this._isGone(d) && this.work && this.work.positions[d.id])) return false;
     if (d.integration === "mobile_app" && !(d.category && (this.deviceOpts[d.id] || {}).category) && (st === "unplaced" || st === "new")) return false;
     if (s.status.length && !s.withHidden) {
       const ok = s.status.includes(st);
@@ -2322,11 +4197,11 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   _filtering() {
     const s = this.s;
-    return !!(s.conn.length || s.type.length || s.newOnly || s.q);
+    return !!(s.conn.length || s.type.length || s.newOnly || s.goneOnly || s.q);
   }
 
   _snap() {
-    return { positions: clone(this.work.positions), anchors: clone(this.work.anchors), refs: clone(this.work.refs), hidden_rooms: clone(this.work.hidden_rooms), bonds: clone(this.work.bonds || {}), bond_meta: clone(this.work.bond_meta || {}), phantoms: clone(this.work.phantoms || {}), shapes: clone(this.work.shapes || {}), skipped: [...this.skipped] };
+    return { ...Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, clone(this.work[k] ?? PLAN_WORK[k])])), skipped: [...this.skipped] };
   }
 
   _pushUndo(snap) {
@@ -2337,14 +4212,7 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   _restore(snap) {
     const before = new Set(this.skipped);
-    this.work.positions = snap.positions;
-    this.work.anchors = snap.anchors;
-    this.work.refs = snap.refs;
-    this.work.hidden_rooms = snap.hidden_rooms || [];
-    this.work.bonds = snap.bonds || {};
-    this.work.bond_meta = snap.bond_meta || {};
-    this.work.phantoms = snap.phantoms || {};
-    this.work.shapes = snap.shapes || {};
+    for (const k of Object.keys(PLAN_WORK)) this.work[k] = snap[k] ?? clone(PLAN_WORK[k]);
     const after = new Set(snap.skipped);
     const nowSkipped = [...after].filter((x) => !before.has(x));
     const nowUnskipped = [...before].filter((x) => !after.has(x));
@@ -2403,10 +4271,11 @@ class DeviceFloorplanPanel extends HTMLElement {
     const phantoms = {};
     for (const [k, v] of Object.entries(this.work.phantoms || {})) phantoms[k] = { ...v, members: (v.members || []).filter((id) => this.work.positions[id]) };
     this.work.phantoms = phantoms;
-    const body = { plan_id: plan.id, positions: this.work.positions, anchors: this.work.anchors, refs: this.work.refs, hidden_rooms: this.work.hidden_rooms, bonds, bond_meta: bondMeta, phantoms, shapes: this.work.shapes || {} };
+    const body = { plan_id: plan.id, ...Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, this.work[k] ?? PLAN_WORK[k]])), bonds, bond_meta: bondMeta, phantoms, reader: this._rdTidy() };
+    body.openings = Object.fromEntries(Object.entries(body.openings || {}).map(([id, o]) => [id, { ...o, dr: this._dwDerived({ ...o, id }) }]));
     try {
       const res = await this._ws("plan/update", body);
-      Object.assign(plan, { positions: res.positions, anchors: res.anchors, refs: res.refs, hidden_rooms: res.hidden_rooms, bonds: res.bonds || {}, bond_meta: res.bond_meta || {}, phantoms: res.phantoms || {}, shapes: res.shapes || {}, frame_eff: res.frame_eff || {} });
+      Object.assign(plan, Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, res[k] ?? PLAN_WORK[k]])), { frame_eff: res.frame_eff || {} });
       if (this._saveT === null && this.s.save === "busy") this.s.save = "ok";
     } catch (err) {
       this._saveError(err);
@@ -2442,8 +4311,8 @@ class DeviceFloorplanPanel extends HTMLElement {
     }
   }
 
-  _toast(text, withUndo = true) {
-    this.s.toast = { text, undo: withUndo };
+  _toast(text, withUndo = true, acts = null) {
+    this.s.toast = { text, undo: withUndo, acts };
     clearTimeout(this._toastT);
     this._toastT = setTimeout(() => {
       this.s.toast = null;
@@ -2476,6 +4345,8 @@ class DeviceFloorplanPanel extends HTMLElement {
     const [d1, d2] = this._stepsDone();
     if (!d1) return "measure";
     if (!d2) return "rooms";
+    const placed = Object.values((this.work && this.work.positions) || {}).some((q) => q && !q.approx);
+    if (!placed && !lsGet(`skip3_${plan.id}`, false) && !this._gluePending() && !this._dwDone() && this._dwDevices().some((x) => !x.skip)) return "doors";
     return "place";
   }
 
@@ -2496,17 +4367,32 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   _setTool(tool) {
     if (tool === "measure" && this._imageType() === "angled") return;
-    if (tool === "place" && this._gluePending()) {
-      this._toast("Glue the Rooms first (step 2)", false);
+    if ((tool === "place" || tool === "doors") && this._gluePending()) {
+      this._toast("Glue the rooms first in Mark rooms", false);
       return;
     }
-    Object.assign(this.s, { tool, roomHl: null, rmenu: null, m1: null, m2: null, mh: null, ask: false, placing: null, placingRoom: null, pop: null, refSel: null, fan: null, z: 1, g: 1, tx: 0, ty: 0 });
+    if (this.s.glued && tool !== this.s.tool) {
+      this.s.dialog = { type: "glueleave", go: { tool } };
+      this._render();
+      return;
+    }
+    Object.assign(this.s, { tool, ...STEP_STATE, z: 1, g: 1, tx: 0, ty: 0 });
+    try {
+      if (this.s.planId) sessionStorage.setItem(`df_step_${this.s.planId}`, tool);
+    } catch (e) {
+    }
     this._render();
   }
 }
 Object.assign(DeviceFloorplanPanel.prototype, {
 
   _render() {
+    if (this._openFor !== this.s.sel) {
+      this._openFor = this.s.sel;
+      this.s.whatOpen = null;
+      this.s.idWhy = null;
+      this.s.idRun = null;
+    }
     cancelAnimationFrame(this._raf);
     this._raf = requestAnimationFrame(() => this._renderNow());
   },
@@ -2636,6 +4522,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _renderNow() {
     if (!this._app) return;
+    try {
+      this._renderNow0();
+    } catch (err) {
+      console.error("Device Floorplan:", err);
+      if (!this.shadowRoot.getElementById("dferr")) this._app.insertAdjacentHTML("beforeend", `<div class="toast" id="dferr" role="alert"><span>Something went wrong while drawing the Editor.</span><button data-act="pagereload">Reload</button></div>`);
+    }
+  },
+
+  _renderNow0() {
     this._syncSplit();
     requestAnimationFrame(() => this._fitPop());
     const sideEl = this.shadowRoot.querySelector(".sidecol");
@@ -2647,10 +4542,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const caret = focused && focused.selectionStart;
     const vsTop = (this.shadowRoot.getElementById("vscroll") || {}).scrollTop || 0;
     const tabsL = (this.shadowRoot.querySelector(".tabs") || {}).scrollLeft || 0;
-    const KEEP = ".modal, .modal .dialog, .welcome, .welcome .dialog, .menu.appset, .menu.flmenu, .layerpop, .mkhelp";
-    const keep = [...this.shadowRoot.querySelectorAll(KEEP)].map((e) => e.scrollTop);
+    const KEEP = ".modal, .modal .dialog, .welcome, .welcome .dialog, .menu.appset, .menu.flmenu, .layerpop, .mkhelp, .shbox.qg";
+    const path = (e) => { const p = []; for (let x = e; x && x !== this._app; x = x.parentElement) p.unshift([...x.parentElement.children].indexOf(x)); return p.join("/"); };
+    const keep = new Map();
+    for (const r of this.shadowRoot.querySelectorAll(KEEP)) for (const e of [r, ...r.querySelectorAll("*")]) if (e.scrollTop) keep.set(path(e), [e.className, e.scrollTop]);
     this._app.innerHTML = this._html();
-    if (keep.some((v) => v)) [...this.shadowRoot.querySelectorAll(KEEP)].forEach((e, i) => { if (keep[i]) e.scrollTop = keep[i]; });
+    this._qgPlace();
+    this._wnBind();
+    if (keep.size) for (const r of this.shadowRoot.querySelectorAll(KEEP)) for (const e of [r, ...r.querySelectorAll("*")]) { const k = keep.get(path(e)); if (k && k[0] === e.className) e.scrollTop = k[1]; }
     this._fitHeader();
     const tabsEl = this.shadowRoot.querySelector(".tabs");
     if (tabsEl) {
@@ -2704,9 +4603,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (this._scrollOpts) {
+      const top = this._scrollOpts === "top", g = this.shadowRoot.querySelector(".scut.opts"), side = this.shadowRoot.querySelector(".sidecol") || this.shadowRoot.querySelector(".side");
       this._scrollOpts = false;
-      const g = this.shadowRoot.querySelector(".grp.opts");
-      if (g) g.scrollIntoView({ block: "start" });
+      if (top) for (const el of this.shadowRoot.querySelectorAll(".sidecol, .side")) el.scrollTop = 0;
+      else if (g && side) {
+        const st = side.querySelector(".stick");
+        side.scrollTop += g.getBoundingClientRect().top - side.getBoundingClientRect().top - (st ? st.offsetHeight : 0) - 6;
+      }
     }
     if (this._fromRow && !this.s.sel) {
       const r = this.shadowRoot.querySelector(`.row[data-dev="${CSS.escape(this._fromRow)}"] .main`);
@@ -2724,7 +4627,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (!k) return null;
       if (k === "two") return (d) => d.conns.length > 1;
       if (k === "bond") return (d) => !!this._bondOf(d.id) || !!(d.parts && d.parts.length);
-      if (k === "stack" || k === "ph") return null;
+      if (k === "stack" || k === "ph" || k.startsWith("dw:") || k.startsWith("ly:")) return null;
       if (k.startsWith("c:")) return (d) => (d.conns.length ? d.conns : ["other"]).slice(0, 2).includes(k.slice(2));
       const want = k.slice(2);
       return (d) => {
@@ -2815,6 +4718,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _sizeViewport() {
     this._fitHeader();
+    this._qgPlace();
+    this._wnBind();
     const plan = this._plan();
     if (!this._vp || !plan) return;
     const canvas = this._vp.parentElement;
@@ -2925,36 +4830,33 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (box.firstChild) return;
     await this._flushSave();
     const card = document.createElement("device-floorplan-card");
-    card.setConfig({ type: "custom:device-floorplan-card", plan: this.s.planId });
+    card.setConfig({ type: "custom:device-floorplan-card", plan: this.s.planId, live: { openings_as: "realistic" } });
     card.hass = this._hass;
     box.appendChild(card);
   },
 
   _stat(kind, text, tip = "") {
     const ic = kind === "ok" ? SVG.okring : `<span class="stati">${kind === "warn" ? "!" : ""}</span>`;
-    return `<span class="stat ${kind}"${tip ? ` title="${esc(tip)}"` : ""}>${ic}<span>${esc(text)}</span></span>`;
+    return `<span class="stat ${kind}"${tip ? ` title="${esc(tip)}"` : ""}>${ic}<span>${dfTerms(esc(text))}</span></span>`;
   },
 
   _scaleStat() {
     const sc = this._scale();
-    const n = ((this.work && this.work.refs) || []).length;
     if (!sc.x) return this._stat("off", "Not measured");
-    const d = sc.h && sc.v ? Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2) : 0;
-    if (d > 0.05) return this._stat("warn", `Horizontal and vertical differ by ${Math.round(d * 100)} %: the picture may be stretched`, "Measure again with longer lines, or Fix proportions");
-    if (n === 1) return this._stat("warn", `Scale set · add a ${sc.h ? "vertical" : "horizontal"} measurement`);
-    return this._stat("ok", "Scale set · horizontal + vertical");
+    return sc.h && sc.v ? this._stat("ok", "Both directions measured") : "";
   },
 
   _iconHtml(d) {
     if (d.demoIcon) return `<ha-icon icon="${d.demoIcon}"></ha-icon>`;
     if (d.split && d.as && d.as !== "other") return `<ha-icon icon="${{ light: "mdi:lightbulb", switch: "mdi:toggle-switch-variant", fan: "mdi:fan" }[d.as]}"></ha-icon>`;
+    if (this._isController && this._isController(d)) return `<ha-icon icon="mdi:light-switch"></ha-icon>`;
     const fb = (GROUPS[d.category || d.group] || GROUPS.other)[1];
     const ent = this.mainEntity[d.id] || d.main_entity;
     if (!d.split && !d.loose && this._whatDetected) {
       const det = this._whatDetected(d);
       const v = this._whatCur(this.deviceOpts[d.id], det) || det;
-      const wi = WHAT_ICON[v];
-      if (wi && !wi[1].includes(String(ent || "").split(".")[0])) return `<ha-icon icon="${wi[0]}"></ha-icon>`;
+      const wi = dfWhatIcon(v, ent);
+      if (wi) return `<ha-icon icon="${wi}"></ha-icon>`;
     }
     if (ent && customElements.get("ha-state-icon")) return `<ha-state-icon data-ent="${esc(ent)}" data-fallback="${fb}"></ha-state-icon>`;
     return `<ha-icon icon="${fb}"></ha-icon>`;
@@ -2974,9 +4876,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!this.setupDone) return `${this._headerHtml(true)}${this._setupHtml()}`;
     const p = this._plan();
     const noImage = p && !p.image_url;
-    const restart = this.backendVersion && this.backendVersion !== VERSION ? `<div class="restartbar">${this._stat("warn", RESTART_MSG)}</div>` : "";
-    return `${this._headerHtml(false)}${restart}<div class="body"><div class="lcol">${noImage ? "" : this._toolbarHtml()}${this._guideHtml()}
-      <main>${this._planHtml()}</main></div>${noImage ? "" : this._sideHtml()}</div>${this._toastHtml()}${this._modalHtml()}${this._menuHtml()}`;
+    const vcmp = (x, y) => {
+      const A = String(x).split(/[^0-9]+/).filter(Boolean).map(Number), B = String(y).split(/[^0-9]+/).filter(Boolean).map(Number);
+      for (let i = 0; i < Math.max(A.length, B.length); i++) if ((A[i] || 0) !== (B[i] || 0)) return (A[i] || 0) - (B[i] || 0);
+      return 0;
+    };
+    const restart = !this.backendVersion || this.backendVersion === VERSION ? ""
+      : vcmp(this.backendVersion, VERSION) > 0
+        ? `<div class="restartbar">${this._stat("warn", RELOAD_MSG)} <button class="btn" data-act="pagereload">Reload page</button></div>`
+        : `<div class="restartbar">${this._stat("warn", RESTART_MSG)}</div>`;
+    return `${this._headerHtml(false)}${restart}<div class="body"><div class="lcol">${noImage ? "" : this._toolbarHtml()}
+      <main>${this._planHtml()}</main></div>${noImage ? "" : this._sideHtml()}</div>${this.s.wn === "first" ? this._wnHtml() : ""}${noImage ? "" : this._qgHtml()}${this._toastHtml()}${this._modalHtml()}${this._menuHtml()}`;
   },
 });
 Object.assign(DeviceFloorplanPanel.prototype, {
@@ -2984,7 +4894,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _headerHtml(bare) {
     const menu = this._narrow ? `<button class="menu-btn" data-act="menu" aria-label="Menu"><ha-icon icon="mdi:menu"></ha-icon></button>` : `<span style="width:8px"></span>`;
     const more = `<button class="iconbtn ${this.s.menu && this.s.menu.type === "app" ? "on" : ""}" data-act="appmenu" aria-label="Settings & tools" title="Settings & tools">${SVG.gear}</button>`;
-    const title = `<h1><img class="logo" src="${STATIC}/logo.png" alt="" onerror="this.remove()">Device Floorplan <small class="ver" title="Device Floorplan version">v${VERSION}</small></h1>`;
+    const title = `<h1><img class="logo" src="${STATIC}/logo.png" alt="" onerror="this.remove()"><span class="dfnv">${dfName()}<small class="ver" title="Device Floorplan version">v${VERSION}</small></span></h1>`;
     if (bare) return `<header>${menu}${title}<div class="hdr-right">${more}</div></header>`;
     const house = this._houseFloors();
     const tabOf = (p, label) => {
@@ -3065,16 +4975,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       propRow = item("property", "dfp:property", "Property", `${esc(prop.name || "Your property")} · ${nb} building${nb === 1 ? "" : "s"} · ${nf} floor${nf === 1 ? "" : "s"}`);
     }
     const editor = propRow
-      + (has && this.setupDone ? item("whatplan", "mdi:filter-outline", "Device inclusion", "Select devices to include") : "")
-      + (has ? item("aidlg", "mdi:robot-outline", "AI assistants", "Spatial information and AI access", `${chip(this.aiShare, "Enabled", "Off")}${chev}`) : "");
+      + (has && this.setupDone ? item("whatplan", "mdi:filter-outline", "Device inclusion", (({ all, inc }) => `${inc} of ${all} devices included · ${all - inc} skipped`)(this._inclCounts())) : "")
+      + (has ? item("aidlg", "mdi:robot-outline", "AI assistants", "Spatial information and AI access", `${chip(this.aiShare, "Enabled", "Off")}${chev}`) : "")
+      + (has && this._sxAvailable() && (this._plan() || {}).kind === "floor" && !(this._plan() || {}).site ? item("sxopen", "mdi:map-marker-radius-outline", "Send to Sextant", `${esc((this._plan() || {}).name || "")} · rooms, anchors and Bluetooth proxies`) : "");
     const dash = has ? card("newdash", "mdi:view-dashboard-outline", "Floorplan Dashboard", "For desktops and wall panels") + card("newmob", "mdi:cellphone", "Mobile dashboard", "Portrait & landscape experience") : "";
-    const help = item("showintro", "mdi:play-circle-outline", "Show introduction", "")
+    const newsDot = lsGet("qgNews", "") !== QG_NEWS ? '<i class="asdot" aria-label="New"></i>' : "";
+    const help = (has ? item("whatsnew", "mdi:creation", "What's New", "Discover the latest improvements", `${newsDot}${chev}`) : "")
+      + item("showintro", "mdi:play-circle-outline", "Show introduction", "")
+      + (has ? item("guide", "mdi:help-circle-outline", "Quick Guide", "", `${chip(this.s.qgOpen, this.s.qgMin ? "Minimised" : "Open", "Closed")}`) : "")
       + (has ? item("mkhelp", "mdi:map-legend", "Understanding device markers", "") : "")
-      + (has ? item("guide", "mdi:map-marker-path", "Step-by-step guide", "", `${chip(this.s.guide, "On", "Off")}`) : "")
+      + (has ? item("ophelp", "mdi:door", "Understanding openings", "") : "")
       + `<a class="asrow" href="${DOCS}" target="_blank" rel="noopener" role="menuitem"><span class="asi"><ha-icon icon="mdi:book-open-variant"></ha-icon></span><span class="ast"><b>Documentation</b></span><span class="ase"><ha-icon icon="mdi:open-in-new"></ha-icon></span></a>`;
     return `<div class="menu appset" style="${style}" role="menu" aria-label="Settings & tools">
-      <div class="ashd"><span class="asi big"><ha-icon icon="mdi:cog-outline"></ha-icon></span><span class="ast"><b>Device Floorplan</b><small>Settings & tools</small></span><button class="small" data-act="menux" aria-label="Close">✕</button></div>
-      ${sec("Editor settings", editor)}${sec("Create a dashboard", dash)}${sec("Help & guidance", help)}
+      <div class="ashd"><span class="asi big"><ha-icon icon="mdi:cog-outline"></ha-icon></span><span class="ast"><b>${dfName()}</b><small>Settings & tools</small></span><button class="small" data-act="menux" aria-label="Close">✕</button></div>
+      ${sec("Editor settings", editor)}${sec("Create a dashboard", dash)}${sec("Discover & Learn", help)}
       <div class="asft"><ha-icon icon="mdi:information-outline"></ha-icon><span>Device Floorplan v${VERSION}</span><a href="https://github.com/JohnKotrolos/ha-device-floorplan" target="_blank" rel="noopener" title="GitHub" aria-label="Device Floorplan on GitHub"><ha-icon icon="mdi:github"></ha-icon></a></div></div>`;
   },
 
@@ -3155,6 +5069,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const item = (act, icon, title, sub) => `<button class="asrow" data-act="${act}" role="menuitem"><span class="asi"><ha-icon icon="${icon}"></ha-icon></span><span class="ast"><b>${title}</b><small>${sub}</small></span><span class="ase">${chev}</span></button>`;
     return (p.image_url && this._rbVacuums().length ? `<button class="ascard" data-act="robotdlg" role="menuitem"><span class="asi"><ha-icon icon="mdi:robot-outline"></ha-icon></span><span class="ast"><b>Robots</b><small>Map alignment, operating areas &amp; activity</small></span><span class="ase">${chev}</span></button>` : "")
       + (p.image_url ? item("dupchoice", "mdi:content-copy", `Duplicate ${what}`, `Copy the entire ${what} or a selected region`) : "")
+      + (p.image_url ? item("restore", "mdi:backup-restore", `Restore ${what} from a backup`, `Replace this ${what} with a plan backup (.json)`) : "")
       + item("export", "mdi:download-outline", `Export ${what}`, p.site ? "Site plan or the complete property · image, JSON, CSV or AI description" : "Image, JSON, CSV or AI description");
   },
 
@@ -3210,17 +5125,24 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _toolbarHtml() {
     const plan = this._plan();
     if (!plan) return "";
+    this._qgAuto();
     const [d1, d2, d3] = this._stepsDone();
     const angled = plan.image_type === "angled";
     const gluePend = this._gluePending();
-    const step = (id, n, label, done, off) =>
-      `<button class="step ${this.s.tool === id ? "on" : ""}" data-act="tool" data-tool="${id}" ${off ? `disabled title="${off === "glue" ? "Glue the Rooms first (step 2)" : "Not available for angled images"}"` : ""}><span class="num ${done && !(id === "rooms" && gluePend) ? "done" : ""}">${done && !(id === "rooms" && gluePend) ? "✓" : n}</span>${label}</button>`;
+    const badge = `<span class="stok" aria-hidden="true">${SVG.check}</span>`;
+    const step = (id, n, label, done0, off) => {
+      const done = done0 && !(id === "rooms" && gluePend), on = this.s.tool === id;
+      const offT = off ? `disabled title="${off === "glue" ? "Glue the rooms first in Mark rooms" : "Not available for angled images"}"` : "";
+      if (done && !on) return `<button class="step mini" data-act="tool" data-tool="${id}" ${offT || `title="${label}, done"`} aria-label="${label}, done"><span class="stico"><ha-icon icon="${(QG[id] || {}).icon || "mdi:check"}"></ha-icon>${badge}</span></button>`;
+      return `<button class="step ${on ? "on" : ""}" data-act="tool" data-tool="${id}" ${offT}${done ? ` aria-label="${label}, done"` : ""}><span class="num">${n}${done ? badge : ""}</span>${label}</button>`;
+    };
+    const d3w = d2 && (this._dwDone() || lsGet(`skip3_${plan.id}`, false));
     let calib = "";
     if (this.s.tool === "measure" && !angled) {
       const sc = this._scale();
       const stretched = sc.h && sc.v && Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2) > 0.05;
       if (this.s.sideHidden) calib = this._scaleStat();
-      if (stretched) calib += `<button class="btn primary" data-act="fixprop" title="Stretch the plan to its true shape, using both measurements. Everything placed stays in its place.">Fix proportions</button>`;
+      if (stretched) calib += `<button class="btn" data-act="fixprop" title="Reshape the picture using both measurements. Everything placed stays in its place.">Adjust proportions</button>`;
       if (plan.orig_size) calib += `<button class="btn" data-act="resetprop" title="Back to the picture's own shape">Reset proportions</button>`;
       const ref = this._laterFloor(plan);
       if (sc.x && ref) calib += `<button class="btn ${plan.align && "x" in plan.align ? "" : "primary"}" data-act="alignplan">${SVG.glue}Align with ${esc(ref.name)}</button>`;
@@ -3229,80 +5151,18 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const gs = this._glueState();
       if (this.s.glued) calib = `<span class="gluebar"><b>${this.s.glued} edge${this.s.glued > 1 ? "s" : ""} glued</b> · check the plan<button class="btn" data-act="glueundo">Undo</button><button class="btn primary" data-act="glueok">Looks good</button></span>`;
       else if (gs.moved) calib = `<button class="btn primary" data-act="glue" title="Overlapping Rooms meet on one line; gaps stay walls">${SVG.glue}Glue Rooms · ${gs.pairs.length} overlap${gs.pairs.length > 1 ? "s" : ""}</button>`;
-      else if (this.s.sideHidden && Object.values(this.work.shapes || {}).filter((sh) => Array.isArray(sh) && sh.length >= 3).length > 1) calib = this._stat("ok", "All overlapping rooms are glued");
+      else if (this.s.sideHidden && this._ownShapes() && Object.values(this.work.shapes || {}).filter((sh) => Array.isArray(sh) && sh.length >= 3).length > 1) calib = this._stat("ok", "All overlapping rooms are glued");
     }
-    let placing = "";
-    const pd = this.s.placing && this.byId.get(this.s.placing);
-    if (pd || this.s.placingRoom) {
-      const name = pd ? pd.name : (this.areaById.get(this.s.placingRoom) || {}).name || (EPTS[this.s.placingRoom] || [])[0];
-      placing = `<span class="placing">Placing <b>${esc(name)}</b> · click on the plan to place it
-        <label><input type="checkbox" data-act="queue" ${this.s.queue ? "checked" : ""}>then the next one</label>
-        ${pd && this.s.sel !== pd.id ? `<button data-act="placingdetails">Details</button>` : ""}<button data-act="stopplace">Stop (Esc)</button></span>`;
-    }
-    const guideLink = `<button class="iconbtn guidelink ${this.s.guide ? "on" : ""}" data-act="guide" aria-pressed="${!!this.s.guide}" aria-label="${this.s.guide ? "Hide" : "Show"} the step-by-step guide" title="${this.s.guide ? "Hide" : "Show"} the step-by-step guide"><ha-icon icon="mdi:help-circle-outline"></ha-icon></button>`;
+    const qgOn = !!this.s.qgOpen && !this.s.qgMin;
+    const guideLink = QG[this.s.tool] ? `<button class="iconbtn guidelink ${qgOn ? "on" : ""}" data-act="guide" aria-pressed="${qgOn}" aria-label="${qgOn ? "Close" : "Open"} the Quick Guide" title="${qgOn ? "Close" : "Open"} the Quick Guide"><ha-icon icon="mdi:help-circle-outline"></ha-icon>${this.s.qgDot && !qgOn ? `<i class="qgdot" aria-hidden="true"></i>` : ""}</button>` : "";
     let auto = "";
     if (this.s.tool === "place") {
       const n = this._autoTargets().length;
       if (n) auto = `<button class="btn primary autobtn" data-act="autoplace" title="Places the ${n} device${n > 1 ? "s" : ""}${this._filtering() ? " shown in the list" : ""} not yet on the plan whose room is marked (approximate: drag them to where they really are)"><ha-icon icon="mdi:auto-fix"></ha-icon>Auto-place ${n}${this._filtering() ? " shown" : ""}</button>`;
     }
     return `<div class="toolbar"><div class="steps" role="group" aria-label="Steps">
-      ${step("measure", 1, "Measure", d1, angled)}<span class="stepsep" aria-hidden="true">›</span>${step("rooms", 2, "Mark rooms", d2)}<span class="stepsep" aria-hidden="true">›</span>${step("place", 3, "Place devices", d3, gluePend ? "glue" : false)}</div>
-      ${auto}${calib}${placing}${guideLink}${this.s.sideHidden ? `<button class="iconbtn sidebtn" data-act="sidehide" aria-pressed="false" title="Show the side panel" aria-label="Show the side panel">${SVG.panel}</button>` : ""}</div>`;
-  },
-
-  _guideHtml() {
-    const plan = this._plan();
-    if (!this.s.guide || !plan) return "";
-    if (!plan.image_url) {
-      return this._guideBox("1", false, "Add your floorplan image", "Upload a picture of this floor: a plan seen from above works best, but an angled 3D view works too. PNG, JPG or WebP.", "", "");
-    }
-    const [d1, d2, d3] = this._stepsDone();
-    const t = this.s.tool;
-    if (t === "measure") {
-      const acts = d1 ? `<button class="btn ok" data-act="tool" data-tool="rooms">Next: mark rooms →</button>` : `<button class="btn" data-act="skip1">Skip this step</button>`;
-      return this._guideBox(d1 ? "✓" : "1", d1, "Step 1 of 3 · Measure (optional)", "Tell the plan how big your home really is. Click the start and the end of something you know, like a wall or a door, then type its real length.", "Best accuracy: one horizontal and one vertical measurement; the second one starts with an estimate from the first. Drag the ends of a line to adjust it, click its label to change the length or delete it. Drawing a new one in the same direction replaces the old one. Esc or ✕ cancels a line you're drawing. You can skip this step; placing devices works without it.", acts);
-    }
-    if (t === "rooms") {
-      const rooms = this._roomsForPlan();
-      const pinned = rooms.filter((r) => r.pos || r.ignored).length;
-      const anyAreas = this._roomsForPlan(true).length > 0;
-      const tip = !rooms.length
-        ? anyAreas
-          ? "Your rooms are listed, but no device is assigned to them yet: open a device in HA and choose its area, then come back. Or skip this step and place devices by hand."
-          : "None of your devices has an area yet. Assign each device to an area in its device page, then come back: rooms appear here. Or skip this step and place devices by hand."
-        : d2
-          ? `All ${rooms.length} rooms are on the plan. You can still drag a pin to adjust it.`
-          : `${pinned} of ${rooms.length} rooms on the plan. "Done" appears when all of them are placed.`;
-      const areaLinks = !rooms.length ? `<a class="btn" href="/config/areas/dashboard" target="_self">${anyAreas ? "Open areas" : "Create areas"}</a><a class="btn" href="https://www.home-assistant.io/docs/organizing/areas/" target="_blank" rel="noopener">How areas work${SVG.ext}</a>` : "";
-      const gp = this._gluePending();
-      const acts = areaLinks + (d2 || !rooms.length ? `<button class="btn ok" data-act="tool" data-tool="place" ${gp ? 'disabled title="Glue the Rooms first"' : ""}>Done, place devices →</button>` : "");
-      const tip2 = gp ? `${tip} ${this._glueState().pairs.length} overlap${this._glueState().pairs.length > 1 ? "s" : ""} to glue before placing devices.` : tip;
-      return this._guideBox(d2 && !gp ? "✓" : "2", d2 && !gp, "Step 2 of 3 · Mark rooms", "Your rooms from HA are listed on the right. Drag each one onto the plan and drop it in the middle of that room, or click a room and then click on the plan. Auto-place uses them to put each device in the right room. Rooms that are not on this plan: hide them with the eye button, their devices leave the list. Shape draws a Room's outline, roughly is enough: where two Rooms are open to each other (open plan, a corridor, a doorway) let them overlap a little, where there is a wall leave a small gap. Glue then makes overlapping Rooms meet on one line, so they are properly connected; gaps stay walls.", tip2, acts);
-    }
-    let left = 0;
-    let approx = 0;
-    let inScope = 0;
-    for (const d of this.devices) {
-      if (!this._inScope(d) || !this._counted(d)) continue;
-      const st = this._status(d);
-      if (st !== "skipped") inScope++;
-      if (st === "unplaced") left++;
-      else if (st === "approx") approx++;
-    }
-    if (!inScope) {
-      const fl = this.floors.find((f) => f.floor_id === plan.floor_id);
-      return this._guideBox("3", false, "No devices on this floor yet", `Devices show up here when their HA area is on ${fl ? fl.name : "this floor"}. To place devices from other floors here, tick “Devices from all floors” in the list.`, "", "");
-    }
-    if (d3) return this._guideBox("✓", true, "All devices are on the plan", "Everything is saved automatically. Press “I'm ready” at the top to put the plan on a dashboard. You can come back any time; new devices you add to HA show up here marked New.", "", "");
-    return this._guideBox("3", false, "Step 3 of 3 · Place devices", "Click a device in the Device Explorer, then click on the plan to place it — or press Auto-place to put them all near their room's pin at once. The tabs choose what you see: To place (still to do), Placed, All, or More (other floors, skipped); Type and Connection narrow it further. Open a room to work through its devices, or use its wand to auto-place only that room. Get the spot right; icons and looks can be changed later in the dashboard card.", `Dashed amber rings are approximate: drag them to the exact spot or confirm them. ${left} to place · ${approx} approximate. Don't want a device on the plan? Skip it (Advanced in its panel). Can't find one? Type its name or entity id in the search.`, "");
-  },
-
-  _guideBox(step, done, title, text, tip, acts) {
-    const open = this.s.guideOpen;
-    const first = String(text).split(/(?<=[.!?])\s/)[0];
-    return `<div class="guide ${open ? "open" : ""}"><span class="badge ${done ? "done" : ""}">${step}</span>
-      <div class="txt"><div class="t1">${esc(title)}</div><div class="t2">${esc(open ? text : first)}</div>${open && tip ? `<div class="t3">${esc(tip)}</div>` : ""}</div>
-      ${acts ? `<div class="acts">${acts}</div>` : ""}${first !== text || tip ? `<button class="small guidetog" data-act="guidetog" aria-expanded="${!!open}" aria-label="${open ? "Less" : "More"}" title="${open ? "Less" : "More"}"><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>` : ""}</div>`;
+      ${step("measure", 1, "Measure", d1, angled)}<span class="stepsep" aria-hidden="true">›</span>${step("rooms", 2, "Mark rooms", d2)}<span class="stepsep" aria-hidden="true">›</span>${step("doors", 3, "Doors & windows", d3w, gluePend ? "glue" : false)}<span class="stepsep" aria-hidden="true">›</span>${step("place", 4, "Place devices", d3, gluePend ? "glue" : false)}</div>
+      ${this.s.glued ? "" : this._guideLineHtml()}${auto}${calib}${guideLink}${this.s.sideHidden ? `<button class="iconbtn sidebtn" data-act="sidehide" aria-pressed="false" title="Show the side panel" aria-label="Show the side panel">${SVG.panel}</button>` : ""}</div>`;
   },
 
   _planHtml() {
@@ -3321,11 +5181,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return `<section class="plancard" aria-label="Floorplan">
       <div class="canvas" id="canvas">
         <div class="vscroll" id="vscroll"><div class="viewport ${cross ? "cross" : ""} ${grab} ${names}" data-vp>
-          <div class="stage" id="stage">${src ? `<img src="${esc(src)}" alt="" draggable="false" id="planimg">` : ""}${this._houseOvHtml(plan)}
+          <div class="stage" id="stage">${src ? `<img src="${esc(src)}" alt="" draggable="false" id="planimg">` : ""}${src && (this.s.tool === "rooms" || this.s.tool === "doors") && this.s.layers.walls === true && this._layer("rooms") !== "off" && this._rdWallsPic() ? `<img class="wallsov" src="${this._rdWallsPic()}" alt="" draggable="false">` : ""}${this._houseOvHtml(plan)}
             <svg class="ov ${fadeRefs}" viewBox="0 0 1000 1000" preserveAspectRatio="none" id="ovsvg">${this._svgOverlay()}</svg></div>
           <div class="layer ${this.s.nightPrev && this.s.tool === "place" ? "nightp" : ""}" id="layer">${this._overlayHtml()}</div>
         </div></div>
-        ${this._canvasCtlHtml()}${this._shapeBoxHtml()}
+        ${this._canvasCtlHtml()}
       </div>
       ${this._containerSrc(plan) ? `<div class="contbar"><ha-icon icon="mdi:information-outline"></ha-icon><span>The rooms and devices of ${esc(plan.name)} are placed and edited on ${esc(this._containerSrc(plan).name)}. Its card shows them here, as its own.</span><button class="btn" data-act="plan" data-id="${esc(this._containerSrc(plan).id)}">Open ${esc(this._containerSrc(plan).name)}</button></div>` : ""}
       ${this.s.imgFailed === plan.image_url && plan.image_fallback_url ? `<div class="warnbox" style="margin:0">The original image (${esc(plan.image_url)}) was not found, so the saved copy is shown. <button class="link" data-act="replaceimg">Choose the image again</button></div>` : ""}
@@ -3349,8 +5209,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return `<div class="houseov" style="left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%;transform:translate(-50%,-50%) rotate(${b.a}deg)"><img src="${esc(src)}" alt="" draggable="false">${dots}</div>`;
   },
 
+  _ownLayer() {
+    return { measure: "refs", rooms: "rooms", place: "devices", doors: "openings" }[this.s.tool] || "devices";
+  },
+
   _layer(name) {
-    const own = { measure: "refs", rooms: "rooms", place: "devices" }[this.s.tool] || "devices";
+    const own = this._ownLayer();
     if (name === own) return "full";
     if (name === "refs" && this._imageType() === "angled") return "off";
     if (name === "devices" && this.s.tool === "rooms") return this.s.layers.roomdev === true ? "faded" : "off";
@@ -3369,21 +5233,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const px = ((metres * pxPerM) / plan.width) * vpW * s.z;
       scale = `<div class="ovctl scalectl" id="scalectl"><div class="scalebar" id="scalebar" style="width:${Math.round(px)}px" data-m="${metres}"><span>${metres} m</span><span></span></div></div>`;
     }
-    const own = { measure: "refs", rooms: "rooms", place: "devices" }[s.tool] || "devices";
-    const ICON = { devices: "mdi:map-marker-outline", roomdev: "mdi:map-marker-outline", bonds: "mdi:link-variant", phantoms: "dfp:phantom", lightshapes: "mdi:lightbulb-outline", others: "mdi:filter-outline", rooms: "mdi:view-grid-outline", roomshapes: "mdi:pentagon-outline", refs: "mdi:ruler", legend: "mdi:map-legend" };
-    const OPT_IN = ["lightshapes", "roomdev"];
+    const own = this._ownLayer();
+    const ICON = { devices: "mdi:map-marker-outline", roomdev: "mdi:map-marker-outline", bonds: "mdi:link-variant", phantoms: "dfp:phantom", lightshapes: "mdi:lightbulb-outline", others: "mdi:filter-outline", rooms: "mdi:view-grid-outline", roomshapes: "mdi:pentagon-outline", walls: "mdi:wall", refs: "mdi:ruler", legend: "mdi:map-legend", openings: "mdi:door", passages: "mdi:dots-horizontal" };
+    const OPT_IN = LAYERS_OPT_IN;
     const isOn = (key) => key === own || (OPT_IN.includes(key) ? s.layers[key] === true : s.layers[key] !== false);
     let nShown = 0;
     let nOn = 0;
     let dflt = true;
-    const row = (key, label, sub = false, parentOff = false) => {
+    const row = (key, label, sub = false, parentOff = false, note = "") => {
       const locked = key === own;
       const on = isOn(key);
       nShown++;
       if (on && !parentOff) nOn++;
       if (!locked && on !== !OPT_IN.includes(key)) dflt = false;
       const dis = locked || parentOff;
-      return `<button class="lrow ${sub ? "sub" : ""} ${on && !parentOff ? "" : "off"} ${locked ? "locked" : ""}" data-act="layer" data-key="${key}" ${dis ? "disabled" : ""} aria-pressed="${on}">${sub ? '<span class="lcon" aria-hidden="true">↳</span>' : ""}<span class="lico"><ha-icon icon="${ICON[key]}"></ha-icon></span><span class="l">${label}${locked ? "<small>Current editing step · always shown</small>" : ""}</span><span class="eye"><ha-icon icon="${on && !parentOff ? "mdi:eye-outline" : "mdi:eye-off-outline"}"></ha-icon></span></button>`;
+      return `<button class="lrow ${sub ? "sub" : ""} ${on && !parentOff ? "" : "off"} ${locked ? "locked" : ""}" data-act="layer" data-key="${key}" ${dis ? "disabled" : ""} aria-pressed="${on}">${sub ? '<span class="lcon" aria-hidden="true">↳</span>' : ""}<span class="lico"><ha-icon icon="${ICON[key]}"></ha-icon></span><span class="l">${label}${locked ? "<small>Current editing step · always shown</small>" : note ? `<small>${note}</small>` : ""}</span><span class="eye"><ha-icon icon="${on && !parentOff ? "mdi:eye-outline" : "mdi:eye-off-outline"}"></ha-icon></span></button>`;
     };
     const w = this.work || {};
     const hasShapes = Object.keys(w.shapes || {}).length > 0;
@@ -3393,9 +5257,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const L = [];
     const sec = (rows) => rows.length && L.push(`<div class="lpsec">${rows.join("")}</div>`);
     const refs = () => hasRefs && sec([row("refs", "Measurements")]);
-    const rooms = (shapes) => sec([row("rooms", "Rooms"), ...(shapes && hasShapes ? [row("roomshapes", "Room shapes", true, roomsOff)] : [])]);
+    const hasWalls = (s.tool === "rooms" || s.tool === "doors") && !!((w.reader || {}).walls || {}).d;
+    const rooms = (shapes) => sec([row("rooms", "Rooms"), ...(shapes && hasShapes ? [row("roomshapes", "Room shapes", true, roomsOff)] : []), ...(shapes && hasWalls ? [row("walls", "Walls", true, roomsOff)] : [])]);
     const devices = (kids) => {
-      const r = [row(s.tool === "rooms" ? "roomdev" : "devices", "Devices")];
+      const r = [s.tool === "doors" ? row("devices", "Door &amp; window devices", false, false, "Sensors, shutters and locks") : row(s.tool === "rooms" ? "roomdev" : "devices", "Devices")];
       if (kids) {
         const anyBond = Object.keys(w.bonds || {}).length || this.devices.some((d) => d.parts && d.parts.length && (w.positions || {})[d.id]);
         if (anyBond) r.push(row("bonds", "Bonds", true, devOff));
@@ -3413,8 +5278,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       rooms(true);
       refs();
       devices(false);
+    } else if (s.tool === "doors") {
+      sec([row("openings", "Doors & windows"), ...(this._dwAll().some((o) => o.k === "passage" && !(o.c || []).length) ? [row("passages", "Passages (open floor)", true)] : [])]);
+      devices(false);
+      rooms(true);
+      refs();
+      sec([row("legend", "Legend")]);
     } else {
       devices(true);
+      if (Object.values(w.openings || {}).some((o) => (o.c || []).length && (o.kc === 2 || o.src === "hand"))) sec([row("openings", "Doors & windows")]);
       rooms(true);
       refs();
       sec([row("legend", "Legend")]);
@@ -3430,6 +5302,421 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return scale + layers + zoom;
   },
 });
+
+const QG_NEWS = "0.16";
+const QG_W = 520;
+
+const QG = {
+  measure: {
+    icon: "mdi:ruler", title: "Measure your home", step: 1,
+    acts: [
+      { id: "one", t: "Measure one length", how: "Set the scale using a known distance.",
+        why: "Accurate room sizes, device coverage, indoor positioning and robot vacuum maps.",
+        lab: ["A few seconds"], pic: "m1",
+        chips: [["mdi:cursor-default-click-outline", "Click start", "Click where the thing you know starts"], ["mdi:cursor-default-click-outline", "Click end", "Click where it ends"], ["mdi:form-textbox", "Type length", "Type its real length in the label of the line"], ["mdi:keyboard-esc", "Esc = cancel", "Esc or ✕ cancels a line you are drawing"]],
+        rows: [["m1a", "Pick something you know", "Click both ends of a wall or door whose length you know."], ["m1", "Enter its real length", "Type the distance in the label. Click it again to make changes."]] },
+      { id: "two", t: "Measure the other direction", how: "Add a second measurement in the other direction for greater accuracy.",
+        why: "Improves accuracy when your floorplan is stretched or not perfectly to scale, without changing its appearance.",
+        lab: ["Optional", "A few seconds"], pic: "m2",
+        chips: [["mdi:arrow-all", "Drag an end", "Drag the ends of a line to adjust it"], ["mdi:form-textbox", "Click the label", "Click a line's label to change its length or to delete it"], ["mdi:swap-horizontal", "Draw again = replace", "A new line in the same direction replaces the old one"]],
+        rows: [["m2", "One across, one down", "Draw the second line in the other direction. It starts with an estimate from the first."], ["m2a", "Adjust any time", "Drag the ends of a line to adjust it. A new line in the same direction replaces the old one."]] },
+    ],
+  },
+  rooms: {
+    icon: "mdi:view-grid-outline", title: "Give your rooms shape", step: 2, foot: `Auto-Shape · Powered by <button class="link qgabout" data-act="reshapeabout" title="About ${RESHAPE.name}">${RESHAPE.name}</button>, by ${RESHAPE.by}`,
+    acts: [
+      { id: "place", t: "Place room pins", how: "Drag each room's pin to the centre of the room, using the crosshair as a guide.",
+        why: "Helps DF locate your rooms and automatically place their devices.", lab: ["A few seconds per room"], pic: "r1",
+        chips: [["mdi:cursor-move", "Drag & drop", "Drag a room from the list, or click it and then click on the plan"], ["mdi:crosshairs", "Centre", "The crosshair turns green when the pin is centred"], ["mdi:arrow-expand-vertical", "Alignment", "The pin stays level with a centre you found, or with a pin already placed"], ["mdi:keyboard-outline", "Alt = free placement", "Hold Alt to place freely"]],
+        rows: [["r1", "Find the centre", "Drag the pin until the crosshair turns green."], ["r1b", "Keep your alignment", "A blue line keeps the pin level with a centre you already found, or with a pin already placed."]] },
+      { id: "shape", t: "Watch them take shape", how: "Press Auto-Shape to find your room shapes.",
+        why: "Gives your rooms comfort overlays, realistic lighting, occupancy highlights and accurate room sizes.", lab: ["A few seconds"], pic: "r2",
+        chips: [["mdi:eye-check-outline", "Review", "Tap a room to see its shape"], ["mdi:vector-polygon", "Edit shape", "The shape button on a room's row opens it for changes"], ["mdi:creation", "Auto-Shape again", "After you add or move a pin"]],
+        rows: [["r2", "Review your rooms", "Check that each coloured area follows its room."], ["r2b", "A room takes too much space?", "A room next to it has no pin yet. Place it and press Auto-Shape again."], ["r2c", "No shape found", "The picture gave no shape for this pin, for example outside the walls. Draw it by hand."]] },
+      { id: "yours", t: "Make it yours", how: "Review and adjust room shapes where needed. Your manual changes are preserved.",
+        why: "Makes lighting effects, comfort overlays and occupancy highlights follow the actual shape of your rooms.", lab: ["Optional", "Less than a minute where needed"], pic: "r3", conn: true,
+        chips: [["mdi:arrow-all", "Corner", "Drag a corner to move it"], ["mdi:arrow-expand-vertical", "Wall", "Drag a wall to move it"], ["mdi:plus-circle-outline", "Add", "Click + on a wall to add a corner"], ["mdi:vector-curve", "Bend", "Drag + sideways to bend a wall into an arc; drag it back to the line to make it straight"], ["mdi:minus-circle-outline", "Double-click", "Double-click a corner to remove it"], ["mdi:angle-acute", "Alt = free angle", "Edges snap straight; hold Alt for a free angle"]],
+        rows: [["r3", "Adjust if needed", "Only where Auto-Shape missed. Open a room with its shape button and correct it. Your manual changes are kept."]] },
+      { id: "focus", t: "Focus on this plan", how: "Hide rooms that don't belong to this floorplan.",
+        why: "Keeps your room and device lists relevant to this space.", lab: ["Optional"], pic: "i:mdi:eye-off-outline",
+        chips: [],
+        rows: [["i:mdi:eye-off-outline", "Hide a room", "The eye on a room's row hides it on this plan. Its devices leave the list."], ["i:mdi:eye-outline", "Bring it back", "Hidden rooms are at the end of the list. The eye shows a room again."]] },
+    ],
+  },
+  doors: {
+    icon: "mdi:door", title: "Doors & windows", step: 3, opt: true,
+    foot: "This step is optional. Set up only the doors and windows that matter to you.",
+    acts: [
+      { id: "connect", t: "Assign your devices", how: "Drag a door or window sensor, a shutter or a lock onto its door or window. DF finds the opening for you, or helps you add one.",
+        why: "Your doors and windows come alive on your dashboard: see what is open, closed or locked, and control your shutters.", lab: ["Optional", "Seconds per device"], pic: "i:mdi:gesture-tap-hold",
+        chips: [["mdi:cursor-move", "Drag & drop", "Drag a device from the list onto its door or window on the plan"], ["mdi:gesture-tap", "Or click", "Under a device, click its door or window. On a door or window's card, + assigns a device"], ["mdi:link-variant", "Suggested", "Where DF is sure, it suggests where a device belongs."], ["mdi:eye-off-outline", "Not on an opening", "A gate or a mailbox sensor leaves the list"]],
+        rows: [["i:mdi:gesture-tap-hold", "Drop it on its door or window", "No door or window there? DF proposes one: check its ends, then Create & assign."], ["i:mdi:check-circle-outline", "One device after another", "A door or window can take several devices, like a contact and a shutter."]] },
+      { id: "check", t: "Check your openings", how: "Open a door or window to rename it, change its type or its size, or remove it. Add one DF didn't find with + Opening.",
+        why: "The doors and windows DF found are proposals. Only one with a device assigned shows on your dashboard. The others change nothing.", lab: ["Optional"], pic: "i:mdi:window-closed-variant",
+        chips: [["mdi:arrow-expand-horizontal", "Ends", "Drag the round ends of a selected opening to fit it"], ["mdi:pencil-outline", "Rename", "Click the pen next to its name, in its card"], ["mdi:door", "+ Opening", "Click where a door or window is"], ["mdi:trash-can-outline", "Remove", "Not a door or window? Remove it. Undo brings it back"]],
+        rows: [["i:mdi:door", "Door, window or passage", "A passage is open floor between rooms. Doors and windows open and close."], ["i:mdi:help-circle-outline", "Not a real door or window?", "Leave it, it changes nothing. Or remove it: DF won't propose it again on this plan."]] },
+    ],
+  },
+  place: {
+    icon: "mdi:map-marker-outline", title: "Bring your home to life", step: 4,
+    acts: [
+      { id: "place", t: "Place your devices", how: "Put your devices where they really are.",
+        why: "Your devices show on the dashboard where they really are.", lab: ["One click with Auto-place"], pic: "p1",
+        chips: [["mdi:cursor-default-click-outline", "Click to place", "Click a device in the Device Explorer, then click on the plan"], ["mdi:auto-fix", "Auto-place", "Auto-place puts all devices near their room's pin"], ["mdi:magic-staff", "Room wand", "A room's wand auto-places only that room"], ["mdi:magnify", "Search", "Type a name or an entity id to find a device"]],
+        rows: [["p1a", "One by one", "Click a device in the list, then click its spot on the plan."], ["p1", "All at once", "Auto-place puts every device near its room's pin. You fine-tune afterwards."]] },
+      { id: "spots", t: "Get the spots right", how: "Move approximate devices to their exact spot.",
+        why: "Light and effects come from the right place. With every device where it really is, you can see how your Wi-Fi, Zigbee and Bluetooth networks perform and whether a device or a repeater should move. AI assistants understand where things are in your home.",
+        lab: ["Optional", "seconds per device"], pic: "p2",
+        chips: [["mdi:arrow-all", "Drag", "Drag a device to its exact spot"], ["mdi:check-circle-outline", "Confirm", "Confirm an approximate spot as it is"], ["mdi:eye-off-outline", "Skip", "Skip a device that should not be on the plan"]],
+        rows: [["p2", "Dashed amber rings are approximate", "Drag them to the exact spot, or confirm them."], ["i:mdi:close-circle-outline", "Not for the plan?", "Skip a device. You find it again under More."]] },
+      { id: "dash", t: "Put it on a dashboard", how: "Show your plan on a dashboard.", why: "Your floorplan becomes a live card.", lab: ["One click"], pic: "p3",
+        chips: [],
+        rows: [["p3", "I'm ready", "Everything is saved automatically. Press \"I'm ready\" at the top to put the plan on a dashboard."], ["i:mdi:new-box", "Come back any time", "New devices you add to Home Assistant show up here marked New."]] },
+    ],
+  },
+};
+
+const QG_ROOM = '<rect x="4" y="6" width="66" height="32" class="qw"/>';
+const QG_PICS = {
+  m1a: `${QG_ROOM}<path d="M14 14H54" class="qa qd"/><circle cx="14" cy="14" r="2.6" class="qaf"/><circle cx="54" cy="14" r="2.6" class="qaf"/>`,
+  m1: `${QG_ROOM}<path d="M12 13H62" class="qa"/><circle cx="12" cy="13" r="2.2" class="qaf"/><circle cx="62" cy="13" r="2.2" class="qaf"/><rect x="16" y="18" width="42" height="16" rx="8" class="qpill"/><text x="37" y="30" class="qt">3.2 m</text>`,
+  m2: `${QG_ROOM}<path d="M14 14H54M61 11V33" class="qa"/><circle cx="14" cy="14" r="2.2" class="qaf"/><circle cx="54" cy="14" r="2.2" class="qaf"/><circle cx="61" cy="11" r="2.2" class="qaf"/><circle cx="61" cy="33" r="2.2" class="qaf"/>`,
+  m2a: `${QG_ROOM}<path d="M14 22H48" class="qa"/><circle cx="14" cy="22" r="2.2" class="qaf"/><circle cx="48" cy="22" r="4" class="qh"/><path d="M54 22h8M59 19l3 3-3 3" class="qa"/>`,
+  r1: `${QG_ROOM}<path d="M5 22H69M37 7V37" class="qok"/><circle cx="37" cy="22" r="5.5" class="qokc"/><path d="M34 22h6M37 19v6" class="qok"/>`,
+  r1b: `${QG_ROOM}<path d="M37 7V37" class="qa"/><path d="M5 27H69" class="qno"/><rect x="24" y="22.5" width="26" height="9" rx="4.5" class="qpill"/>`,
+  r2: '<rect x="4" y="6" width="32" height="15" class="q1"/><rect x="38" y="6" width="32" height="15" class="q2"/><rect x="4" y="23" width="32" height="15" class="q3"/><rect x="38" y="23" width="32" height="15" class="q4"/><circle cx="20" cy="13.5" r="2" class="qaf"/><circle cx="54" cy="13.5" r="2" class="qaf"/><circle cx="20" cy="30.5" r="2" class="qaf"/><circle cx="54" cy="30.5" r="2" class="qaf"/>',
+  r2b: '<path d="M4 6H70V21H36V38H4Z" class="q1"/><rect x="38" y="23" width="32" height="15" class="q2"/><path d="M38 6V21" class="qno"/><circle cx="20" cy="22" r="2" class="qaf"/><circle cx="54" cy="30.5" r="2" class="qaf"/>',
+  r2c: '<rect x="4" y="6" width="44" height="32" class="qw"/><rect x="51" y="17.5" width="20" height="9" rx="4.5" class="qpill"/><circle cx="56" cy="22" r="1.6" class="qaf"/>',
+  r3: '<path d="M8 8H50V22H66V36H8Z" class="q1"/><circle cx="8" cy="8" r="2.6" class="qh"/><circle cx="50" cy="8" r="2.6" class="qh"/><circle cx="50" cy="22" r="2.6" class="qh"/><circle cx="66" cy="22" r="2.6" class="qh"/><circle cx="66" cy="36" r="2.6" class="qh"/><circle cx="8" cy="36" r="2.6" class="qh"/>',
+  p1a: `${QG_ROOM}<circle cx="37" cy="26" r="4.5" class="qokc"/><circle cx="37" cy="26" r="1.6" class="qokf"/><path d="M37 9v9M34 15l3 3 3-3" class="qa"/>`,
+  p1: `${QG_ROOM}<path d="M37 6V38" class="qno"/><circle cx="18" cy="18" r="3.5" class="qokc"/><circle cx="26" cy="29" r="3.5" class="qokc"/><circle cx="52" cy="16" r="3.5" class="qokc"/><circle cx="58" cy="28" r="3.5" class="qokc"/>`,
+  p2: '<circle cx="20" cy="22" r="9" class="qam"/><path d="M33 22h8M38 19l3 3-3 3" class="qa"/><circle cx="54" cy="22" r="9" class="qokc"/><circle cx="54" cy="22" r="2.2" class="qokf"/>',
+  p3: '<rect x="9" y="5" width="56" height="34" rx="5" class="qcard"/><rect x="15" y="11" width="20" height="10" class="q1"/><rect x="37" y="11" width="22" height="10" class="q2"/><rect x="15" y="23" width="44" height="10" class="q3"/><circle cx="25" cy="16" r="1.6" class="qaf"/><circle cx="48" cy="16" r="1.6" class="qaf"/><circle cx="37" cy="28" r="1.6" class="qaf"/>',
+  px: '<rect x="11" y="13" width="52" height="18" rx="9" class="qpill qsel"/><circle cx="20" cy="22" r="2.2" class="qaf"/><path d="M26 22h18" class="qa"/><path d="M50 18.5l7 7M57 18.5l-7 7" class="qa"/>',
+};
+
+Object.assign(DeviceFloorplanPanel.prototype, {
+  _qgPic(k) {
+    if (k.startsWith("i:")) return `<span class="qgp qgi"><ha-icon icon="${k.slice(2)}"></ha-icon></span>`;
+    return `<svg class="qgp" viewBox="0 0 74 44" aria-hidden="true">${QG_PICS[k] || ""}</svg>`;
+  },
+
+  _qgInfo() {
+    const s = this.s, plan = this._plan(), tool = s.tool;
+    const def = QG[tool];
+    if (!def || !plan || !this.work || !plan.image_url) return null;
+    const n1 = (n) => (n === 1 ? "" : "s");
+    const o = { tool, def, done: {}, cur: null, status: "", x: {} };
+    if (tool === "measure") {
+      if (plan.image_type === "angled") return null;
+      const sc = this._scale(), n = (sc.h ? 1 : 0) + (sc.v ? 1 : 0);
+      const diff = sc.h && sc.v ? Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2) : 0;
+      o.x = { n, skipped: !n && this._stepsDone()[0], diff: Math.round(diff * 100), stretched: diff > 0.05 };
+      o.done = { one: n > 0, two: n > 1 };
+      o.cur = !n ? "one" : n < 2 ? "two" : null;
+      o.status = n > 1 ? "Your plan is measured." : n ? "1 of 2 measured" : "Ready to measure";
+    } else if (tool === "rooms") {
+      const st = this._rdStand(), rooms = this._roomsForPlan(true).filter((r) => r.count && !r.ignored);
+      const left = rooms.filter((r) => !r.pos && !r.mate).length, floor = !!(plan.kind === "floor" && plan.floor_id);
+      const shapes = this.work.shapes || {}, shaped = this._rdIds().filter((k) => shapes[k]).length;
+      const sh = s.shaped, just = !!(sh && sh.plan === plan.id && this._undo[this._undo.length - 1] === sh.top && !st.stale);
+      const again = !!((st.read || st.none) && (st.pend || st.stale));
+      const unsure = this._rdUnsure().length, chk = unsure ? ` · ${unsure} to check` : "";
+      o.x = { st, left, floor, shaped, just, again, unsure, norooms: !this._roomsForPlan().length };
+      o.done = { place: st.pins > 0 && (!left || !st.pend), shape: st.pins > 0 && !st.pend && !st.stale };
+      o.cur = s.shapeEdit ? "yours" : !st.pins ? "place" : just || again ? "shape" : st.pend ? (!left ? "shape" : "place") : null;
+      o.status = s.shapeEdit
+        ? `Refining ${this._areaName(s.shapeEdit)}`
+        : !st.pend && st.pins && !st.stale
+          ? st.none ? `${shaped} room shape${n1(shaped)} generated · ${st.none} without a shape${chk}` : just || unsure ? `${shaped} room shape${n1(shaped)} generated${chk}` : "Your rooms are ready."
+          : floor ? `${st.pins} of ${st.pins + left} rooms placed` : `${st.pins} room${n1(st.pins)} placed`;
+    } else if (tool === "doors") {
+      const rows = this._dwDevices().filter((x) => !x.skip), on = rows.filter((x) => x.on).length;
+      o.x = { devs: rows.length, on, left: rows.length - on, shaped: this._dwShaped().length > 0, sug: this._dwSugg().length };
+      o.done = { connect: rows.length > 0 && on === rows.length, check: false };
+      o.cur = rows.length - on ? "connect" : null;
+      o.status = !rows.length ? "No door or window devices" : on === rows.length ? "Your doors and windows are ready." : `${on} of ${rows.length} devices assigned`;
+    } else {
+      let left = 0, approx = 0, inScope = 0;
+      for (const d of this.devices) {
+        if (!this._inScope(d) || !this._counted(d)) continue;
+        const t = this._status(d);
+        if (t !== "skipped" && t !== "hiddenroom") inScope++;
+        if (t === "unplaced") left++;
+        else if (t === "approx") approx++;
+      }
+      o.x = { left, approx, inScope };
+      o.done = { place: inScope > 0 && !left, spots: inScope > 0 && !left && !approx };
+      o.cur = left ? "place" : approx ? "spots" : "dash";
+      o.status = !inScope ? "No devices on this plan yet" : !left && !approx ? "All devices are on the plan." : `${left} to place · ${approx} approximate`;
+    }
+    return o;
+  },
+
+  _guideLineHtml() {
+    const s = this.s, q = this._qgInfo();
+    if (!q) return "";
+    const n1 = (n) => (n === 1 ? "" : "s"), x = q.x;
+    let ico = q.def.icon, b = "", sm = "", btn = "", cnt = "";
+    const pd = s.placing && this.byId.get(s.placing);
+    if (pd || s.placingRoom) {
+      const room = !pd && !EPTS[s.placingRoom];
+      ico = room ? "mdi:crosshairs" : "mdi:map-marker-outline";
+      b = `Placing ${esc(pd ? pd.name : room ? this._areaName(s.placingRoom) : EPTS[s.placingRoom][0])}.`;
+      sm = room ? "Click the middle of its room." : "Click its place on the plan.";
+      btn = `${pd ? `<label class="rgq"><input type="checkbox" data-act="queue" ${s.queue ? "checked" : ""}>then the next one</label>${s.sel !== pd.id ? `<button class="btn" data-act="placingdetails">Details</button>` : ""}` : ""}<button class="btn" data-act="stopplace" title="Stop placing (Esc)">Stop</button>`;
+    } else if (q.tool === "measure") {
+      const next = `<button class="btn ok" data-act="tool" data-tool="rooms">Next: mark rooms →</button>`;
+      if (!x.n) { b = "Measure something you know."; sm = "Click its start and its end, then type its real length."; btn = x.skipped ? "" : `<button class="btn" data-act="skip1">Skip this step</button>`; }
+      else if (x.n < 2) { b = "One measurement is set."; sm = "Add one in the other direction for greater accuracy."; btn = next; }
+      else { ico = "mdi:check-circle-outline"; b = "Your plan is measured."; btn = next; }
+    } else if (q.tool === "rooms") {
+      const st = x.st, gp = this._gluePending();
+      const own = this._ownShapes();
+      const shape = (quiet) => `<button class="btn ${quiet ? "" : "primary"} autobtn" data-act="autoshape" title="Auto-Shape: reads the room shapes from your plan's picture.${own ? " Shapes you changed by hand stay as they are." : ""}"><ha-icon icon="mdi:creation"></ha-icon>Auto-Shape</button>`;
+      ico = "mdi:crosshairs"; b = "Drag each room's pin to the centre of the room."; sm = "Use the crosshair to guide your placement.";
+      if (s.shapeEdit) {
+        const m2 = this._roomM2(s.shapeEdit);
+        ico = "mdi:vector-polygon"; b = `Editing ${esc(this._areaName(s.shapeEdit))}${m2 ? ` · <span id="shm2">${m2}</span>` : ""}`; sm = "Drag corners and walls on the plan.";
+        btn = `<button class="btn" data-act="shapereset" title="Back to a rectangle around the room's pin"><ha-icon icon="mdi:restore"></ha-icon>Reset</button><button class="btn danger" data-act="shapedel" title="Remove this room's shape"><ha-icon icon="mdi:trash-can-outline"></ha-icon>Remove</button><button class="btn primary" data-act="shapedone">Done</button>`;
+      } else if (x.norooms) {
+        const any = this._roomsForPlan(true).length > 0;
+        ico = "mdi:information-outline"; b = "No rooms to place yet.";
+        sm = any ? "No device is assigned to your rooms yet: open a device in HA and choose its area, then come back." : "None of your devices has an area yet. Assign each device to an area, then come back.";
+        btn = `<a class="btn" href="/config/areas/dashboard" target="_blank" rel="noopener" data-ha>${any ? "Open areas" : "Create areas"}</a><button class="btn ok" data-act="tool" data-tool="place">Place devices →</button>`;
+      } else if (x.just && s.shaped.n) {
+        ico = "mdi:check-circle-outline"; b = "Room shapes drawn."; sm = x.unsure ? `${x.unsure} to check, at the top of the list.` : "Review them and adjust where needed."; btn = `<button class="btn" data-act="autoundo">Undo</button>`;
+      } else if (!st.pins) {
+        cnt = x.floor ? `0 of ${x.left}` : "";
+      } else if (x.again) {
+        ico = "mdi:creation"; b = "Rooms changed."; sm = "Press Auto-Shape to update the shapes."; btn = shape(false);
+      } else if (!st.pend) {
+        if (st.none) { ico = "mdi:vector-polygon"; b = `No shape found for ${st.none} room${n1(st.none)}.`; sm = "Draw it by hand with Draw shape in the list."; }
+        else { ico = "mdi:check-circle-outline"; b = "Your rooms have shapes."; sm = x.unsure ? `${x.unsure} to check, at the top of the list.` : ""; }
+        btn = `<button class="btn ok" data-act="tool" data-tool="doors" ${gp ? 'disabled title="Glue the Rooms first"' : ""}>Next: doors &amp; windows →</button>`;
+      } else if (!x.left) {
+        ico = "mdi:creation"; b = "All rooms placed."; sm = "Auto-Shape draws the room shapes from your picture."; btn = shape(false);
+      } else {
+        btn = shape(true); cnt = x.floor ? `${st.pins} of ${st.pins + x.left}` : "";
+      }
+    } else if (q.tool === "doors") {
+      const next = (ok) => `<button class="btn ${ok ? "ok" : ""}" data-act="tool" data-tool="place">Next: place devices${ok ? " ✓" : ""}</button>`;
+      const add = `<button class="btn" data-act="dwadd" title="Add a door or window DF didn't find"><ha-icon icon="mdi:plus"></ha-icon>Opening</button>`;
+      const skip = `<button class="btn" data-act="dwskipstep" title="Doors &amp; windows is optional: you can come back any time">Skip this step</button>`;
+      if (s.dwAdd) { ico = "mdi:plus"; b = "Click where the door or window is."; sm = "DF proposes the opening there; you check its ends."; btn = `<button class="btn" data-act="dwaddcancel">Cancel</button>`; }
+      else if (s.dwNew) { ico = "mdi:plus"; b = "Check the new opening."; sm = "Drag its round ends to fit, then Create in the panel."; }
+      else if (!x.devs) { ico = "mdi:information-outline"; b = "No door or window sensors, shutters or locks here."; sm = "This step is optional."; btn = add + next(true); }
+      else if (!x.on) { ico = "mdi:gesture-tap-hold"; b = "Drag a device onto its door or window."; sm = `DF finds the opening for you, or helps you add one. Optional.${x.shaped ? "" : ` Shape your rooms in ${dfGo("rooms", "Mark rooms")} and DF finds them.`}`; btn = add + skip; }
+      else if (x.left) { ico = "mdi:gesture-tap-hold"; b = `${x.on} of ${x.devs} assigned`; sm = "Drag the next one, or pick its door or window."; btn = add + next(false); }
+      else { ico = "mdi:check-circle-outline"; b = "Your doors and windows are ready."; btn = add + next(true); }
+    } else if (!x.inScope) {
+      const fl = this.floors.find((f) => f.floor_id === this._plan().floor_id);
+      ico = "mdi:information-outline"; b = "No devices on this floor yet."; sm = `Devices show up here when their HA area is on ${esc(fl ? fl.name : "this floor")}. For other floors, tick “Devices from all floors” in the list.`;
+    } else if (!x.left && !x.approx) {
+      ico = "mdi:check-circle-outline"; b = "All devices are on the plan."; sm = "Press “I'm ready” at the top to put the plan on a dashboard.";
+    } else {
+      b = x.left ? "Click a device, then click on the plan." : "Drag the dashed rings to their exact spot."; sm = `${x.left} to place · ${x.approx} approximate`;
+    }
+    const tip = `${b}${sm ? ` · ${sm}` : ""}`.replace(/<[^>]*>/g, "").replace(/"/g, "&quot;");
+    return `<span class="rguide"><ha-icon icon="${ico}"></ha-icon><span class="rgt" title="${tip}"><b>${b}</b>${sm ? `<small>${dfTerms(sm)}</small>` : ""}</span>${cnt ? `<span class="rgc">${cnt}</span>` : ""}${btn}</span>`;
+  },
+
+  _qgAuto() {
+    const s = this.s, tool = s.tool, plan = this._plan();
+    if (!plan || !plan.image_url || !QG[tool] || s.dialog || this._qgTool === tool) return;
+    this._qgTool = tool;
+    s.qgShow = null;
+    if (tool === "place") {
+      if (lsGet("qgNews", "") !== QG_NEWS) {
+        lsSet("qgNews", QG_NEWS);
+        if (this._wasHere) s.wn = "first";
+      }
+      return;
+    }
+    if (!lsGet(`qgSeen_${tool}`, false)) {
+      lsSet(`qgSeen_${tool}`, true);
+      if (s.qgOpen && s.qgMin) s.qgDot = true;
+      else Object.assign(s, { qgOpen: true, qgMin: false });
+    }
+  },
+
+  _qgPlace() {
+    const box = this.shadowRoot && this.shadowRoot.getElementById("qgbox");
+    if (!box) return;
+    const W = window.innerWidth, H = window.innerHeight, w = box.offsetWidth, shift = this._qgShift(box);
+    let x, y;
+    if (this.s.qgBox) ({ x, y } = this.s.qgBox);
+    else {
+      const c = this.shadowRoot.getElementById("canvas"), r = c ? c.getBoundingClientRect() : { right: W, top: 0 };
+      x = r.right - (w + shift) - 12;
+      y = r.top + 60;
+    }
+    x = clamp(x + shift, 4, Math.max(4, W - w - 4));
+    y = clamp(y, 4, Math.max(4, H - 56));
+    box.style.left = `${x}px`;
+    box.style.top = `${y}px`;
+    box.style.maxHeight = `${Math.max(56, H - y - 8)}px`;
+  },
+
+  _qgShift(box) {
+    return box.classList.contains("min") ? Math.max(0, Math.min(QG_W, window.innerWidth - 8) - box.offsetWidth) : 0;
+  },
+
+  _qgHtml() {
+    const s = this.s;
+    const head = (icon, title, sub, more = "") => `<div class="shhd" data-shgrip="1" title="Drag to move this window"><span class="shgr" aria-hidden="true">⋮⋮</span><span class="asi"><ha-icon icon="${icon}"></ha-icon>${s.qgMin && s.qgDot && !s.wn ? `<i class="qgdot" aria-hidden="true"></i>` : ""}</span><span class="ast"><b>${title}</b><small>${sub}</small></span>${more}<button class="iconbtn qgx" data-act="qgclose" aria-label="Close" title="Close">${SVG.close}</button></div>`;
+    if (s.wn === "menu") return this._wnHtml();
+    if (!s.qgOpen) return "";
+    const q = this._qgInfo();
+    if (!q) return "";
+    const minBtn = `<button class="iconbtn qgx" data-act="qgmin" aria-label="${s.qgMin ? "Expand" : "Minimise"}" title="${s.qgMin ? "Expand" : "Minimise"}"><ha-icon icon="${s.qgMin ? "mdi:window-maximize" : "mdi:window-minimize"}"></ha-icon></button>`;
+    if (s.qgMin) return `<div class="shbox qg min" id="qgbox">${head(q.def.icon, q.def.title, esc(q.status), minBtn)}</div>`;
+    const curKey = `${q.tool}:${q.cur}`;
+    if (this._qgCur !== curKey) { this._qgCur = curKey; s.qgShow = null; }
+    const chip = (c) => `<span class="shchip" title="${esc(c[2])}"><ha-icon icon="${c[0]}"></ha-icon>${c[1]}</span>`;
+    const det = (a) => `<div class="qgdet">${a.chips.length ? `<div class="qgtip">Quick tips</div><div class="shgest">${a.chips.map(chip).join("")}</div>` : ""}${a.rows.map((r) => `<div class="qgrow2">${this._qgPic(r[0])}<span><b>${r[1]}</b><small>${dfTerms(r[2])}</small></span></div>`).join("")}${a.conn ? `<div class="qgconn"><b>Room connections</b></div>${this._connGuideHtml(true)}` : ""}</div>`;
+    const row = (a, i) => {
+      const done = !!q.done[a.id], cur = q.cur === a.id, open = cur || s.qgShow === a.id;
+      const num = `<span class="qgnum ${done ? "done" : cur ? "cur" : ""}" aria-hidden="true">${done ? "✓" : i + 1}</span>`;
+      if (done && !open) return `<div class="qgact">${num}<button class="qgrow done" data-act="qgshow" data-id="${a.id}" aria-expanded="false"><b>${a.t}</b><span class="qgc">Completed</span>${SVG.down}</button></div>`;
+      const top = `<span class="qgl1"><span class="qgl0">${!done && !open ? this._qgPic(a.pic) : ""}<span class="qgh"><b>${a.t}</b><small>${dfTerms(a.how)}</small></span></span><span class="qgl">${a.lab.map((l) => `<i class="${l === "Optional" ? "opt" : ""}">${l}</i>`).join("")}</span></span><span class="qgw">${dfTerms(a.why)}</span>${open && !cur ? `<span class="qgup" aria-hidden="true">${SVG.down}</span>` : ""}`;
+      return `<div class="qgact ${cur ? "cur" : ""} ${open ? "open" : ""}">${num}${cur ? `<div class="qgrow">${top}</div>` : `<button class="qgrow" data-act="qgshow" data-id="${a.id}" aria-expanded="${open}">${top}</button>`}${open ? det(a) : ""}</div>`;
+    };
+    const fin = q.cur ? "" : `<div class="qgfin"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${q.tool === "rooms" ? `Your rooms are ready. You can go on to ${dfGo("doors", "Doors &amp; windows")}.` : q.tool === "measure" ? `Your plan is measured. You can go on to ${dfGo("rooms", "Mark rooms")}.` : q.tool === "doors" ? `Your doors and windows are ready. You can go on to ${dfGo("place", "Place devices")}.` : "Everything is on the plan."}</div>`;
+    const ref = q.tool === "measure" && q.x.stretched
+      ? `<div class="qgref"><div class="qgrefh"><ha-icon icon="mdi:tune-variant"></ha-icon><span class="ast"><b>Adjust proportions</b><small>Optional refinement</small></span></div>
+          <p>Your horizontal and vertical scales differ by ${q.x.diff}%. DF already accounts for this in its calculations.</p>
+          <p>If your picture appears stretched, you can adjust its proportions. If you are unsure about a measurement, check it again.</p>
+          <div class="qgrefa"><button class="btn" data-act="fixprop">Adjust proportions</button></div></div>`
+      : "";
+    return `<div class="shbox qg" id="qgbox">${head(q.def.icon, q.def.title, `Step ${q.def.step}${q.def.opt ? " · Optional" : ""} · Quick Guide`, minBtn)}
+      <p class="qgintro">Keep this guide open as you work. It updates with your progress.</p>
+      <div class="qgst"><ha-icon icon="mdi:progress-check"></ha-icon>${esc(q.status)}</div>
+      <div class="qghd"><span>How it works</span><span>Why it matters</span></div>
+      <div class="qgov">${q.def.acts.map(row).join("")}</div>
+      ${fin}${ref}${q.def.foot ? `<div class="qgft">${q.def.foot}</div>` : ""}</div>`;
+  },
+});
+
+const WN = {
+  tag: "Your home. More alive than ever.",
+  sub: "Doors & windows · Auto-Shape · Wall-aware lighting · Guided setup",
+  news: [
+    ["walls", "mdi:floor-plan", "DF understands your floorplan", "DF recognises the walls in your plan, for more realistic lighting and day and night effects on your dashboard.", "Simply open the Floorplan Editor once for the changes to take effect. No room pins or shapes needed: the biggest change is for plans without room shapes.", null, "using/rooms#place-the-rooms"],
+    ["shape", "mdi:shape-outline", "Auto-Shape", "Let DF draw the shapes of your rooms for you, without tracing them by hand.", "For new floorplans or new rooms, place each room's pin near its centre (the crosshair helps), then press Auto-Shape. Room shapes you already have stay as they are.", null, "using/rooms#place-the-rooms"],
+    ["doors", "mdi:door", "Introducing Doors & windows", "Discover your doors, windows, garage doors and passages, and connect them with their sensors, shutters, curtains, blinds and locks.", "Your existing bars keep working. When you upgrade them, your dashboard keeps their familiar Classic look.", null, "using/openings#your-existing-bars"],
+    ["alive", "mdi:window-shutter", "Your openings come to life", "Enhanced movement, one-tap controls and smarter security. Watch doors swing, windows slide, shutters and garage doors roll and curtains move.", "Upgrade your existing bars in the new Doors & windows step, then set Doors & windows show to Realistic in your card's Live settings. New cards start as Realistic.", { t: "Visit Doors & windows", tool: "doors" }, "using/openings#on-the-dashboard"],
+    ["editor", "mdi:format-list-checks", "A new guided Editor", "Four intuitive steps, interactive Quick Guides, contextual layers and visual legends make setting up your home easier.", "No action needed. Explore the new Editor and its Quick Guides at your own pace.", null, "using/editor"],
+    ["uk", "", "Ukrainian language support", "Device Floorplan is now available in Ukrainian, thanks to a community contribution.", "Available automatically when using Ukrainian in Home Assistant.", null, ""],
+  ],
+  improved: [
+    ["Complete plan backup & restore", "All plan settings and openings are now included, preserving existing dashboard connections.", "using/export"],
+    ["Device parts & bonds", "Simpler management of device relationships.", "together/"],
+    ["Dashboard zoom & touch", "Consistent marker sizes and more accurate touch areas.", "reference/card#pinch-to-zoom-swipe"],
+    ["Security alerts your way", "Choose when an open door or window is an alert: always, at night or at set times, and which overlays show it.", "using/openings#security-alerts"],
+    ["Removed devices", "Health shows a device as Offline before its battery, and the Editor points to devices no longer in Home Assistant.", ""],
+    ["Live Editor updates", "New devices, areas and floors appear without refreshing.", ""],
+    ["Navigation", "Open device pages and dashboards without leaving the Editor in your browser.", ""],
+  ],
+  fixed: [
+    "Editor responsiveness when switching browser tabs.",
+    "Ecovacs cleaning route alignment.",
+    "Manual robot map alignment status.",
+    "Editor step persistence after refreshing.",
+    "Reset view affecting other steps.",
+    "Steps bar appearance in dark themes.",
+    "Introduction window positioning and background.",
+    "Marker touch area alignment.",
+    "Room motion glow in Live while Motion & presence is off.",
+    "People could not be hidden in Live.",
+  ],
+  notes: "help/changelog",
+};
+
+Object.assign(DeviceFloorplanPanel.prototype, {
+  _wnPic(k) {
+    const C = { sky: "#e9e3d8", wall: "#3a4044", floor: "#d8c6a5" };
+    let s = "";
+    if (k === "walls") {
+      s = `<defs><radialGradient id="wnL"><stop offset="0" stop-color="#ffe08a" stop-opacity=".95"/><stop offset="1" stop-color="#ffe08a" stop-opacity="0"/></radialGradient><linearGradient id="wnD"><stop offset="0" stop-color="#ffe08a" stop-opacity=".75"/><stop offset="1" stop-color="#ffe08a" stop-opacity="0"/></linearGradient><clipPath id="wnC"><path d="M8 8H56V64H8ZM56 30H66V46H56Z"/></clipPath></defs>
+        <rect width="108" height="72" fill="${C.floor}"/><circle cx="32" cy="36" r="40" fill="url(#wnL)" clip-path="url(#wnC)"/>
+        <path d="M58 30L100 14V58L58 42Z" fill="url(#wnD)"/>
+        <path d="M6 6H102V66H6ZM58 6V30M58 46V66" fill="none" stroke="${C.wall}" stroke-width="4"/><circle cx="32" cy="36" r="4" fill="#fff6d6" stroke="#c99a2e"/>`;
+    } else if (k === "shape") {
+      s = `<rect width="108" height="72" fill="${C.wall}"/><rect x="6" y="6" width="46" height="60" fill="#9cb6cf"/><rect x="56" y="6" width="46" height="28" fill="#b5c9a3"/><rect x="56" y="38" width="46" height="28" fill="#c7b0cf"/>
+        <path d="M29 6V66M6 36H52" stroke="#fff" stroke-width="1" stroke-dasharray="3 2" opacity=".9"/>
+        ${[[29, 36], [79, 20], [79, 52]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#fff" stroke="#2f6fd0" stroke-width="2"/>`).join("")}`;
+    } else if (k === "doors" || k === "alive") {
+      const real = OP_STYLES.realistic, T = 12, wy = 28, live = k === "alive";
+      const win = [8, 46], door = [68, 30];
+      s = `<rect width="108" height="72" fill="${C.sky}"/><rect y="${wy + T / 2}" width="108" height="${72 - wy - T / 2}" fill="${C.floor}"/>`;
+      s += [[0, win[0]], [win[0] + win[1], door[0]], [door[0] + door[1], 108]].map(([a, b]) => `<rect x="${a}" y="${wy - T / 2}" width="${b - a}" height="${T}" fill="${C.wall}"/>`).join("");
+      const wsp = { L: win[1], T, k: "window", mo: "sliding", pn: 2, sh: { t: "roller", n: 1 }, out: -1, into: 1, st: { open: [false, live], shut: [live ? 45 : 100, 0] }, sz: { box: T * 0.9, pane: 3 }, pct: false };
+      const dsp = { L: door[1], T, k: "door", mo: "hinged", pn: 1, into: 1, h: 1, out: -1, st: { open: [live, live] }, sz: { leaf: 3 } };
+      s += `<g transform="translate(${win[0]} ${wy})">${real(wsp)}</g><g transform="translate(${door[0]} ${wy})">${real(dsp)}</g>`;
+      if (!live) s += [[31, 54], [83, 54]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6" fill="#fff" stroke="#43a047" stroke-width="2"/><rect x="${x - 2}" y="${y - 3.5}" width="4" height="7" rx="1" fill="#333"/>`).join("");
+    } else if (k === "editor") {
+      const rows = [["Measure", 2], ["Mark rooms", 2], ["Doors & windows", 1], ["Place devices", 0]];
+      s = `<rect width="108" height="72" fill="#1f2326"/>${rows.map(([t, st], i) => {
+        const y = 4 + i * 16.5, c = st === 2 ? "#43a047" : st === 1 ? "#2f6fd0" : "#5b6368";
+        return `<rect x="5" y="${y}" width="98" height="14" rx="3" fill="${st === 1 ? "#2b3f5e" : "#2a2f33"}"/><circle cx="12" cy="${y + 6.5}" r="4" fill="${c}"/>${st === 2 ? `<path d="M10 ${y + 6.5}l1.5 1.5 3-3" stroke="#fff" stroke-width="1.2" fill="none"/>` : `<text x="12" y="${y + 8.6}" font-size="6" text-anchor="middle" fill="#fff">${i + 1}</text>`}<text x="20" y="${y + 10}" font-size="8.5" font-weight="600" fill="#e8eaec">${t}</text>`;
+      }).join("")}`;
+    } else if (k === "uk") {
+      s = `<rect width="108" height="72" fill="#1f2326"/><rect x="24" y="16" width="60" height="20" fill="#3b6fd6"/><rect x="24" y="36" width="60" height="20" fill="#f6d84a"/>`;
+    }
+    return `<svg viewBox="0 0 108 72" aria-hidden="true">${s}</svg>`;
+  },
+
+  _wnGuide(page) {
+    return page ? `<a class="wngd" href="${DOCS}${page}" target="_blank" rel="noopener" title="Read more in the guide" aria-label="Read more in the guide"><ha-icon icon="mdi:arrow-right"></ha-icon></a>` : "";
+  },
+
+  _wnBody(it) {
+    const link = it[5] ? `<button class="link wnlk" data-act="wngo" data-tool="${it[5].tool}">${it[5].t} →</button>` : "";
+    return `<p>${esc(it[3])}</p><p class="wnact"><ha-icon icon="mdi:account-check-outline"></ha-icon><span>${esc(it[4])}</span></p>${link}${this._wnGuide(it[6])}`;
+  },
+
+  _wnHtml() {
+    const s = this.s;
+    if (!s.wn) return "";
+    const hero = (cls) => `<div class="wnhero ${cls}"><div class="wnname">${dfName()}</div><div class="wnver">${QG_NEWS}</div><div class="wntag">${esc(WN.tag)}</div>${cls === "wnbig" ? `<div class="wnsub">${esc(WN.sub)}</div>` : ""}</div>`;
+    const notes = `<a class="wnnotes" href="${DOCS}${WN.notes}" target="_blank" rel="noopener">View full release notes</a>`;
+    const imp = (it) => `<div class="wnimp"><b>${esc(it[0])}</b><span>${esc(it[1])}</span>${this._wnGuide(it[2])}</div>`;
+    const fix = (t) => `<div class="wnfix"><ha-icon icon="mdi:check"></ha-icon><span>${esc(t)}</span></div>`;
+    if (s.wn === "first") {
+      const item = (it) => `<div class="wnit"><div class="wnpic">${this._wnPic(it[0])}</div><div class="wnbd"><b>${esc(it[2])}</b>${this._wnBody(it)}</div></div>`;
+      return `<div class="modal wnm"><div class="wnbox" role="dialog" aria-modal="true" aria-label="What's new">
+        <div class="wntop"><span>What's new</span><button class="iconbtn" data-act="wnx" aria-label="Close" title="Close">${SVG.close}</button></div>
+        ${hero("wnbig")}
+        <div class="wnscroll" id="wnscroll"><h3>New</h3>${WN.news.map(item).join("")}<h3>Improved</h3>${WN.improved.map(imp).join("")}<h3>Fixed</h3>${WN.fixed.map(fix).join("")}</div>
+        <button class="wnmore" data-act="wnmore" aria-label="Scroll down" title="More below"><ha-icon icon="mdi:arrow-down"></ha-icon></button>
+        <div class="wnfoot"><span class="wnfl">${notes}<small>You can open What's New again any time from the gear menu (Settings &amp; tools) in the Floorplan Editor.</small></span><button class="btn primary" data-act="wnx">Got it</button></div>
+      </div></div>`;
+    }
+    const sec = s.wnSec || { n: true };
+    const head = (k, t, n) => `<button class="wnsh" data-act="wnsec" data-k="${k}" aria-expanded="${!!sec[k]}"><b>${t}</b><small>${n}</small><span class="${sec[k] ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>`;
+    const open = s.wnOpen == null ? 0 : s.wnOpen;
+    const card = (it, i) => {
+      const o = i === open, ic = it[0] === "uk" ? `<span class="wnico wnuk"><i></i><i></i></span>` : `<span class="wnico"><ha-icon icon="${it[1]}"></ha-icon></span>`;
+      return `<div class="wncard${o ? " open" : ""}"><button class="wnrow" data-act="wnitem" data-i="${i}" aria-expanded="${o}">${ic}<b>${esc(it[2])}</b><span class="${o ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>${o ? `<div class="wncb">${this._wnBody(it)}</div>` : ""}</div>`;
+    };
+    return `<div class="shbox qg qgnews" id="qgbox"><div class="shhd" data-shgrip="1" title="Drag to move this window"><span class="shgr" aria-hidden="true">⋮⋮</span><span class="asi"><ha-icon icon="mdi:creation"></ha-icon></span><span class="ast"><b>What's New</b><small>${dfName()} ${QG_NEWS}</small></span><button class="iconbtn qgx" data-act="wnx" aria-label="Close" title="Close">${SVG.close}</button></div>
+      ${hero("wnmini")}
+      ${head("n", "New", `${WN.news.length} features`)}${sec.n ? `<div class="wnlist">${WN.news.map(card).join("")}</div>` : ""}
+      ${head("i", "Improved", `${WN.improved.length} items`)}${sec.i ? `<div class="wnlist">${WN.improved.map(imp).join("")}</div>` : ""}
+      ${head("f", "Fixed", `${WN.fixed.length} items`)}${sec.f ? `<div class="wnlist">${WN.fixed.map(fix).join("")}</div>` : ""}
+      <div class="wnfoot wnfm">${notes}</div></div>`;
+  },
+
+  _wnBind() {
+    const sc = this.shadowRoot && this.shadowRoot.getElementById("wnscroll");
+    if (!sc) return;
+    const box = sc.closest(".wnbox");
+    const upd = () => box.classList.toggle("end", sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 8);
+    sc.onscroll = upd;
+    upd();
+  },
+});
 Object.assign(DeviceFloorplanPanel.prototype, {
 
   _nightOn() {
@@ -3443,6 +5730,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (s.roomHl) out.add(s.roomHl);
       if (this._hovRoom) out.add(this._hovRoom);
       return out;
+    }
+    if (s.tool === "place" && s.sel && this.work) {
+      if (s.inspRoom && s.inspRoom.sel === s.sel) out.add(s.inspRoom.aid);
+      if (this.work.positions[s.sel] && this._isOpen("pos")) {
+        const r = this._spotRoom(s.sel);
+        if (r) out.add(r);
+      }
     }
     if (s.tool !== "place" || s.groupBy !== "room") return out;
     for (const [k, v] of Object.entries(s.collapsed || {})) if (k.startsWith("room:") && v === false) out.add(k.slice(5));
@@ -3471,11 +5765,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _workSvg() {
     let out = this._lightSvg();
-    if (this.work && this.s.tool === "place" && !this.s.shapeEdit && this.s.layers.roomshapes !== false && this._layer("rooms") !== "off") {
+    if (this.work && (this.s.tool === "place" || this.s.tool === "doors") && !this.s.shapeEdit && this.s.layers.roomshapes !== false && this._layer("rooms") !== "off") {
       const hl = this._hlRooms();
       for (const [aid, sp0] of Object.entries(this.work.shapes || {})) {
         const c = this._roomCol(aid);
-        const pts = sp0.map((p) => `${p[0] * 10},${p[1] * 10}`).join(" ");
+        const pts = (dfFlatShape(sp0, this._ratio()) || []).map((p) => `${p[0] * 10},${p[1] * 10}`).join(" ");
         out += hl.has(aid)
           ? `<polygon points="${pts}" fill="${c}" fill-opacity=".25" stroke="${c}" stroke-opacity=".95" stroke-width="3" vector-effect="non-scaling-stroke"/>`
           : `<polygon points="${pts}" fill="${c}" fill-opacity=".08" stroke="${c}" stroke-opacity=".85" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`;
@@ -3485,7 +5779,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _svgOverlay() {
-    const parts = [this._nightOn() ? "" : this._workSvg()];
+    const parts = [this._nightOn() ? "" : this._workSvg(), this._dwSvg()];
     const lr = this._layer("refs");
     if (this.work && lr !== "off") {
       this.work.refs.forEach((r, i) => {
@@ -3497,14 +5791,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const b = this.s.m2 || this.s.mh || this.s.m1;
       parts.push(`<line id="mline" x1="${this.s.m1.x * 10}" y1="${this.s.m1.y * 10}" x2="${b.x * 10}" y2="${b.y * 10}" stroke="#c2410c" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`);
     }
-    if (this.work && ((this.s.tool === "rooms" && this.s.layers.roomshapes !== false) || this.s.shapeEdit)) {
+    if (this.work && this.s.tool === "rooms" && (this.s.layers.roomshapes !== false || this.s.shapeEdit)) {
       const hl = this.s.shapeEdit ? new Set() : this._hlRooms();
       for (const [aid, sp0] of Object.entries(this.work.shapes || {})) {
         if (aid === this.s.shapeEdit) continue;
         const c = this._roomCol(aid);
         const on = hl.has(aid);
         const fo = !hl.size ? ".38" : on ? ".55" : ".14";
-        parts.push(`<polygon points="${sp0.map((p) => `${p[0] * 10},${p[1] * 10}`).join(" ")}" fill="${c}" fill-opacity="${fo}" stroke="${c}" stroke-width="${on ? 3 : 1.5}" vector-effect="non-scaling-stroke"/>`);
+        parts.push(`<polygon points="${(dfFlatShape(sp0, this._ratio()) || []).map((p) => `${p[0] * 10},${p[1] * 10}`).join(" ")}" fill="${c}" fill-opacity="${fo}" stroke="${c}" stroke-width="${on ? 3 : 1.5}" vector-effect="non-scaling-stroke"/>`);
       }
     }
     if (this.work && this.s.tool === "rooms" && !this.s.shapeEdit) {
@@ -3514,13 +5808,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         for (const st of this._glueState().strips || []) parts.push(`<polygon class="glstrip ${this.s.glueFocus === st.key ? "focus" : ""}" points="${st.pts.map((q) => `${q[0] * 10},${q[1] * 10}`).join(" ")}" vector-effect="non-scaling-stroke"/>`);
       }
     }
-    if (this.work && this.s.shapeEdit && (this.work.shapes || {})[this.s.shapeEdit]) {
+    if (this.work && this.s.tool === "rooms" && this.s.shapeEdit && (this.work.shapes || {})[this.s.shapeEdit]) {
       const sp = this.work.shapes[this.s.shapeEdit];
-      const pts = sp.map((p) => `${p[0] * 10},${p[1] * 10}`).join(" ");
+      const R = this._ratio();
+      const pts = (dfFlatShape(sp, R) || []).map((p) => `${p[0] * 10},${p[1] * 10}`).join(" ");
       parts.push(`<polygon points="${pts}" fill="rgba(255,255,255,.28)" stroke="none"/>`);
       sp.forEach((p, i) => {
         const q = sp[(i + 1) % sp.length];
-        parts.push(`<line x1="${p[0] * 10}" y1="${p[1] * 10}" x2="${q[0] * 10}" y2="${q[1] * 10}" stroke="#b3261e" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
+        const side = [[p[0], p[1]], ...(Number(p[3]) ? dfArcPts([p[0], p[1] / R], [q[0], q[1] / R], Number(p[3])).map((v) => [v[0], v[1] * R]) : []), [q[0], q[1]]];
+        parts.push(`<polyline points="${side.map((v) => `${v[0] * 10},${v[1] * 10}`).join(" ")}" fill="none" stroke="#b3261e" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
         parts.push(`<line class="she" data-she="${i}" style="cursor:${Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? "ns-resize" : "ew-resize"}" x1="${p[0] * 10}" y1="${p[1] * 10}" x2="${q[0] * 10}" y2="${q[1] * 10}" stroke="transparent" stroke-width="14" vector-effect="non-scaling-stroke"><title>Drag to move this wall</title></line>`);
       });
     }
@@ -3530,14 +5826,28 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const q = this.work.positions[m];
       if (q) parts.push(`<line x1="${phSel.x * 10}" y1="${phSel.y * 10}" x2="${q.x * 10}" y2="${q.y * 10}" stroke="var(--primary-text-color)" stroke-width="1.4" stroke-dasharray="4 4" opacity=".7" vector-effect="non-scaling-stroke"/>`);
     }
-    if (sel && this.s.sel) {
-      const devId = sel.of || this.s.sel;
-      const dp = this.work.positions[devId];
-      if (dp) for (const k of this._splitSpots(devId)) {
+    const ctrl0 = sel && this.s.sel ? sel.of || this.s.sel : null;
+    const ctrl = ctrl0;
+    if (ctrl && this.work.positions[ctrl]) {
+      const dp = this.work.positions[ctrl];
+      const one = sel && sel.of ? this.s.sel : null;
+      for (const k of this._splitSpots(ctrl)) {
         const q = this.work.positions[k];
-        parts.push(`<line x1="${dp.x * 10}" y1="${dp.y * 10}" x2="${q.x * 10}" y2="${q.y * 10}" stroke="var(--df-primary)" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>`);
+        const strong = !one || one === k;
+        const xy = `x1="${dp.x * 10}" y1="${dp.y * 10}" x2="${q.x * 10}" y2="${q.y * 10}"`;
+        parts.push(`<line ${xy} stroke="#fff" stroke-opacity="${strong ? 0.7 : 0.3}" stroke-width="${strong ? 4.5 : 3.5}" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`);
+        parts.push(`<line ${xy} stroke="var(--df-parts)" stroke-opacity="${strong ? 1 : 0.4}" stroke-width="${strong ? 2.2 : 1.5}" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`);
       }
     }
+    { const lp = sel && this.s.sel && this._isLight(this.s.sel) ? this.work.positions[this._lightLead(this.s.sel)] : null, ll = lp && lp.light;
+      if (ll && !lp.of && Number.isFinite(ll.cx) && Number.isFinite(ll.cy)) parts.push(`<line x1="${lp.x * 10}" y1="${lp.y * 10}" x2="${ll.cx * 10}" y2="${ll.cy * 10}" stroke="#9e9e9e" stroke-width="2.2" stroke-dasharray="0.1 5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`); }
+    const selD = this.s.sel && this.byId.get(this.s.sel);
+    if (sel && selD) for (const o of selD.placed_twice_with || []) {
+      const q = this.work.positions[o];
+      if (q) parts.push(`<line x1="${sel.x * 10}" y1="${sel.y * 10}" x2="${q.x * 10}" y2="${q.y * 10}" stroke="#9e9e9e" stroke-width="2.2" stroke-dasharray="0.1 5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`);
+    }
+    const selB = this.s.sel && this._bondOf(this.s.sel);
+    if (sel && selB) for (const m of selB[1]) { const q = m !== this.s.sel && this.work.positions[m]; if (q && q.box) parts.push(`<line x1="${sel.x * 10}" y1="${sel.y * 10}" x2="${q.box.x * 10}" y2="${q.box.y * 10}" stroke="var(--df-primary)" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>`); }
     if (sel && sel.box) parts.push(`<line x1="${sel.x * 10}" y1="${sel.y * 10}" x2="${sel.box.x * 10}" y2="${sel.box.y * 10}" stroke="var(--df-primary)" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>`);
     if (this._fanLines) for (const l of this._fanLines) parts.push(`<line x1="${l[0] * 10}" y1="${l[1] * 10}" x2="${l[2] * 10}" y2="${l[3] * 10}" stroke="var(--df-primary)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`);
     return parts.join("");
@@ -3558,9 +5868,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _visibleMarkers() {
     const out = [];
     if (!this.work) return out;
+    const dwKeys = this.s.tool === "doors" ? new Set(this._dwDevices().map((x) => x.key)) : null;
     for (const [id, pos] of Object.entries(this.work.positions)) {
       const d = this.byId.get(id);
       if (!d || this.skipped.has(id) || this._bondLeader(id) !== id) continue;
+      if (dwKeys && !dwKeys.has(id)) continue;
       const st = pos.approx ? "approx" : "placed";
       const b = this._bondOf(id);
       if (this.s.layers.bonds === false && (b || (d.parts && d.parts.length)) && !(b ? b[1].includes(this.s.sel) : this.s.sel === id)) continue;
@@ -3573,7 +5885,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _dimMarkers() {
-    if (!this.work || !this._filtering() || this.s.layers.others === false) return [];
+    if (!this.work || !this._filtering() || this.s.layers.others === false || this.s.tool === "doors") return [];
     const out = [];
     for (const [id, pos] of Object.entries(this.work.positions)) {
       const d = this.byId.get(id);
@@ -3607,12 +5919,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const lRooms = this._layer("rooms");
     const lDev = this._layer("devices");
     const lRefs = this._layer("refs");
-    if (this.work && s.shapeEdit && (this.work.shapes || {})[s.shapeEdit]) {
+    if (this.work && s.tool === "rooms" && s.shapeEdit && (this.work.shapes || {})[s.shapeEdit]) {
       const pts = this.work.shapes[s.shapeEdit];
       pts.forEach((p, i) => {
-        parts.push(`<span class="shc" data-shc="${i}" data-x="${p[0]}" data-y="${p[1]}" title="Drag to move this corner · double-click to remove it"></span>`);
+        parts.push(`<span class="shc" data-shc="${i}" data-x="${p[0]}" data-y="${p[1]}" title="Drag to move this corner. Alt: any angle. Double-click removes it"></span>`);
         const q = pts[(i + 1) % pts.length];
-        parts.push(`<span class="shp" data-shp="${i}" data-x="${(p[0] + q[0]) / 2}" data-y="${(p[1] + q[1]) / 2}" title="Add a corner here">+</span>`);
+        const m = dfSideMid(p, q, this._ratio());
+        parts.push(`<span class="shp ${Number(p[3]) ? "bent" : ""}" data-shp="${i}" data-x="${m[0]}" data-y="${m[1]}" title="Click: add a corner here · drag sideways: bend this wall (back to the line: straight)">+</span>`);
 
       });
     }
@@ -3628,7 +5941,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           this._render();
         }).catch(() => (this._eSrc = false));
       }
-      for (const [eid, [lbl, tip]] of Object.entries(EPTS)) {
+      for (const [eid, [lbl, tip]] of s.tool === "doors" ? [] : Object.entries(EPTS)) {
         const pos = this.work.anchors[eid];
         if (pos) parts.push(`<span class="pin epin ${eid === "__energy_panel" ? "" : eid === "__energy_battery" ? "bat" : "src"}" data-pin="${eid}" data-x="${pos.x}" data-y="${pos.y}" title="${esc(`${lbl}: ${tip}`)}"><ha-icon icon="${EPT_ICON[eid]}"></ha-icon></span>`);
       }
@@ -3639,7 +5952,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (aid.startsWith("__energy_")) continue;
         const a = this.areaById.get(aid);
         if (lRooms === "full" || s.placingRoom) {
-          parts.push(`<span class="pin" data-pin="${esc(aid)}" data-x="${pos.x}" data-y="${pos.y}" title="Drag into the middle of the room">${SVG.pin}${esc(a ? a.name : aid)}</span>`);
+          const selP = s.tool === "rooms" && s.roomHl === aid && !s.placingRoom && !s.shapeEdit;
+          const nm = esc(a ? a.name : aid);
+          parts.push(`<span class="pin ${selP ? "sel" : ""}" data-pin="${esc(aid)}" data-x="${pos.x}" data-y="${pos.y}" title="Drag into the centre of the room">${SVG.pin}${nm}${selP ? `<button class="pinx" data-act="pinx" data-id="${esc(aid)}" title="Take ${nm} off the plan" aria-label="Take ${nm} off the plan">×</button>` : ""}</span>`);
         } else {
           const ring = hlR.has(aid) && !(this.work.shapes || {})[aid] ? ` style="opacity:1;box-shadow:0 0 0 3px ${this._roomCol(aid)}"` : "";
           parts.push(`<span class="pin lbl fade" data-x="${pos.x}" data-y="${pos.y}"${ring}>${esc(a ? a.name : aid)}</span>`);
@@ -3649,12 +5964,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     this._foc = null;
     this._seen = { stack: false, ph: false };
     if (lDev !== "off") {
-      const fade = lDev === "full" ? "" : "fade";
+      const fade = lDev === "full" ? "" : s.tool === "doors" ? "fade dwf" : "fade";
       this._foc = fade ? null : this._focusIds();
       for (const m of this._dimMarkers()) parts.push(this._markerHtml(m.d, m.pos.x, m.pos.y, "fade"));
       for (const c of this._clusters()) {
         if (c.m.length === 1) {
-          parts.push(this._markerHtml(c.m[0].d, c.m[0].pos.x, c.m[0].pos.y, fade));
+          const full = s.tool === "doors" && [s.dwDev, s.dwHlDev].includes(c.m[0].d.id);
+          parts.push(this._markerHtml(c.m[0].d, c.m[0].pos.x, c.m[0].pos.y, full ? "" : fade));
           continue;
         }
         const front = c.m[0];
@@ -3678,9 +5994,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       for (const [id, pos] of Object.entries(this.work.positions)) {
         const d = this.byId.get(id);
         if (!pos.box || !d || this.skipped.has(id)) continue;
-        parts.push(`<button class="bx ${fade} ${s.sel === id ? "sel" : ""}" data-box="${esc(id)}" data-x="${pos.box.x}" data-y="${pos.box.y}" aria-label="${esc(`Split device: box of ${d.name}`)}" ${fade ? 'tabindex="-1"' : ""}><span class="tip">${esc(`${d.name} · box / radio`)}</span></button>`);
+        parts.push(`<button class="bx ${fade} ${s.sel === id ? "sel" : ""}" data-box="${esc(id)}" data-x="${pos.box.x}" data-y="${pos.box.y}" aria-label="${esc(this._bondOf(id) ? `${d.name}: placed apart from its bond` : `Split device: box of ${d.name}`)}" ${fade ? 'tabindex="-1"' : ""}><span class="tip">${esc(this._bondOf(id) ? `${d.name} · placed apart (Network, Health)` : `${d.name} · box / radio`)}</span></button>`);
       }
-      if (s.sel && this.work.positions[s.sel] && !fade && this._isLight(s.sel)) parts.push(this._shapeHandles(this._shape(s.sel)));
+      if (s.sel && this.work.positions[s.sel] && !fade && this._isLight(s.sel)) parts.push(this._shapeHandles(this._shape(s.sel), s.sel));
       if (s.sel && this.work.positions[s.sel] && !fade && this._climateEnt(s.sel) && this._canCool(this._climateEnt(s.sel))) {
         const c = this._air(s.sel);
         if (c.type === "cone") {
@@ -3716,11 +6032,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const { w, h } = p.touch;
         parts.push(`<span class="tza" data-x="${p.x - w / 2}" data-y="${p.y - h / 2}" data-w="${w}" data-h="${h}"></span><span class="lhd" data-th="1" data-x="${p.x + w / 2}" data-y="${p.y + h / 2}" title="Drag to size the touch area to the device drawn in your plan"></span>`);
       }
-      if (s.sel && this.work.positions[s.sel] && !fade && this._openingEnt(s.sel) && this.work.positions[s.sel].opening && this.work.positions[s.sel].opening.x1 != null) {
-        const o = this.work.positions[s.sel].opening;
-        parts.push(`<span class="ohd" data-oh="1" data-x="${o.x1}" data-y="${o.y1}" title="Drag: one end of the opening (Alt: free angle)"></span><span class="ohd" data-oh="2" data-x="${o.x2}" data-y="${o.y2}" title="Drag: the other end of the opening (Alt: free angle)"></span>`);
-      }
-      if (s.layers.phantoms !== false || String(s.sel).startsWith("ph:")) {
+      if ((s.layers.phantoms !== false || String(s.sel).startsWith("ph:")) && s.tool !== "doors") {
         for (const [pid, ph] of Object.entries(this.work.phantoms || {})) {
           if (!fade) this._seen.ph = true;
           const n = (ph.members || []).filter((m) => this.work.positions[m]).length;
@@ -3736,7 +6048,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const pb = s.placingBox ? s.placingBox.split("|") : null;
       const d = (s.placing || pb) && this.byId.get(s.placing || pb[0]);
       const name = d ? (pb ? `${d.name} · ${pb[1] || "box / radio"}` : d.name) : (this.areaById.get(s.placingRoom) || {}).name || (EPTS[s.placingRoom] || [])[0];
-      parts.push(`<span class="ghost" id="ghost" data-x="${s.hover.x}" data-y="${s.hover.y}"><span class="c"></span><span class="n">${esc(name)}</span></span>`);
+      if (s.placingRoom && !EPTS[s.placingRoom]) parts.push(`<span class="ghost gpin" id="ghost" data-x="${s.hover.x}" data-y="${s.hover.y}">${SVG.pin}${esc(name)}</span>`);
+      else parts.push(`<span class="ghost" id="ghost" data-x="${s.hover.x}" data-y="${s.hover.y}"><span class="c"></span><span class="n">${esc(name)}</span></span>`);
     }
     if (this.work && lRefs !== "off") {
       this.work.refs.forEach((r, i) => {
@@ -3757,10 +6070,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     if (s.tool === "measure" && s.m1) {
       const end = s.m2 || s.mh || s.m1;
-      parts.push(`<span class="mh" data-mh="a" data-x="${s.m1.x}" data-y="${s.m1.y}"></span>`);
-      if (s.m2) parts.push(`<span class="mh" data-mh="b" data-x="${s.m2.x}" data-y="${s.m2.y}"></span>`);
+      parts.push(`<span class="mh" data-mh="a" data-x="${s.m1.x}" data-y="${s.m1.y}" title="Drag to move this end. Alt: any angle"></span>`);
+      if (s.m2) parts.push(`<span class="mh" data-mh="b" data-x="${s.m2.x}" data-y="${s.m2.y}" title="Drag to move this end. Alt: any angle"></span>`);
       parts.push(`<div class="mbox" id="mbox" data-x="${(s.m1.x + end.x) / 2}" data-y="${(s.m1.y + end.y) / 2}">${this._mboxInner()}</div>`);
     }
+    parts.push(this._dwLayerHtml());
     parts.push(this._fxHtml());
     return parts.join("");
   },
@@ -3812,6 +6126,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return (d.entities || []).filter((e) => !e.other && ["light", "switch", "cover", "fan", "climate", "valve"].includes(e.domain));
   },
 
+  _splitMember(d) {
+    if (!d || !this.work) return false;
+    const pos = this.work.positions[d.id];
+    return !!(pos && pos.of && this.work.positions[pos.of]) || this._splitSpots(d.id).length > 0;
+  },
+
   _splitSpots(devId) {
     if (!this.work) return [];
     return Object.entries(this.work.positions).filter(([k, p]) => p.of === devId && k.startsWith("entity:")).map(([k]) => k);
@@ -3836,7 +6156,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const bname = b ? this._bondName(b) : "";
     const tip = b ? `<b>${esc(bname)}</b> · bonded${this._shortNames(names).map((n) => `<br>${esc(n)}`).join("")}` : esc(d.name) + (auto ? ` · bonded ×${auto}` : "");
     return `<button class="${cls}" data-mk="${esc(d.id)}" data-x="${x}" data-y="${y}" style="--c1:${v.c1};--c2:${v.c2 || "transparent"}" aria-label="${esc(b ? `Bonded: ${bname} (${names.join(", ")})` : d.name)}" ${fade ? 'tabindex="-1"' : ""}>
-      <span class="ring">${b && this._bondMeta(b[0]).icon ? `<ha-icon icon="${esc(this._bondMeta(b[0]).icon)}"></ha-icon>` : this._iconHtml(d)}</span>${b ? `<span class="count bondc">×${members.length}</span>` : auto ? `<span class="count bondc">×${auto}</span>` : ""}<span class="tip ${b ? "multi" : ""}">${tip}${pos && pos.approx ? " · approx" : ""}</span></button>`;
+      <span class="ring">${b && this._bondMeta(b[0]).icon ? `<ha-icon icon="${esc(this._bondMeta(b[0]).icon)}"></ha-icon>` : this._iconHtml(d)}</span>${b ? `<span class="count bondc">×${members.length}</span>` : auto ? `<span class="count bondc">×${auto}</span>` : ""}${this._splitMember(d) ? `<span class="count spl" title="Split device: one device, placed where each part acts"><ha-icon icon="mdi:source-branch"></ha-icon></span>` : ""}<span class="tip ${b ? "multi" : ""}">${tip}${pos && pos.approx ? " · approx" : ""}</span></button>`;
   },
 
   _clusterHtml(c, front, fade = "") {
@@ -3875,6 +6195,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         <button data-act="setscale">Set scale</button>${sc.x ? `<button class="lk" data-act="justmeasure">Just measure</button>` : ""}<button class="x" data-act="cancelline" title="Discard this line (Esc)" aria-label="Discard this line">✕</button>`;
     }
     const x = s.m2 ? `<button class="x" data-act="cancelline" title="Discard this line (Esc)" aria-label="Discard this line">✕</button>` : "";
+    if (!s.m2) return this._lineBoxInner(s.m1, end, !!s.mAlt);
     if (!sc.x) return `<span>${dir === "h" ? "Horizontal" : "Vertical"}${straight ? " ✓" : ""}</span>${x}`;
     const m = this._distM(s.m1, end);
     return `<b>${m.toFixed(2)} m</b>${straight ? `<span>${dir === "h" ? "horizontal ✓" : "vertical ✓"}</span>` : ""}${s.m2 ? `<button class="lk" data-act="usescale">Use as scale</button>` : ""}${x}`;
@@ -3891,26 +6212,48 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
   },
 
-  _snapPoint(a, b, shift) {
-    if (shift || !a) return b;
-    const p = this._plan();
-    const dx = ((b.x - a.x) * p.width) / 100;
-    const dy = ((b.y - a.y) * p.height) / 100;
-    const ang = Math.abs((Math.atan2(dy, dx) * 180) / Math.PI);
-    if (ang < 3 || ang > 177) return { x: b.x, y: a.y };
-    if (Math.abs(ang - 90) < 3) return { x: a.x, y: b.y };
-    return b;
+  _axisOf(a, b) {
+    const p = this._plan() || { width: 1, height: 1 };
+    const ang = Math.abs((Math.atan2(((b.y - a.y) * p.height) / 100, ((b.x - a.x) * p.width) / 100) * 180) / Math.PI);
+    return ang < OP_STRAIGHT || ang > 180 - OP_STRAIGHT ? "h" : Math.abs(ang - 90) < OP_STRAIGHT ? "v" : null;
+  },
+
+  _snapPoint(a, b, alt) {
+    if (alt || !a) return b;
+    const ax = this._axisOf(a, b);
+    return ax === "h" ? { x: b.x, y: a.y } : ax === "v" ? { x: a.x, y: b.y } : b;
+  },
+
+  _straightLine(o) {
+    const ax = this._axisOf({ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }), f = (v) => +v.toFixed(3);
+    if (ax === "h") {
+      const y = f((o.y1 + o.y2) / 2);
+      return { ...o, y1: y, y2: y };
+    }
+    if (ax === "v") {
+      const x = f((o.x1 + o.x2) / 2);
+      return { ...o, x1: x, x2: x };
+    }
+    return o;
+  },
+
+  _lineBoxInner(a, b, alt) {
+    const sc = this._scale(), m = sc.x ? this._distM(a, b) : 0, ax = this._isStraight(a, b) ? this._dirOf(a, b) : null;
+    return `${m ? `<b>${m.toFixed(2)} m</b>` : ""}${alt ? "<span>Any angle</span>" : `${ax ? `<span>${ax === "h" ? "Horizontal ✓" : "Vertical ✓"}</span>` : ""}<span class="mhint">Alt: any angle</span>`}`;
   },
 
   _footHtml() {
     const s = this.s;
-    if (s.tool !== "place" || !this.work || s.layers.legend === false) return "";
+    if (!this.work || s.layers.legend === false) return "";
+    if (s.tool === "doors") return this._dwFootHtml();
+    if (s.tool !== "place") return "";
     const cb = s.colorBy;
     const used = new Set();
     let two = false;
     let approx = false;
     let placed = false;
     let bond = false;
+    let split = false;
     for (const [id, pos] of Object.entries(this.work.positions)) {
       const d = this.byId.get(id);
       if (!d || this.skipped.has(id) || this._bondLeader(id) !== id) continue;
@@ -3918,6 +6261,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       else placed = true;
       if (d.conns[1]) two = true;
       if (this._bondOf(id) || (d.parts && d.parts.length)) bond = true;
+      if (this._splitMember(d)) split = true;
       for (const c of d.conns.slice(0, 2)) used.add(CONN[c] ? c : "other");
       if (!d.conns.length) used.add("other");
     }
@@ -3935,13 +6279,37 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (bond && s.layers.bonds !== false) mk.push(chip("bond", badge("bondc", "×2"), "Bonded"));
     if (seen.stack) mk.push(chip("stack", badge("stk", "2"), "Same spot"));
     if (seen.ph) mk.push(chip("ph", badge("phc", "2"), "Phantom"));
-    const all = out.concat(mk);
-    const open = s.legendOpen === true;
+    if (split) mk.push(chip("split", `<b class="lgbadge spl"><ha-icon icon="mdi:source-branch"></ha-icon></b>`, "Split"));
+    const all = out.concat(mk, this._lgLayerChips());
+    const open = s.legendOpen !== false;
     return `<div class="planfoot"><div class="lgcard ${open ? "open" : ""}">
       <div class="lgleft"><div class="lghd"><span class="asi"><ha-icon icon="mdi:map-legend"></ha-icon></span><b>Legend</b><button class="lginfo" data-act="mkhelp" aria-label="Understanding device markers" title="Understanding device markers">i</button>
-        ${!open && all.length ? `<div class="lgchips">${all.join("")}</div>` : ""}<span style="flex:1"></span>${all.length ? `<button class="small" data-act="lgtog" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} the legend"><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>` : `<span class="lgnone">Nothing to explain on this plan</span>`}</div>
+        <span style="flex:1"></span>${all.length ? `<button class="small" data-act="lgtog" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} the legend"><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>` : `<span class="lgnone">Nothing to explain on this plan</span>`}</div>
         ${open && all.length ? `<div class="lgchips">${all.join("")}</div>` : ""}</div>
       </div></div>`;
+  },
+
+  _lgLayerChips() {
+    const s = this.s, w = this.work || {}, out = [];
+    const chip = (k, swatch, label) => `<span class="lgchip" data-lg="ly:${k}" title="${esc(label)}">${swatch}<span class="lgl">${esc(label)}</span></span>`;
+    const roomsOn = this._layer("rooms") !== "off";
+    const dws = s.tool === "doors" && this._layer("devices") !== "off" ? this._dwDevices().map((x) => w.positions && w.positions[x.key]).filter(Boolean) : [];
+    if (dws.length) out.push(chip("devices", `<span class="lgmk"><ha-icon icon="mdi:door"></ha-icon></span>`, "Door & window devices"));
+    if (dws.some((p) => p.approx)) out.push(`<span class="lgchip" data-lg="ly:approx" title="Approximate place: DF put it next to its door or window. Refine it in Place devices."><span class="lgmk ap"></span><span class="lgl">Approximate place</span></span>`);
+    if (s.tool === "place" && s.layers.openings !== false) {
+      const seen = new Set();
+      for (const o of this._dwAll().filter((q) => this._dwDone1(q))) {
+        const mo = this._dwMove(o), key = `${o.k}:${mo}:${o.pn || 1}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(chip(`op:${key}`, opTile({ k: o.k, mo, pn: o.pn || 1, mt: o.k === "door" ? o.mt : undefined, sd: o.sd, st: {} }, 44, 20), this._dwSum(o)));
+      }
+    }
+    const dw = s.tool === "doors";
+    if ((s.tool === "place" || dw) && roomsOn && s.layers.roomshapes !== false && Object.keys(w.shapes || {}).length) out.push(chip("roomshapes", `<svg class="lgln" width="28" height="18" viewBox="0 0 28 18" aria-hidden="true"><rect x="2" y="2" width="24" height="14" fill="var(--df-sec)" fill-opacity="0.08" stroke="var(--df-sec)" stroke-opacity="0.95" stroke-width="2" stroke-dasharray="6 4"/></svg>`, "Room shapes"));
+    if ((s.tool === "rooms" || s.tool === "doors") && roomsOn && s.layers.walls === true && this._rdWallsPic()) out.push(chip("walls", `<span class="lgwall"></span>`, "Walls DF read from your plan"));
+    if (this._layer("refs") !== "off" && (w.refs || []).length) out.push(chip("refs", `<svg class="lgln" width="30" height="12" viewBox="0 0 30 12" aria-hidden="true"><path d="M5 3v6M25 3v6M5 6h20" stroke="var(--df-primary)" stroke-width="1.6" fill="none"/></svg>`, "Measurements"));
+    return out;
   },
 
   _mkDemo(build, colorBy = "conn") {
@@ -3992,6 +6360,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const ph = (n) => box(this._mkDemo(() => this._phantomHtml("demo", { name: "House power", icon: "mdi:flash", x: 50, y: 50 }, n)));
     const small = (icons, conns = ["network"], join = "") => box(this._mkDemo((dev) => icons.map((ic, i) => this._markerHtml(dev(`m${i}`, conns, { demoIcon: ic }), 50, 50)).join(join)), "few");
     const sign = (t) => `<span class="mkarr" aria-hidden="true">${t}</span>`;
+    const split = (icons) => box(this._mkDemo((dev) => {
+      icons.forEach((ic, i) => {
+        const id = `entity:demo.p${i}`;
+        this.byId.set(id, { id, name: "Part", conns: ["zigbee"], split: true, entity_id: `light.p${i}`, demoIcon: ic, parts: [] });
+        this.work.positions[id] = { x: 50, y: 50, of: "ctl" };
+      });
+      const c = dev("ctl", ["zigbee"], { name: "Controller", demoIcon: "mdi:light-switch" });
+      const line = `<svg class="mkspl" width="26" height="10" aria-hidden="true"><line x1="1" y1="5" x2="25" y2="5" stroke="var(--df-parts)" stroke-width="2" stroke-dasharray="4 3"/></svg>`;
+      const parts = `<span class="mkdemo ${icons.length > 1 ? "few" : ""}">${icons.map((_, i) => this._markerHtml(this.byId.get(`entity:demo.p${i}`), 50, 50)).join("")}</span>`;
+      return this._markerHtml(c, 50, 50) + line + parts;
+    }), "mkspl2");
     const chips = CONN_ORDER.filter((c) => CONN[c]).map((c) => `<span class="lgchip"><i style="border-color:${CONN[c].color}"></i><span class="lgl">${esc(CONN[c].label)}</span></span>`).join("");
     const row = (m, t, d, how = "", extra = "", cls = "") => `<div class="mkrow ${cls}">${m}<span class="mkt"><b>${t}</b><small>${d}</small>${how ? `<small class="mkhow">${how}</small>` : ""}${extra}</span></div>`;
     const plugs = ["mdi:power-socket-eu", "mdi:power-socket-eu", "mdi:power-socket-eu"];
@@ -4000,7 +6379,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const connRow = row(one(["network"], "mdi:router-wireless"), "Connection type", `The ring colour shows how the device connects.${isSt ? " Switch Colour by to Connection to colour the rings this way." : ""}`, "", `<span class="lgchips">${chips}</span>`);
     const statusRow = row(one(["network"], "mdi:router-wireless", {}, false, "status"), "Status", `The ring colour shows if the position is confirmed or still approximate.${isSt ? "" : " Switch Colour by to Status to colour the rings this way."}`, "", `<span class="lgchips">${stChips}</span>`);
     return `<div class="modal" data-act="modalbg"><div class="dialog stickyacts mkhelp" role="dialog" aria-modal="true" aria-label="Understanding device markers">
-      <div class="inchd"><span class="asi big"><ha-icon icon="mdi:information-outline"></ha-icon></span><span class="ast"><h2>Understanding device markers</h2><small>A visual guide to your floorplan</small></span><button class="small" data-act="dlgx" aria-label="Close">✕</button></div>
+      <div class="inchd"><span class="asi big"><ha-icon icon="mdi:map-legend"></ha-icon></span><span class="ast"><h2>Understanding device markers</h2><small>A visual guide to your floorplan</small></span><button class="small" data-act="dlgx" aria-label="Close">✕</button></div>
       <div class="mkgrp mkapp"><div class="ash">Marker appearance</div>
       ${this.s.colorBy === "status" ? statusRow + connRow : connRow + statusRow}
       ${row(one(["matter", "network"], "mdi:lightbulb"), "Two connections", "Two rings: the device uses two connections, e.g. a Matter device that also runs on Wi-Fi.")}
@@ -4009,23 +6388,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <div class="mkgrp mkrel"><div class="ash">Device relationships</div>
       ${row(`<span class="mkpair">${small(["mdi:lightbulb", "mdi:lightbulb", "mdi:lightbulb"], ["zigbee"])}${sign("→")}${bond(3)}</span>`, "Bonded devices", "Several devices or sensors representing one device on the plan, shown as one marker. E.g. three bulbs of one ceiling lamp, or a 3D printer with its filament unit.", "To create one, drag a device onto another (2 or more).")}
       ${row(`<span class="mkpair">${stack(["mdi:hub", "mdi:router-wireless", "mdi:switch"])}${sign("⇄")}${small(["mdi:hub", "mdi:router-wireless", "mdi:switch"])}</span>`, "Same spot (stacked devices)", "Separate devices placed on the same spot; they stay separate. E.g. a hub and a router on one shelf. Click to fan them out.", "Happens when you drop a device on another and choose Keep separate.")}
+      ${row(`<span class="mkpair">${split(["mdi:lightbulb"])}</span>`, "Split device: one part", "A switch or relay that controls a light or shutter located elsewhere. Place the controller and the part where each one is; the dashed line shows while one of them is selected.", "To create one: in the device's Advanced section, choose Place a part elsewhere.")}
+      ${row(`<span class="mkpair">${split(["mdi:lightbulb", "mdi:lightbulb", "mdi:window-shutter"])}</span>`, "Split device: several parts", "A controller with several parts that aren't separate devices in Home Assistant, e.g. a relay box for lights and shutters. Place each part where it acts; parts that aren't placed don't light up the plan.", "To create one: open the device's Device parts section and place each part where it acts.")}
       ${row(`<span class="mkpair">${small(plugs, ["zigbee"], sign("+"))}${sign("=")}<span class="mkphv">${ph(3)}<small>1.2 kW</small></span></span>`, "Phantom", "A marker you add that combines several devices into one value. E.g. “House power”: the sum of all plugs, or the average of three temperature sensors.", "Add one with the ghost button on the plan. The devices stay where they are.")}</div>
       <div class="acts"><button class="btn" data-act="dlgx">Close</button></div>
     </div></div>`;
-  },
-
-  _shapeBoxHtml() {
-    const aid = this.s.shapeEdit;
-    if (!aid || !this.work || !(this.work.shapes || {})[aid]) return "";
-    const a = this.areaById.get(aid);
-    const anc = (this.work.anchors || {})[aid];
-    const where = this.s.shapeBox ? `left:${this.s.shapeBox.x}px;top:${this.s.shapeBox.y}px` : anc && anc.x < 50 ? "right:12px;top:60px" : "left:12px;top:12px";
-    const open = this.s.shConn ?? lsGet("shConn", null) ?? !lsGet("shConnSeen", false);
-    const chip = (icon, t, tip) => `<span class="shchip" title="${tip}"><ha-icon icon="${icon}"></ha-icon>${t}</span>`;
-    return `<div class="shbox" id="shbox" style="${where}"><div class="shhd" data-shgrip="1" title="Drag to move this panel"><span class="shgr" aria-hidden="true">⋮⋮</span><span class="asi"><ha-icon icon="mdi:vector-polygon"></ha-icon></span><span class="ast"><b>${esc(a ? a.name : aid)}</b><small>Room shape</small></span></div>
-      <div class="shgest">${chip("mdi:arrow-all", "Corner", "Drag a corner to move it")}${chip("mdi:arrow-expand-vertical", "Wall", "Drag a wall to move it")}${chip("mdi:plus-circle-outline", "Add", "Click + on a wall to add a corner")}${chip("mdi:minus-circle-outline", "Double-click", "Double-click a corner to remove it")}${chip("mdi:angle-acute", "Alt = free angle", "Edges snap straight; hold Alt for a free angle")}</div>
-      <div class="aisec shconn"><button class="aisech" data-act="shconn" aria-expanded="${open}"><ha-icon icon="mdi:link-variant"></ha-icon><span class="ast"><b>Room connections</b><small>Open spaces, doorways and walls</small></span><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>${open ? this._connGuideHtml(true) : ""}</div>
-      <div class="shacts"><button class="btn" data-act="shapereset" title="Back to a rectangle around the room's pin"><ha-icon icon="mdi:restore"></ha-icon>Reset</button><button class="btn danger" data-act="shapedel" title="Remove this room's shape"><ha-icon icon="mdi:trash-can-outline"></ha-icon>Remove</button><span style="flex:1"></span><button class="btn primary" data-act="shapedone">Done</button></div></div>`;
   },
 
   _shapeRect(aid) {
@@ -4039,15 +6406,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const n = pts.length;
     const prev = pts[(i - 1 + n) % n];
     const next = pts[(i + 1) % n];
-    const vpW = this._vpW || 800;
-    const vpH = this._vpH || 500;
-    const z = this.s.z || 1;
-    const tol = 9;
     let { x, y } = p;
     let snapped = false;
     for (const q of [prev, next]) {
-      if (Math.abs((x - q[0]) * vpW * z) / 100 < tol) { x = q[0]; snapped = true; }
-      if (Math.abs((y - q[1]) * vpH * z) / 100 < tol) { y = q[1]; snapped = true; }
+      const ax = this._axisOf({ x: q[0], y: q[1] }, { x, y });
+      if (ax === "h") { y = q[1]; snapped = true; }
+      if (ax === "v") { x = q[0]; snapped = true; }
     }
     this._shSnapped = snapped;
     return { x, y };
@@ -4094,12 +6458,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (window.__dfcPic) window.__dfcPic.sizeFlow(this.shadowRoot);
+    this._rdWarm();
     const zl = this.shadowRoot.getElementById("zl");
     if (zl) zl.textContent = `${Math.round((this.s.g || 1) * z * 100)}%`;
     const cr = this._vp.parentElement.getBoundingClientRect();
     const vr = { left: Math.max(r.left, cr.left), right: Math.min(r.right, cr.right), top: Math.max(r.top, cr.top), bottom: Math.min(r.bottom, cr.bottom) };
-    for (const id of ["mbox", "refpop"]) {
-      const el = this.shadowRoot.getElementById(id);
+    for (const el of [...["mbox", "refpop"].map((id) => this.shadowRoot.getElementById(id)), ...this.shadowRoot.querySelectorAll("#layer [data-keep]")]) {
       if (!el) continue;
       el.style.marginLeft = "0px";
       el.style.marginTop = "0px";
@@ -4208,6 +6572,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     let det = "";
     if (this.s.tool === "rooms") inner = this._roomsSideHtml();
     else if (this.s.tool === "measure" && this._imageType() !== "angled") inner = this._measureSideHtml();
+    else if (this.s.tool === "doors") {
+      inner = this._dwSideHtml();
+      det = this.s.dwNew ? this._dwNewCardHtml() : String(this.s.sel || "").startsWith("op:") ? this._dwCardHtml(this.s.sel.slice(3)) : "";
+    }
     else {
       inner = this._devicesSideHtml();
       det = this._detailsHtml();
@@ -4225,15 +6593,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       : '<svg viewBox="0 0 44 32" class="mmini"><rect x="8" y="5" width="28" height="22" rx="3"/><path d="M22 1v30"/><circle cx="22" cy="2.6" r="2.4"/><circle cx="22" cy="29.4" r="2.4"/></svg>';
     const row = (dir, label) => {
       const i = refs.findIndex((r) => r.dir === dir);
-      if (i < 0) return `<div class="mcard unset"><span class="mic">${mini(dir)}</span><span class="mtx"><small>${label}</small><span class="mnot">Not set · draw one on the plan</span></span></div>`;
+      if (i < 0) return `<div class="mcard unset"><span class="mic">${mini(dir)}</span><span class="mtx"><small>${label}</small><span class="mnot">Not set</span></span></div>`;
       return `<div class="mcard" data-refrow="${i}"><span class="mic">${mini(dir)}</span><span class="mtx"><small>${label}</small><b>${refs[i].length.toFixed(2)} m</b></span>
         <button class="small" data-act="refedit" data-i="${i}" title="Change length" aria-label="Change ${label.toLowerCase()} length">${SVG.edit}</button>
         <button class="small" data-act="refdel" data-i="${i}" title="Delete" aria-label="Delete ${label.toLowerCase()} measurement">${SVG.trash}</button></div>`;
     };
-    let warn = "";
+    let diffRow = "";
     if (sc.h && sc.v) {
-      const diff = Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2);
-      if (diff > 0.05) warn = "";
+      const pc = Math.round((Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2)) * 100);
+      diffRow = `<div class="mdiff ${pc > 5 ? "over" : ""}"><span>Scale difference</span><b>${pc}%</b>${this._tip("scalediff", ["Scale difference", pc ? `Your horizontal and vertical scales differ by ${pc}%. DF already accounts for this in its calculations.` : "Your horizontal and vertical scales agree."])}</div>`;
     }
     const plan = this._plan();
     const src = this._imgSrc(plan);
@@ -4243,8 +6611,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const done = refs.length === 2;
     return `<aside class="side" aria-label="Measurements"><div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:ruler"></ha-icon></span><h2>Measurements</h2>${this._tip("measure")}<span style="flex:1"></span><span class="mcount ${done ? "ok" : ""}">${refs.length}/2</span></div>
-        <div class="shstat">${this._scaleStat()}</div></div>
-      <div class="mlist">${row("h", "Horizontal")}${row("v", "Vertical")}${warn}${dims}</div></aside>`;
+        ${this._scaleStat() ? `<div class="shstat">${this._scaleStat()}</div>` : ""}</div>
+      <div class="mlist">${row("h", "Horizontal")}${row("v", "Vertical")}${diffRow}${dims}</div></aside>`;
   },
 
   _roomsSideHtml() {
@@ -4271,28 +6639,36 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       rc.set(d.area_id, c);
     }
     const devOn = s.layers.roomdev === true;
+    const unsure = (this.work.reader || {}).unsure || {};
+    const isNone = (r) => !!r.pos && !shapes[r.area_id] && ((this.work.reader || {}).none || []).includes(r.area_id);
+    const isUnsure = (r) => !!r.pos && !!shapes[r.area_id] && !!unsure[r.area_id] && this._rdAsRead(r.area_id);
     const roomRow = (r) => {
       const on = !!r.pos;
       const active = s.placingRoom === r.area_id;
       const shp = !!shapes[r.area_id];
-      const state = on ? "On plan" : active ? "Click on the plan" : r.mate ? `On ${esc(r.mate)}` : "Drag to the plan";
+      const m2 = shp ? this._roomM2(r.area_id) : "";
+      const none = isNone(r);
+      const uns = isUnsure(r) ? unsure[r.area_id] : null;
+      const why = !uns ? "" : uns[0] === "outside" ? "Mostly outside the walls, so its border is a guess." : `One open space with ${esc(uns.slice(1).map((k) => this._areaName(k)).join(", "))}: the border between them is a guess.`;
+      const state = on ? (shp ? `${uns ? "Check the shape" : "On plan"}${m2 ? ` · ${m2}` : ""}${!uns && this._rdAsRead(r.area_id) ? " · Auto-Shape" : ""}` : none ? "No shape found" : "✓ Pin placed") : active ? "Click on the plan" : r.mate ? `On ${esc(r.mate)}` : "Not placed";
       const c = rc.get(r.area_id);
-      const cnt = !devOn ? "" : c && (c.left || c.placed || c.skipped) ? ` · ${this._cntHtml(c.left, c.placed, c.skipped, true)}` : r.count ? "" : " · no devices yet";
+      const cnt = !devOn ? "" : c && (c.left || c.placed || c.skipped) ? `<span class="rdot">${this._cntHtml(c.left, c.placed, c.skipped, true)}</span>` : r.count ? "" : `<span class="rdot">no devices yet</span>`;
       const hl = s.roomHl === r.area_id;
       const menu = s.rmenu === r.area_id ? `<div class="lmenu" role="menu">
-          ${on ? `<button role="menuitem" data-act="unpin" data-id="${esc(r.area_id)}"><ha-icon icon="mdi:map-marker-remove-outline"></ha-icon>Take the pin off the plan…</button>` : ""}
-          ${shp ? `<button role="menuitem" data-act="rshapedel" data-id="${esc(r.area_id)}"><ha-icon icon="mdi:vector-polygon"></ha-icon>Remove the shape…</button>` : ""}</div>` : "";
+          ${on ? `<button role="menuitem" data-act="unpin" data-id="${esc(r.area_id)}"><ha-icon icon="mdi:map-marker-remove-outline"></ha-icon>Remove ${esc(r.name)} from the plan</button>` : ""}
+          ${shp ? `<button role="menuitem" data-act="rshapedel" data-id="${esc(r.area_id)}"><ha-icon icon="mdi:vector-polygon"></ha-icon>Remove the shape</button>` : ""}</div>` : "";
       return `<div class="row rroom ${on ? "done" : "todo"} ${active || hl ? "sel" : ""}" draggable="true" data-room="${esc(r.area_id)}">
         <span class="grip" aria-hidden="true"><ha-icon icon="mdi:drag-vertical"></ha-icon></span>
         <button class="main" data-act="${on ? "roomhl" : "pickroom"}" data-id="${esc(r.area_id)}" title="${esc(on ? `${r.name}: show it on the plan` : r.name)}" ${on ? `aria-pressed="${hl}"` : ""}>${tile(r)}
-          <span class="rtxt"><span class="rname wrap">${esc(r.name)}</span><span class="rmeta">${r.away ? `On ${esc(r.away)} in Home Assistant · ` : ""}<span class="${on ? "okt" : ""}">${state}</span>${cnt}</span></span></button>
-        ${on ? `<button class="shchip ${shp ? "done" : ""} ${s.shapeEdit === r.area_id ? "act" : ""}" data-act="shapeedit" data-id="${esc(r.area_id)}" title="${shp ? "Edit the room's shape" : "Draw the room's shape: its lights stay inside"}" aria-label="${shp ? "Edit" : "Draw"} the shape of ${esc(r.name)}"><ha-icon icon="mdi:vector-polygon"></ha-icon>${shp ? "✓" : ""}</button>` : ""}
+          <span class="rtxt"><span class="rname wrap">${esc(r.name)}</span><span class="rmeta rmw">${r.away ? `<span>On ${esc(r.away)} in Home Assistant</span>` : ""}<span class="${r.away ? "rdot " : ""}${on ? (shp ? (uns ? "chkt" : "okt") : none ? "nonet" : "okt") : ""}">${state}</span>${cnt}</span>${why ? `<span class="rwhy">${why}</span>` : ""}</span></button>
+        ${on && (shp || none) ? `<button class="shchip ${shp ? "done" : "todo"} ${s.shapeEdit === r.area_id ? "act" : ""}" data-act="shapeedit" data-id="${esc(r.area_id)}" title="${shp ? "Edit the room's shape" : "Draw the room's shape: its lights stay inside"}" aria-label="${shp ? "Edit" : "Draw"} the shape of ${esc(r.name)}"><ha-icon icon="mdi:vector-polygon"></ha-icon>${shp ? "✓" : "Draw shape"}</button>` : ""}
         <button class="small eyeon" data-act="ignore" data-id="${esc(r.area_id)}" title="Hide: not on this plan" aria-label="Hide ${esc(r.name)}: not on this plan">${SVG.eye}</button>
         ${on || shp ? `<span class="lmwrap"><button class="small" data-act="rmenu" data-id="${esc(r.area_id)}" aria-label="More for ${esc(r.name)}" aria-expanded="${s.rmenu === r.area_id}">⋮</button>${menu}</span>` : `<span class="lmwrap nomenu" aria-hidden="true"></span>`}</div>`;
     };
     const hiddenRow = (r) => `<div class="row rroom done faded"><span class="grip"></span><span class="main" style="cursor:default">${tile(r)}<span class="rtxt"><span class="rname wrap">${esc(r.name)}</span><span class="rmeta">hidden · its ${r.count} device${r.count === 1 ? "" : "s"} are out of the list</span></span></span>
         <button class="small rtxtbtn" data-act="unignore" data-id="${esc(r.area_id)}" title="Show it on this plan again">Show</button></div>`;
-    const sorted = rooms.slice().sort((a, b) => (a.pos || a.mate ? 1 : 0) - (b.pos || b.mate ? 1 : 0) || a.name.localeCompare(b.name));
+    const rank = (r) => (!(r.pos || r.mate) ? 2 : isNone(r) ? 1 : isUnsure(r) ? 0 : 3);
+    const sorted = rooms.slice().sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
     const grp = (key, icon, name, sub, rowsHtml) => {
       const open = s.collapsed[key] === false;
       return `<div class="grp sec">${this._gheadHtml(key, open, { icon: `<span class="gico"><ha-icon icon="${icon}"></ha-icon></span>`, name, sub })}${open ? rowsHtml() : ""}</div>`;
@@ -4305,18 +6681,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     let glue = "";
     if (s.glued && s.glueLog) glue = `<div class="gluebox"><b>Glued</b>${s.glueLog.map((x) => `<span>· ${howTxt(x)}</span>`).join("")}<span>Gaps (walls) stayed as they were. Check the plan, then Looks good or Undo (top).</span></div>`;
     else if (gs.moved) glue = `<div class="gluebox"><b>Glue Rooms ${this._tip("glue")}</b>${gs.pairs.map((x) => `<button class="link gluepair" data-act="gluefocus" data-k="${esc(`${x.a}|${x.b}`)}">· ${howTxt(x)}</button>`).join("")}</div>`;
-    else if (nShapes > 1) glue = `<div class="shstat">${this._stat("ok", "All overlapping rooms are glued")}</div>`;
+    else if (nShapes > 1 && this._ownShapes()) glue = `<div class="shstat">${this._stat("ok", "All overlapping rooms are glued")}</div>`;
     const mates = this._levelMates(this._plan());
     const lvl = scope === "with devices" && (this.floors || []).length && this._plan().kind === "floor" ? `<p class="lvlhint">Showing all rooms. Link this plan to a Home Assistant floor (⋮ → Floor) to see only its rooms.</p>` : "";
+    const placedN = allRooms.filter((r) => r.pos).length, shapedN = allRooms.filter((r) => r.pos && shapes[r.area_id]).length;
+    const pcR = (v) => (placedN + left ? (v / (placedN + left)) * 100 : 0);
     const head = `<div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:view-grid-outline"></ha-icon></span><h2>Rooms ${scope}</h2>${this._tip("rooms", mates.length ? ["Rooms", `${TIP_TEXT.rooms[1]} Rooms already on ${mates.map((p) => p.name).join(", ")} are marked; drag one here too if it is on both.`] : null)}</div>
-        <div class="prog"><span class="${left ? "rem" : "ok"}">${left ? `${left} to place` : "✓ All placed"}</span><span class="cnt2">${allRooms.length} room${allRooms.length === 1 ? "" : "s"}</span></div>${glue}${lvl}
-        <label class="incsw roomdevsw"><ha-icon icon="mdi:map-marker-outline"></ha-icon><span class="ist"><b>Show devices</b><small>Markers and placement counts</small></span><input type="checkbox" role="switch" data-act="roomdev" ${devOn ? "checked" : ""}><span class="swt" aria-hidden="true"></span></label></div>`;
+        <div class="prog" title="Rooms on the plan, and how many of them have a shape"><span><span class="ok">${placedN} placed</span><span class="cnt2"> · ${shapedN} shaped</span></span><span class="${left ? "rem" : "ok"}">${left ? `${left} to place` : "✓ All placed"}</span></div>
+        <div class="pbar" role="progressbar" aria-valuenow="${Math.round(pcR(placedN))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pcR(shapedN)}%"></i><i class="ppin" style="width:${pcR(placedN - shapedN)}%"></i></div>${glue}${lvl}
+        <label class="incsw roomdevsw" title="Devices show faded here, so the rooms stay in front and markers can't be moved by mistake. Place them in Place devices."><ha-icon icon="mdi:map-marker-outline"></ha-icon><span class="ist"><b>Show devices</b><small>Markers and placement counts</small></span><input type="checkbox" role="switch" data-act="roomdev" ${devOn ? "checked" : ""}><span class="swt" aria-hidden="true"></span></label></div>`;
     const list = sorted.map(roomRow).join("")
       + (hidden.length ? grp("rooms:hidden", "mdi:eye-off-outline", "Hidden rooms", `${hidden.length} · not on this plan`, () => hidden.map(hiddenRow).join("")) : "")
       + (empty.length ? grp("rooms:empty", "mdi:view-grid-outline", "Empty rooms", `${empty.length} · no devices assigned yet`, () => empty.slice().sort((a, b) => a.name.localeCompare(b.name)).map(roomRow).join("")) : "");
-    return `<aside class="side" aria-label="Rooms" data-droptext="Drop to take the pin off the plan"><div class="stick">${head}</div>
-      <div class="list">${list || `<p style="padding:14px;margin:0;font-size:13px;color:var(--df-sec)">No rooms yet${this._scopeFloor() ? " on this floor" : ""}. Rooms come from HA areas. <a href="/config/areas/dashboard" target="_self">Create areas</a> · <a href="https://www.home-assistant.io/docs/organizing/areas/" target="_blank" rel="noopener">How areas work ↗</a></p>`}</div></aside>`;
+    return `<aside class="side" aria-label="Rooms" data-droptext="Drop to remove from the plan"><div class="stick">${head}</div>
+      <div class="list">${list || `<p style="padding:14px;margin:0;font-size:13px;color:var(--df-sec)">No rooms yet${this._scopeFloor() ? " on this floor" : ""}. Rooms come from HA areas. <a href="/config/areas/dashboard" target="_blank" rel="noopener" data-ha>Create areas ↗</a> · <a href="https://www.home-assistant.io/docs/organizing/areas/" target="_blank" rel="noopener">How areas work ↗</a></p>`}</div></aside>`;
   },
 
   _devicesSideHtml() {
@@ -4337,6 +6716,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const done = active.length - left;
     const apx = active.filter((d) => statuses.get(d.id) === "approx").length;
     let shown = all.filter((d) => this._matches(d, statuses.get(d.id)));
+    const q0 = s.q.trim().toLowerCase();
+    const sCands = searching ? all.filter((d) => this._hay(d).includes(q0) && (!s.conn.length || d.conns.some((c) => s.conn.includes(c))) && (!s.type.length || s.type.some((t) => this._inType(d, t)))) : [];
+    const sOk = sCands.filter((d) => !["skipped", "hiddenroom", "elsewhere"].includes(statuses.get(d.id)));
+    const sCount = { left: sOk.filter((d) => statuses.get(d.id) === "unplaced").length, done: sOk.filter((d) => statuses.get(d.id) !== "unplaced").length, apx: sOk.filter((d) => statuses.get(d.id) === "approx").length };
+    this._sAll = sCands.length;
     if (s.roomOnly && !searching) shown = shown.filter((d) => d.area_id === s.roomOnly);
     this._shownOrder = [];
     const newCount = scoped.filter((d) => this._isNew(d) && statuses.get(d.id) !== "skipped").length;
@@ -4350,6 +6734,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const pop = s.pop ? this._fmenuHtml(s.pop, scoped, statuses) : "";
     const chips = [];
     if (s.newOnly) chips.push(`<button class="achip" data-act="newx">New only ×</button>`);
+    if (s.goneOnly) chips.push(`<button class="achip" data-act="gonex">No longer in Home Assistant ×</button>`);
     if (s.roomOnly) chips.push(`<button class="achip" data-act="gonlyx">Only ${esc((this.areaById.get(s.roomOnly) || {}).name || "this room")} ×</button>`);
     const filtering = chips.length > 0 || s.type.length > 0 || s.conn.length > 0;
     const achips = filtering && !searching ? `<div class="achips">${chips.join("")}<span class="fres">${shown.length} device${shown.length === 1 ? "" : "s"}</span><button class="link" data-act="clearf">Clear all</button></div>` : "";
@@ -4357,14 +6742,18 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const unplacedShown = shown.filter((d) => (!d.loose || d.physical) && statuses.get(d.id) === "unplaced");
     const menu = s.listMenu ? `<div class="lmenu" role="menu">
         ${filtering && unplacedShown.length ? `<button role="menuitem" data-act="skipall">${SVG.skip}Skip the ${unplacedShown.length} shown not on the plan</button>` : ""}
-        <button role="menuitem" data-act="whatplan"><ha-icon icon="mdi:tune-variant"></ha-icon>What goes on your plan…</button>
+        <button role="menuitem" data-act="whatplan"><ha-icon icon="mdi:filter-outline"></ha-icon>Device inclusion…<span class="vn">${this._inclCounts().inc} of ${this._inclCounts().all}</span></button>
+        ${this._identAll().length ? `<button role="menuitem" data-act="idreview"><ha-icon icon="mdi:line-scan"></ha-icon>Device suggestions<span class="vn">${this._identAll().length}</span></button>` : ""}
         ${s.optsHidden ? `<button role="menuitem" data-act="optsshow"><ha-icon icon="mdi:flash"></ha-icon>Show overlay points</button>` : ""}</div>` : "";
-    const newBar = newCount && !s.newOnly ? `<button class="newbar" data-act="shownew"><span class="newdot" aria-hidden="true"></span><span class="nb"><b>${newCount} new device${newCount > 1 ? "s" : ""}</b><small>Since your last visit</small></span><span class="nbgo">Review ›</span></button>` : "";
+    const newBar = newCount && !s.newOnly && !s.nbOff.new ? this._noticeHtml({ act: "shownew", lead: `<span class="newdot" aria-hidden="true"></span>`, title: `${newCount} new device${newCount > 1 ? "s" : ""}`, sub: "Not placed or opened yet", go: "Review ›", xv: "new", xt: "Close for now. It is back the next time you open the Editor." }) : "";
+    const goneN = s.goneOnly || s.nbOff.gone ? 0 : this.devices.filter((d) => this.work.positions[d.id] && this._inScope(d) && this._isGone(d)).length;
+    const goneBar = goneN ? this._noticeHtml({ act: "showgone", lead: `<span class="nbi"><ha-icon icon="mdi:alert-circle-outline"></ha-icon></span>`, title: `${goneN} device${goneN > 1 ? "s" : ""} no longer in Home Assistant`, sub: "Their integration was removed or isn't loading. If they are gone, remove them from the plan.", go: "Review ›", xv: "gone", xt: "Close for now. It is back the next time you open the Editor." }) : "";
+    const upgBar = !s.wn && !s.nbOff.upg && this._dwBarGroups().length ? this._noticeHtml({ act: "dwupghelp", lead: `<span class="nbi"><ha-icon icon="mdi:door"></ha-icon></span>`, title: "Your doors and windows are ready for an upgrade", sub: "Discover the new opening experience while keeping your existing dashboard style.", go: "Explore ›", xv: "upg", xt: "Close for now. It is back the next time you open the Editor." }) : "";
     const grp = `<label class="gby">Group by <select data-act="groupby"><option value="room" ${s.groupBy === "room" ? "selected" : ""}>Room</option><option value="type" ${s.groupBy === "type" ? "selected" : ""}>Type</option><option value="conn" ${s.groupBy === "conn" ? "selected" : ""}>Connection</option></select></label>${plan.kind === "floor" && plan.floor_id ? `<label class="afl"><input type="checkbox" data-act="allfloors" ${s.allFloors ? "checked" : ""}> All floors</label>` : ""}`;
     const hidChips = s.toolsOpen ? "" : this._hiddenChipsHtml(plan);
     const controls = s.toolsOpen ? `<div class="controls">
         <label class="sbox"><ha-icon icon="mdi:magnify"></ha-icon><input class="search" id="q" type="search" placeholder="Name, room, model or entity…" value="${esc(s.q)}" aria-label="Search devices and entities"></label>
-        ${searching ? `<div class="sscope">Searching all floors and statuses · includes skipped, hidden rooms and entities without a device</div>` : `<div class="frow3 two">${fbtn("type", "Type", "mdi:shape-outline")}${fbtn("conn", "Connection", "mdi:wifi")}</div>${pop}${achips}<div class="grow">${grp}</div>`}</div>` : "";
+        ${searching ? `<div class="sscope">Searching all floors</div>` : ""}${`<div class="frow3 two">${fbtn("type", "Type", "mdi:shape-outline")}${fbtn("conn", "Connection", "mdi:wifi")}</div>${pop}${achips}<div class="grow">${grp}</div>`}</div>` : "";
     const total = done + left;
     const pc = (n) => (total ? (n / total) * 100 : 0);
     const lk = (v, cls, txt) => `<button class="plk ${cls}" data-act="view" data-v="${v}">${txt}</button>`;
@@ -4373,16 +6762,25 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       : `<span>${lk("placed", "ok", `${done} placed`)}</span>`;
     const head = `<div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:map-marker-outline"></ha-icon></span><h2>Device Explorer</h2>${this._tip("place")}<span style="flex:1"></span>
-          <span class="lmwrap"><button class="small" data-act="listmenu" aria-label="More" aria-expanded="${!!s.listMenu}" title="More">⋯</button>${menu}</span>
+          <span class="lmwrap"><button class="small" data-act="listmenu" aria-label="Device Explorer menu" aria-expanded="${!!s.listMenu}" title="Device Explorer menu">⋯</button>${menu}</span>
           <button class="small" data-act="sidehide" title="Hide the side panel" aria-label="Hide the side panel">${SVG.panel}</button>
           <button class="small tgl ${s.toolsOpen ? "on" : ""}" data-act="tools" title="${s.toolsOpen ? "Hide search and filters" : "Show search and filters"}" aria-label="${s.toolsOpen ? "Hide search and filters" : "Show search and filters"}" aria-pressed="${s.toolsOpen}"><ha-icon icon="mdi:tune-variant"></ha-icon></button></div>
         ${total ? `<div class="prog" title="${total} included devices${s.allFloors ? "" : " on this floor"} · skipped devices and other floors are not counted">${progTxt}<span class="rem">${left ? lk("unplaced", "rem", `${left} to place`) : "all placed"}</span></div><div class="pbar" role="progressbar" aria-valuenow="${Math.round(pc(done))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pc(done - apx)}%"></i>${apx ? `<i class="pap" style="width:${pc(apx)}%"></i>` : ""}</div>` : ""}
-        ${searching ? "" : this._viewNavHtml(scoped, statuses, { left, done, apx })}</div>`;
+        ${searching ? this._viewNavHtml(sCands, statuses, sCount) : this._viewNavHtml(scoped, statuses, { left, done, apx })}</div>`;
     const ov = this._overlayPts(searching);
     const skippedDevs = searching || s.status.length || s.roomOnly ? [] : scoped.filter((d) => ["skipped", "hiddenroom"].includes(statuses.get(d.id)) && (!d.loose || d.physical));
-    return `<aside class="side" aria-label="Device Explorer" data-droptext="Drop to remove from plan">
-      <div class="stick">${head}${hidChips}${newBar}${ov.need}${controls}</div>
+    return `<aside class="side" aria-label="Device Explorer" data-droptext="Drop to remove from the plan">
+      <div class="stick">${head}${hidChips}${upgBar}${goneBar}${newBar}${this._identBarHtml()}${ov.need}${controls}</div>
       <div class="list">${this._listHtml(shown, statuses)}${this._doneCard || skippedDevs.length || ov.group ? `<div class="scuts">${this._doneCard || ""}${this._skippedGroupHtml(skippedDevs)}${ov.group}</div>` : ""}</div></aside>`;
+  },
+
+  _noticeHtml(o) {
+    const go = o.exp ? `<ha-icon class="nbchev" icon="mdi:chevron-up" title="Minimise" aria-label="Minimise"></ha-icon>` : o.go;
+    return `<div class="newbar"><button class="nbmain" data-act="${o.act}"${o.exp == null ? "" : ` aria-expanded="${o.exp}"`}>${o.lead}<span class="nb"><b>${o.title}</b><small>${dfTerms(o.sub)}</small></span><span class="nbgo">${go}</span></button><button class="small nbx" data-act="${o.xact || "nboff"}"${o.xv ? ` data-v="${o.xv}"` : ""} title="${o.xt}" aria-label="${o.xt}">✕</button></div>`;
+  },
+
+  _selTools(on, total, all, none, attrs = "") {
+    return total > 1 ? `<span class="incn">${on} of ${total} selected</span><button class="link" data-act="${all}" ${attrs}>Select all</button><button class="link" data-act="${none}" ${attrs}>Clear</button>` : "";
   },
 
   _roomIco(areaId, name) {
@@ -4437,6 +6835,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (s.conn.length) chip("connx", `Connection: ${few(s.conn, (x) => (CONN[x] || {}).label || x) || "none"}`);
     if (s.allFloors && plan && plan.kind === "floor" && plan.floor_id) chip("allflx", "All floors");
     if (s.newOnly) chip("newx", "New only");
+    if (s.goneOnly) chip("gonex", "No longer in Home Assistant");
     if (s.roomOnly) chip("gonlyx", `Only ${(this.areaById.get(s.roomOnly) || {}).name || "this room"}`);
     if (!c.length) return "";
     return `<div class="achips hidchips">${c.join("")}${c.length > 1 ? `<button class="link" data-act="clearall">Clear all</button>` : ""}</div>`;
@@ -4478,7 +6877,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const all = opts.map((o) => o[0]).join("|");
     return `<div class="pop fmenu" role="menu" data-all="${esc(all)}"><div class="fmh"><ha-icon icon="${icon}"></ha-icon><b>${title}</b></div>
       ${key === "type" ? `<input class="search" id="ftq" type="search" placeholder="Find type…" value="${esc(s.ftq || "")}" aria-label="Find type">` : ""}
-      <div class="fsel"><button class="link" data-act="popall">Select all</button><button class="link" data-act="popnone">Clear</button></div>
+      ${opts.length > 1 ? `<div class="fsel">${this._selTools(opts.filter((o) => isOn(o[0])).length, opts.length, "popall", "popnone")}</div>` : ""}
       <div class="fopts">${rows || `<p class="fnone">Nothing to choose.</p>`}</div>
       <button class="btn primary fdone" data-act="closepop">Done</button></div>`;
   },
@@ -4543,7 +6942,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const s = this.s;
     const q = s.q.trim().toLowerCase();
     const hidden = s.optsHidden && !todo.length && !(searching && /energy|panel|solar|battery|meter|overlay/.test(q));
-    const needHtml = need.length && !searching ? `<button class="newbar ovneed" data-act="optsopen"><ha-icon icon="mdi:flash"></ha-icon><span class="nb"><b>Energy overlay needs: ${esc(need.join(" · "))}</b><small>Where its flow lines start</small></span><span class="nbgo">Place ›</span></button>` : "";
+    const shownO = !this.s.optsHidden && this.s.collapsed["opts:all"] === false;
+    const needHtml = need.length && !searching && !this.s.nbOff.need ? this._noticeHtml({ act: "optsopen", exp: shownO, lead: `<ha-icon icon="mdi:flash"></ha-icon>`, title: `Energy overlay needs: ${esc(need.join(" · "))}`, sub: "Where its flow lines start", go: "Place ›", xv: "need", xt: "Close for now. You find Overlay points at the bottom of the Device Explorer." }) : "";
     if (hidden) return { need: needHtml, group: "" };
     const key = "opts:all";
     const open = searching || s.collapsed[key] === false;
@@ -4554,6 +6954,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _gkey(d) {
     const g = this.s.groupBy;
+    if (d.split) return g === "room" ? this._spotRoom(d.id) || "__none" : g === "conn" ? ((this.byId.get(d.of) || {}).conns || [])[0] || "other" : this._whatHead(this.byId.get(d.of) || d);
     return d.loose && !d.physical ? "__loose" : g === "conn" ? d.conns[0] || "other" : g === "type" ? this._whatHead(d) : d.area_id || "__none";
   },
 
@@ -4565,11 +6966,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       parts.push(html);
       tip.push(`${n} ${word}`);
     };
-    add(left, `<span class="cl">${left} left</span>`, "to place");
+    add(left, `<span class="cl">${left} to place</span>`, "to place");
     add(placed, `<span class="cp">✓ ${placed}</span>`, "placed");
     add(skipped, `<span class="cs"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${skipped}</span>`, "skipped");
     if (!parts.length) return "";
     return `<span class="${inline ? "cnt3 in" : "gcnt cnt3"}" title="${tip.join(" · ")}">${parts.join('<i aria-hidden="true">·</i>')}</span>`;
+  },
+
+  _roomTile(k, name) {
+    const c = this._roomCol(k);
+    return `<span class="gico" style="color:${c};background:color-mix(in srgb, ${c} 16%, transparent)"><ha-icon icon="${esc(this._roomIco(k, name))}"></ha-icon></span>`;
   },
 
   _gheadHtml(key, open, { icon = "", name, count = "", sub = "", extra = "", cls = "", room = "", gk = "" }) {
@@ -4582,11 +6988,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _skippedGroupHtml(devs) {
     if (!devs.length) return "";
-    return this._scutHtml("view", "skipped", "mdi:eye-off-outline", "Skipped devices", `${devs.length} excluded from placement · nothing changes in Home Assistant`);
+    return this._scutHtml("view", "skipped", "mdi:eye-off-outline", "Skipped devices", `${devs.length} skipped · nothing changes in Home Assistant`);
   },
 
   _listHtml(shown, statuses) {
     const s = this.s;
+    if (!shown.length && s.q.trim() && s.status.length && this._sAll) return `<p style="padding:20px 14px;margin:0;font-size:14px;color:var(--df-sec)">Nothing in this view · <button class="link" data-act="view" data-v="all">${this._sAll} in All</button></p>`;
     if (!shown.length) return `<p style="padding:20px 14px;margin:0;font-size:14px;color:var(--df-sec)">${s.q.trim() ? `Nothing found for “${esc(s.q.trim())}”. Try part of the name or the entity id (e.g. <i>dryer</i> or <i>binary_sensor.</i>).` : "No devices match."} ${this._filtering() || s.roomOnly ? '<button class="link" data-act="clearall">Clear search and filters</button>' : ""}</p>`;
     const groups = new Map();
     const keyOf = (d) => this._gkey(d);
@@ -4614,7 +7021,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const open = searching || one ? true : s.collapsed[key] === false;
       const room = s.groupBy === "room" && !g.k.startsWith("__");
       const stOf = (d) => statuses.get(d.id);
-      const cnt = (st) => g.items.filter((d) => stOf(d) === st).length;
+      const cnt = (st) => g.items.filter((d) => !d.split && stOf(d) === st).length;
       const nOk = cnt("placed");
       const nAp = cnt("approx");
       const nEl = cnt("elsewhere");
@@ -4630,12 +7037,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         nSk ? `<span class="cs lk" role="link" tabindex="0" data-act="skipview" data-id="${esc(g.k)}" title="${nSk} skipped · show them"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${nSk}</span>` : "",
         nHid ? `<span class="cs" title="${nHid} in a hidden room">${nHid} in a hidden room</span>` : "",
       ].filter(Boolean).join("");
-      const right = g.todo ? `<span class="lpill">${g.todo} left</span>` : g.items.some((d) => ["placed", "approx"].includes(stOf(d))) ? `<span class="allok">All placed</span>` : "";
+      const right = g.todo ? `<span class="lpill">${g.todo} to place</span>` : g.items.some((d) => ["placed", "approx"].includes(stOf(d))) ? `<span class="allok">All placed</span>` : "";
       let icon = "";
-      if (room) {
-        const c = this._roomCol(g.k);
-        icon = `<span class="gico" style="color:${c};background:color-mix(in srgb, ${c} 16%, transparent)"><ha-icon icon="${esc(this._roomIco(g.k, g.name))}"></ha-icon></span>`;
-      } else if (s.groupBy === "type" && !g.k.startsWith("__")) icon = `<span class="gico"><ha-icon icon="${WHAT_HEAD_ICON[g.k] || "mdi:shape-outline"}"></ha-icon></span>`;
+      if (room) icon = this._roomTile(g.k, g.name); else if (s.groupBy === "type" && !g.k.startsWith("__")) icon = `<span class="gico"><ha-icon icon="${WHAT_HEAD_ICON[g.k] || "mdi:shape-outline"}"></ha-icon></span>`;
       else if (s.groupBy === "conn" && !g.k.startsWith("__")) icon = `<span class="gico"><span class="dot" style="background:${(CONN[g.k] || CONN.other).color}"></span></span>`;
       else icon = `<span class="gico"><ha-icon icon="${g.k === "__loose" ? "mdi:code-braces" : "mdi:help-circle-outline"}"></ha-icon></span>`;
       let extra = "";
@@ -4667,7 +7071,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       return `<div class="grp ${room ? "room" : ""}">${this._gheadHtml(key, open, { icon, name: g.name, sub: line ? `<span class="cline">${line}</span>` : "", count: right, extra, room: room ? g.k : "", gk: g.k })}${rows}</div>`;
     };
-    const fold = !searching && !s.status.length && !one;
+    const fold = !searching && !this._filtering() && !s.status.length && !one;
     const doneG = fold ? arr.filter((g) => !g.todo && !g.k.startsWith("__")) : [];
     const todoG = arr.filter((g) => !doneG.includes(g));
     const out = todoG.map(groupHtml).join("");
@@ -4707,7 +7111,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const rb = this.work && this.work.positions[d.id] && this._bondOf(d.id);
     const parts = d.parts && d.parts.length ? `<span style="color:var(--df-ok)">🔗 Bonded ×${d.parts.length + 1}</span>` : rb ? `<span style="color:var(--df-ok)" title="${esc(this._bondName(rb))}">🔗 Bonded</span>` : "";
     const kind = d.loose ? "" : [(CONN[(d.conns || [])[0]] || {}).label, this._whatHead(d)].filter(Boolean).join(" · ");
-    const meta = (ep ? `<span>${esc(ep.role)}</span>` : kind ? `<span>${esc(kind)}</span>` : "") + isNew + bat + area + parts + ent + hit;
+    const prt = !d.loose && this.work && this.work.positions[d.id] ? this._partsOf(d) : null;
+    const nP = prt ? this._splitSpots(d.id).length : 0;
+    const ofDev = d.split ? this.byId.get(d.of) : null;
+    const partsLn = prt ? `<span style="color:var(--df-parts)">⑂ ${nP ? `${prt.length} parts · ${nP} placed` : `${prt.length} controllable parts`}</span>`
+      : ofDev ? `<span style="color:var(--df-parts)">⑂ part of ${esc(ofDev.name)}</span>` : "";
+    const meta = (ep ? `<span>${esc(ep.role)}</span>` : kind ? `<span>${esc(kind)}</span>` : "") + isNew + bat + area + parts + partsLn + ent + hit;
     const drag = st !== "skipped";
     let act = "";
     if (!ep) {
@@ -4826,14 +7235,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _isec(key, { title, sum, icon, body, cls = "", def = false }) {
+    const it = this._isecItem(), seen = this._isecSeen || (this._isecSeen = new Map());
+    if (!seen.has(it)) seen.set(it, new Map());
+    seen.get(it).set(key, def);
     const open = this._isOpen(key, def);
-    const inner = open ? (typeof body === "function" ? body() : body) : "";
+    const inner = open ? dfTermsP(typeof body === "function" ? body() : body) : "";
     return `<section class="isec ${cls} ${open ? "open" : ""}"><button class="ish" data-act="isec" data-key="${key}" aria-expanded="${open}"><span class="isi"><ha-icon icon="${icon}"></ha-icon></span><span class="ist"><b>${esc(title)}</b>${sum ? `<small>${esc(sum)}</small>` : ""}</span><span class="ichev">${SVG.down}</span></button>${open ? `<div class="isb">${inner}</div>` : ""}</section>`;
   },
 
   _ihead({ back = "", icon, name, sub, chips = "", what = "", quick = [], primary = [], hint = "" }) {
-    const keys = ["pos", "show", "light", "air", "open", "looks", "mobile", "adv", "bond", "ph"];
-    const anyOpen = keys.some((k) => this._isOpen(k));
+    const keys = [...((this._isecSeen && this._isecSeen.get(this._isecItem())) || new Map())];
+    const anyOpen = keys.some(([k, d]) => this._isOpen(k, d));
     return `<div class="ihd">${back}
       <div class="top"><span class="ico iico">${icon}</span><div style="flex:1;min-width:0">${name}<div class="sub">${sub}</div></div>
       <button class="small" data-act="iall" data-v="${anyOpen ? "0" : "1"}" title="${anyOpen ? "Collapse all" : "Expand all"}" aria-label="${anyOpen ? "Collapse all" : "Expand all"}">${anyOpen ? "⊟" : "⊞"}</button>
@@ -4842,9 +7254,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ${primary.length || quick.length ? `<div class="acts">${primary.join("")}${quick.join("")}</div>` : ""}${hint}</div>`;
   },
 
-  _ifoot(left = [], right = []) {
-    if (!left.length && !right.length) return "";
-    return `<div class="ift">${left.join("")}<span style="flex:1"></span>${right.join("")}</div>`;
+  _ifoot(a) {
+    return a ? `<div class="ift ift1">${this._iact(a)}</div>` : "";
   },
 
   _ichip(text, cls = "", tip = "") {
@@ -4855,6 +7266,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!d) return "other:";
     const appl = this._applType(d.id);
     if (appl) return `appliances:${appl}`;
+    if (d.ident && !d.pinned && !d.loose && !d.split && d.ident.line) return this._identWhat(d);
     if (PRINTER_INTS.includes(d.integration)) return "appliances:printer";
     const cat = d.category_auto || d.group || "other";
     const ents = d.loose || d.split ? [d.entity_id] : (d.entities || []).map((e) => e.entity_id);
@@ -4875,6 +7287,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "sensors": return dcs.has("temperature") || dcs.has("humidity") ? pick("temp") : pick("");
       case "moving": return d.integration === "mobile_app" ? pick("phone") : doms.has("lock") && doms.has("device_tracker") ? pick("car") : pick("");
       case "network": return pick("router");
+      case "buttons": return pick("remote");
       case "garden": return doms.has("valve") ? pick("valve") : d.integration === "plant" ? pick("plant") : pick("");
       default: return pick("");
     }
@@ -4902,14 +7315,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const pos = this.work && this.work.positions[optKey];
     if (!cur && pos && AS_CAT[pos.as] && !this._applType(optKey)) cur = this._whatCur({ category: AS_CAT[pos.as] }, det);
     const groups = WHAT.map(([h, opts]) => `<optgroup label="${esc(h)}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</optgroup>`).join("");
-    return `<label class="iwhat"><span>What is it? ${this._tip("what")}</span><select data-act="what" data-key="${esc(optKey)}"><option value="" ${cur ? "" : "selected"}>Detected: ${esc(this._whatLabel(det))}</option>${groups}</select></label>`;
+    const first = d && d.ident_improve
+      ? `<option value="" ${cur ? "" : "selected"}>${esc(this._whatLabel(det))} (current)</option><option value="ident:accept">Detected: ${esc(this._whatLabel(this._identWhat(d)))}</option>`
+      : `<option value="" ${cur ? "" : "selected"}>Detected: ${esc(this._whatLabel(det))}</option>`;
+    return `<label class="iwhat"><span>What is it? ${this._tip("what")}</span><select data-act="what" data-key="${esc(optKey)}">${first}${groups}</select></label>`;
   },
 
   _sumPos(st, pos) {
     const s = { placed: "Confirmed", approx: "Approximate", unplaced: "Not on the plan", hiddenroom: "Room hidden", skipped: "Skipped", elsewhere: this._elseName() }[st] || "";
     if (!pos) return s;
     const pre = { 0: "Floor", 0.8: "Desk", 1.5: "Wall", 2.2: "High on the wall", 2.6: "Ceiling" };
-    const h = typeof pos.h === "number" ? `${pre[pos.h] ? `${pre[pos.h]} ` : ""}${pos.h} m` : "height not set";
+    const d = this.byId.get(this.s.sel);
+    const am = { floor: 0, desk: 0.8, wall: 1.5, high: 2.2, ceiling: Number((this._plan() || {}).ceiling || 2.6) }[d && !pos.h_off && !this._bondOf(d.id) ? d.mount : ""];
+    const h = typeof pos.h === "number" ? `${pre[pos.h] ? `${pre[pos.h]} ` : ""}${pos.h} m` : am != null ? `${pre[am] || "Ceiling"} ${am} m · automatic` : "height not set";
     return [s, h].filter(Boolean).join(" · ");
   },
 
@@ -4927,7 +7345,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!s) return "";
     const L = { bulb: "Bulb", spot: "Spot", strip: "Strip", panel: "Panel", wall: "Wall lamp", xmas: "Christmas lights", screen: "Screen glow", drum: "Drum", line: "Line", none: "None" };
     const xm = s.type === "xmas" ? [{ line: "Line", scatter: "Scattered", spiral: "Spiral", rings: "Rings" }[s.lay || "line"], { steady: "Steady", twinkle: "Twinkle", chase: "Chase", flash: "Flash" }[s.fx || "steady"]].filter(Boolean) : [];
-    return [L[s.type] || s.type, ...xm].join(" · ") + (s.auto ? " · automatic" : "");
+    const g = !this._isTv(id) && this._glowKind(id);
+    if (g === "none_appl") return "Off";
+    const kind = g ? [{ washer: "Washer", dryer: "Dryer", dishwasher: "Dishwasher" }[g]] : [];
+    return [...kind, L[s.type] || s.type, ...xm].join(" · ") + (s.auto ? " · automatic" : "");
   },
 
   _sumAir(id) {
@@ -4939,8 +7360,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _sumOpen(id) {
-    const as = this._openAs(id);
-    return `${{ door: "Door", window: "Window", shutter: "Shutter" }[as] || "Opening"} · ${this._openGeo(id) ? "drawn" : "not drawn yet"}`;
+    const eid = this._openingEnt(id), op = eid && this._dwOf(eid), o = op && this._dwGet(op);
+    return o ? this._dwName(o) : "Not assigned";
   },
 
   _sumLooks(rec) {
@@ -4968,7 +7389,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const byH = cl.m.every((m) => typeof m.pos.h === "number");
       stack = `<div class="note">Same spot as ${esc(others)} · not bonded ${this._tip("stack")}<br>${byH ? `<span style="color:var(--df-sec)">Order follows the mounting height (highest on top).</span>` : `<button class="link" data-act="front">Bring to front</button><button class="link" data-act="back">Send to back</button>${this._tip("front")}`}${same.length ? `<br><button class="link" data-act="bondask" data-id="${esc(same[0].d.id)}">Bond with ${esc(same[0].d.name)}…</button>` : ""}</div>`;
     }
-    const snap = pos && this._wallSpot(this.s.sel) ? (() => {
+    const rooms = Object.values((this.work && this.work.shapes) || {}).some((sh) => Array.isArray(sh) && sh.length >= 3);
+    const snap = pos && rooms ? (() => {
+      if (!this._wallSpot(this.s.sel)) return `<span class="acts"><button class="btn" disabled title="Already on the edge of its Room">${SVG.magnet}Snap to wall</button><span class="onwall">${SVG.check}On the wall</span>${this._tip("snap")}</span>`;
       const n = this._stackOf(this.s.sel).length;
       return `<span class="acts"><button class="btn" data-act="snapwall" title="${n > 1 ? `Move all ${n} devices at this spot onto the nearest edge of their Room` : "Move it onto the nearest edge of its Room"}">${SVG.magnet}Snap to wall</button>${this._tip("snap")}</span>`;
     })() : "";
@@ -4990,11 +7413,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _secEffects(d, lightOnly = false) {
     const out = [];
-    const L = this._lightSectionHtml(d);
+    let L = this._lightSectionHtml(d);
+    if (L && this._isController(d)) L = `<p class="fhelp">A controller lights only what you choose here, from its own main entity. Its parts light where they're placed.</p>${L}`;
     if (L) {
       const tv = this._isTv(d.id);
-      const appl = !tv && this._applType(d.id);
-      out.push(this._isec("light", { title: tv ? "TV glow on the plan" : appl ? "Appliance on the plan" : "Light on the plan", sum: this._sumLight(d.id), icon: tv ? "mdi:television" : appl ? "mdi:shape-outline" : "mdi:lightbulb-on-outline", cls: "amber", body: L }));
+      const appl = !tv && this._glowKind(d.id);
+      out.push(this._isec("light", { title: tv ? "TV glow on the plan" : appl ? "Machine glow on the plan" : "Light on the plan", sum: this._sumLight(d.id), icon: tv ? "mdi:television" : appl ? "mdi:washing-machine" : "mdi:lightbulb-on-outline", cls: "amber", body: L }));
     }
     const A = this._airSectionHtml(d);
     if (A) out.push(this._isec("air", { title: "Air flow on the plan", sum: this._sumAir(d.id), icon: "mdi:air-conditioner", body: A }));
@@ -5016,17 +7440,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const onPlan = st === "placed" || st === "approx";
     const pos = onPlan ? this.work.positions[d.id] : null;
     const kind = d.split ? "split" : d.loose ? "loose" : "device";
-    const conns = (d.conns || []).map((c) => `<span class="ichip" style="color:${(CONN[c] || CONN.other).color};background:color-mix(in srgb, ${(CONN[c] || CONN.other).color} 14%, transparent)">${(CONN[c] || CONN.other).label}</span>`).join("");
+    const seenBy = (d.merged_info || []).filter((m) => m.router && m.integration).map((m) => this._intName(m.integration));
+    const conns = (d.conns || []).map((c) => `<span class="ichip" ${c === "network" && seenBy.length ? `title="Seen by ${esc([...new Set(seenBy)].join(", "))}"` : ""} style="color:${(CONN[c] || CONN.other).color};background:color-mix(in srgb, ${(CONN[c] || CONN.other).color} 14%, transparent)">${(CONN[c] || CONN.other).label}</span>`).join("");
     const stChip = { placed: ["✓ Confirmed", "ok"], approx: ["◌ Approximate", "ap"], unplaced: ["Not on the plan yet", "tp"], hiddenroom: ["Its room is hidden on this plan", ""], skipped: ["Skipped · nothing changes in HA", ""], elsewhere: [`${this._plan() && this._plan().site ? "In House ·" : "On"} ${(this._otherFloorPlan(d) || {}).name || "another floor"}`, "el"] }[st] || ["", ""];
     const bnd0 = this._bondOf(d.id);
     const phIn = Object.values((this.work && this.work.phantoms) || {}).filter((ph) => (ph.members || []).includes(d.id));
-    let chips = conns + (st === "placed" ? this._stat("ok", "Confirmed") : st === "approx" ? `<span class="ichipw">${this._stat("warn", "Approximate")}${this._tip("approx")}</span>` : this._ichip(stChip[0], stChip[1]));
+    const roomId = onPlan ? (kind === "device" || d.physical ? d.area_id || this._spotRoom(d.id) : this._spotRoom(d.id)) : null;
+    let chips = (roomId ? this._roomChip(roomId, d.id) : "") + (st === "placed" ? this._stat("ok", "Confirmed") : st === "approx" ? `<span class="ichipw">${this._stat("warn", "Approximate")}${this._tip("approx")}</span>` : this._ichip(stChip[0], stChip[1])) + conns;
+    const about = this._aboutLine(kind === "split" ? this.byId.get(d.of) || d : d);
     if (phIn.length && onPlan) chips += `<span class="ichipw"><span class="ichip">Part of phantom ${phIn.map((ph) => esc(ph.name || "Phantom")).join(", ")}</span>${this._tip("phantom")}</span>`;
-    if (d.parts && d.parts.length) chips += `<span class="ichip">Bonded automatically ×${d.parts.length + 1}</span>`;
+
     const zmem = kind === "device" ? this._zhaGroupsOf(d) : null;
     const zAll = zmem && zmem.every((m) => bnd0 && bnd0[1].includes(m));
     if (zmem) chips += `<span class="ichipw"><span class="ichip" title="${esc(zmem.map((m) => (this.byId.get(m) || {}).name || m).join(", "))}">ZHA group of ${zmem.length}${zAll ? " · bonded" : ""}</span>${this._tip("zha")}</span>`;
-    if (d.merged && d.merged.length) chips += `<span class="ichip" title="${esc(d.merged.join(", "))}">Includes its twin device${d.merged.length > 1 ? "s" : ""}</span>`;
+
     const primary = [];
     if (st === "approx") primary.push(`<button class="btn primary" data-act="confirm">Confirm position</button>`);
     const grabbed = this.s.placing === d.id && (st === "unplaced" || st === "hiddenroom");
@@ -5034,37 +7461,62 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     else if (st === "unplaced" || st === "hiddenroom") primary.push(`<button class="btn primary" data-act="placeit">${d.loose ? "Add to plan" : "Place on plan"}</button>`);
     if (st === "elsewhere") primary.push(`<button class="btn primary" data-act="movehere">Move to this floor</button>`);
     if (st === "skipped") primary.push(`<button class="btn outline" data-act="unskip">Add to plan</button>`);
-    const quick = [`<button class="btn" data-act="info" data-id="${esc(d.id)}">${SVG.info}More info</button>`];
-    if (kind === "device") quick.push(`<button class="btn" data-act="devpage">Device page${SVG.ext}</button>`);
+    const mainEnt = this.mainEntity[d.id] || d.main_entity || d.entity_id;
+    const mainName = (mainEnt && this._hass && this._hass.states[mainEnt] && this._hass.states[mainEnt].attributes.friendly_name) || d.name;
+    const quick = [`<button class="btn" data-act="info" data-id="${esc(d.id)}" title="Home Assistant's More info for ${esc(mainName)}: controls and history">${SVG.info}More info</button>`];
+    if (kind === "device") quick.push(`<button class="btn" data-act="devpage" title="Open this device in Home Assistant's settings">Device page${SVG.ext}</button>`);
     const ofPlan = kind === "split" && !(this.work && this.work.positions[d.of]) ? this.plans.find((p) => p.id !== this.s.planId && p.positions && p.positions[d.of]) : null;
     if (kind === "split") quick.push(ofPlan ? `<button class="btn" data-act="plan" data-id="${esc(ofPlan.id)}">Open ${esc(ofPlan.name)}</button>` : `<button class="btn" data-act="selid" data-id="${esc(d.of)}">Go to ${esc((this.byId.get(d.of) || {}).name || "device")}</button>`);
-    if (onPlan) quick.push(`<button class="btn" data-act="locate" data-id="${esc(d.id)}">${SVG.locate}Locate</button>`);
+    if (onPlan) quick.push(`<button class="btn" data-act="locate" data-id="${esc(d.id)}" title="Show it on the plan">${SVG.locate}Locate</button>`);
     if (zmem && !zAll && onPlan) quick.push(`<button class="btn" data-act="zhabond">Bond them as one marker</button>`);
     const bnd = this._bondOf(d.id);
     const back = bnd && onPlan ? `<button class="link back" data-act="bondback">‹ Back to bond “${esc(this._bondName(bnd))}”</button>` : "";
     const dev = kind === "split" ? this.byId.get(d.of) : null;
-    const sub = kind === "split" ? `${esc(d.entity_id)} · ${ofPlan ? `split from ${esc(dev ? dev.name : "a device")} · on ${esc(ofPlan.name)}` : `part of ${esc(dev ? dev.name : "a device")}`} ${this._tip("splitpart")}` : kind === "loose" ? `${esc(d.entity_id)} · entity without a device ${this._tip("loose")}` : esc([d.area_name || "No area", d.manufacturer, d.model].filter(Boolean).join(" · "));
-    const name = d.parts && d.parts.length && onPlan ? `<input class="nmin" id="devlabel" value="${esc(this._pl(d))}" placeholder="${esc(d.name)}" aria-label="Name on the plan" maxlength="60">` : `<div class="nm">${esc(d.name)}</div>`;
+    const partOf = kind === "split" ? `Part of ${esc(dev ? dev.name : "a device")}${ofPlan ? ` · on ${esc(ofPlan.name)}` : this._partIndex(d) ? ` · ${this._partIndex(d)}` : ""}` : "";
+    const sub = kind === "split" ? partOf + (ofPlan || !(this.work && this.work.positions[d.of]) ? ` ${this._tip("splitpart")}` : "") : kind === "loose" ? `${esc(d.entity_id)} · entity without a device ${this._tip("loose")}` : onPlan ? "" : esc([d.area_name || "No area", d.manufacturer, d.model].filter(Boolean).join(" · "));
+    const name = d.parts && d.parts.length && onPlan ? `<input class="nmin" id="devlabel" value="${esc(this._pl(d))}" placeholder="${esc(d.name)}" aria-label="Name on the plan" maxlength="60" ${about ? `title="${esc(about)}"` : ""}>` : `<div class="nm" ${about ? `title="${esc(about)}"` : ""}>${esc(d.name)}</div>`;
     let conn = "";
     if (kind === "device") {
       const kids = this.devices.filter((x) => !x.loose && x.via === d.id);
       const hub = d.via && this.byId.get(d.via);
       const bits = [];
       if (hub) bits.push(`Connected through <button class="link" style="padding:0" data-act="selid" data-id="${esc(hub.id)}">${esc(hub.name)}</button>`);
-      if (kids.length) bits.push(`${kids.length} device${kids.length > 1 ? "s connect" : " connects"} through it: ${kids.slice(0, 6).map((k) => esc(k.name)).join(", ")}${kids.length > 6 ? ` +${kids.length - 6}` : ""}`);
+      if (kids.length) bits.push(s.kidsOpen === d.id ? `${kids.length} device${kids.length > 1 ? "s connect" : " connects"} through it: ${kids.map((k) => esc(k.name)).join(", ")} <button class="link" style="padding:0" data-act="kidsopen">less</button>` : `<button class="link" style="padding:0" data-act="kidsopen" title="Show their names">${kids.length} device${kids.length > 1 ? "s connect" : " connects"} through it ⓘ</button>`);
       if (bits.length) conn = `<div class="ihint">${bits.join(" · ")}</div>`;
     }
     const hint = (st === "unplaced" || st === "hiddenroom" ? `<div class="ihint">${grabbed ? "Or drag it from the list. Skip it (Advanced) if you don't want it on the plan." : "Place it, or drag it from the list. Skip it (Advanced) if you don't want it on the plan."}</div>` : "") + conn;
     let sugg = "";
-    if (kind === "loose" && onPlan) {
+    if (kind === "loose" && onPlan && !this._isGone(d)) {
       const nm = String(d.name || "").trim().toLowerCase();
       const bondNow = this._bondOf(d.id);
       const like = nm.length >= 3 ? this.devices.filter((x) => !x.loose && x.id !== d.id && !this.skipped.has(x.id) && String(x.name || "").toLowerCase().startsWith(`${nm} `) && !(bondNow && bondNow[1].includes(x.id))).slice(0, 4) : [];
       if (like.length) sugg = `<div class="ihint sugg">Looks like one thing: <b>${like.map((x) => esc(x.name)).join(", ")}</b>${this._tip("bond")}<br><button class="btn" data-act="bondsugg" data-ids="${esc(like.map((x) => x.id).join(","))}">Bond them as one marker</button></div>`;
     }
-    const what = kind === "device" || (kind === "loose" && d.physical) ? this._whatHtml(d, d.id) : "";
-    const head = this._ihead({ back, icon: this._iconHtml(d), name, sub, chips, what, quick, primary, hint: hint + sugg });
+    const wc = kind === "device" || (kind === "loose" && d.physical) ? this._whatCompact(d, d.id) : { chip: "", row: "" };
+    const ctx = [this._ctxLine(d)];
+    if (d.parts && d.parts.length) ctx.push(`<button class="link" style="padding:0" data-act="isec" data-key="bond">${d.parts.length + 1} linked devices · 1 marker on the plan</button>`);
+    const viaD = d.part_override === "own" && !bnd0 && d.via && this.byId.get(d.via);
+    if (kind === "device" && d.part_override === "own" && !bnd0) ctx.push(`<span>Not bonded automatically${viaD ? ` with ${esc(viaD.name)}` : ""} ${this._tip("autobond")}</span> <button class="link" style="padding:0" data-act="partauto" data-id="${esc(d.id)}">Bond again</button>`);
+    for (const o of d.placed_twice_with || []) {
+      const od = this.byId.get(o);
+      if (od) ctx.push(`<span>Placed twice: ${esc(od.name)} is the same device ${this._tip("samedevice")}</span> <button class="link" style="padding:0" data-act="keepone" data-id="${esc(o)}">Keep one marker</button>`);
+    }
+    const ctxHtml = ctx.filter(Boolean).length ? `<div class="ictx">${ctx.filter(Boolean).join(" · ")}</div>` : "";
+    const head = this._ihead({ back, icon: this._iconHtml(d), name: name + wc.chip, sub, chips: chips + ctxHtml, what: wc.row, quick, primary, hint: hint + sugg });
     const secs = [];
+    if (kind === "device" && d.parts && d.parts.length) {
+      const v = this._ringVars(d);
+      const row = (nm, sub, x) => `<div class="mem"><span class="cring" style="--c1:${v.c1}">${this._iconHtml(d)}</span><span class="mnm" title="${esc(nm)}">${esc(nm)}</span><span class="mst">${esc(sub || "")}</span>${x}</div>`;
+      secs.push(this._isec("bond", {
+        title: "Bonded devices", sum: `${d.parts.length + 1} devices · bonded automatically`, icon: "mdi:link-variant",
+        body: () => `<p class="fhelp">Bonded automatically by Device Floorplan: Home Assistant connects ${d.parts.length === 1 ? "it" : "them"} through ${esc(d.name)}, so they're one device on the plan. ${this._tip("autobond")}</p>
+          <div class="mems">${row(d.name, "This device", "")}${d.parts.map((p) => row(p.name, p.model, `<button class="small" data-act="partown" data-id="${esc(p.id)}" aria-label="Take ${esc(p.name)} out of the bond" title="Take it out of the bond: it becomes its own device on the same spot">✕</button>`)).join("")}</div>
+          <div style="font-size:12px;color:var(--df-sec)">✕ takes one out of the bond; it becomes its own device, on the same spot.</div>`,
+      }));
+    }
+    const partsSec = kind === "device" && onPlan ? this._partsSecHtml(d) : "";
+    if (partsSec) secs.push(partsSec, `<div class="ilabel">Controller settings</div>`);
+    if (kind === "split" && !ofPlan && this.byId.get(d.of)) secs.push(this._partsSecHtml(this.byId.get(d.of), d.id), `<div class="ilabel">Part settings</div>`);
     if (onPlan) {
       secs.push(this._secPos(d, st, pos));
       if (!bnd) secs.push(this._secBody(d, pos, false, this._secEffects(d)));
@@ -5079,20 +7531,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (kind === "device") {
-      if (d.parts && d.parts.length) {
-        adv.push(`<div class="note parts"><div class="bh"><span class="bcount">×${d.parts.length + 1}</span><b>Bonded automatically</b>${this._tip("autobond")}</div>
-          ${d.parts.map((p) => `<div class="prow"><span class="pn"><b title="${esc(p.name)}">${esc(p.name)}</b>${p.model ? `<small>${esc(p.model)}</small>` : ""}</span><button class="btn" data-act="partown" data-id="${esc(p.id)}">Unbond</button></div>`).join("")}</div>`);
-        advSum.push(`Auto-bonded ${d.parts.length + 1}`);
-      } else if (d.part_override === "own") {
-        adv.push(`<div class="irow"><span class="rowl">Unbonded: shown as its own device ${this._tip("autobond")}</span><button class="btn" data-act="partauto" data-id="${esc(d.id)}">Bond automatically again</button></div>`);
-        advSum.push("Unbonded");
-      }
-      if (onPlan) {
+      if (onPlan && !partsSec) {
         const sw = this._switchables(d);
         const spots = this._splitSpots(d.id);
         if (sw.length) {
           const open = spots.length || s.splitOpen === d.id;
-          if (!open) adv.push(`<span class="acts"><button class="btn" data-act="splitopen">Split: it controls something elsewhere</button>${this._tip("split")}</span>`);
+          if (!open) adv.push(`<span class="acts"><button class="btn" data-act="splitopen">Place a part elsewhere</button>${this._tip("split")}</span>`);
           else {
             const rows = sw.map((e) => {
               const key = `entity:${e.entity_id}`;
@@ -5105,11 +7549,25 @@ Object.assign(DeviceFloorplanPanel.prototype, {
                   : `<button class="link" data-act="splitplace" data-id="${esc(e.entity_id)}">Place where it acts</button>`;
               return `<div class="srow"><span class="snm" title="${esc(e.entity_id)}">${esc(nm)}</span>${btn}</div>`;
             }).join("");
-            adv.push(`<div class="note split"><div><b>Split device</b> ${this._tip("split")}</div>${rows}</div>`);
+            adv.push(`<div class="note split"><div><b>Device parts (split)</b> ${this._tip("split")}</div>${rows}</div>`);
           }
           advSum.push(spots.length ? `Split: ${spots.length} part${spots.length === 1 ? "" : "s"} placed` : "Can be split");
         }
       }
+      const infoOf = (id) => (d.merged_info || []).find((m) => m.id === id);
+      for (const t of d.also_as || []) {
+        const m = infoOf(t);
+        const where = m ? `${esc(m.name)}${m.integration ? ` (${esc(this._intName(m.integration))})` : ""}` : esc(t);
+        adv.push(`<div class="irow"><span class="rowl">Also in Home Assistant as: ${where} ${this._tip("samedevice")}</span><button class="btn" data-act="mergeoff" data-id="${esc(t)}">Separate</button></div>`);
+        advSum.push("Same device");
+      }
+      for (const o of d.kept_apart_from || []) {
+        const od = this.byId.get(o);
+        adv.push(`<div class="irow"><span class="rowl">Kept apart from ${nm(od ? od.name : o)} (same MAC) ${this._tip("samedevice")}</span><button class="btn" data-act="mergeon" data-id="${esc(o)}">Treat as the same device</button></div>`);
+        advSum.push("Kept apart");
+      }
+      if (about) adv.push(`<div class="irow"><span class="rowl">Device</span><span class="ivr">${esc(about)}</span></div>`);
+      if (d.ident && !d.split && !d.loose) adv.push(this._identBlockHtml(d));
       if (st !== "skipped") {
         adv.push(`<span class="acts"><button class="btn" data-act="skipone">Skip this device</button>${this._tip("skip")}</span>`);
         if (d.integration) {
@@ -5120,18 +7578,610 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (adv.length) secs.push(this._isec("adv", { title: "Advanced", sum: advSum.join(" · "), icon: "mdi:tune-variant", body: adv.join("") }));
-    const left = [];
-    const right = [];
-    if (kind === "split") right.push(`<button class="btn" data-act="splitdel" data-id="${esc(d.id)}" title="This stops having its own marker and shows at the device's spot again (Undo brings it back)"><ha-icon icon="mdi:call-merge"></ha-icon>Show with the device</button>`);
-    else if (onPlan) right.push(`<button class="btn danger" data-act="remove">Remove from plan</button>`);
-    return `<div class="details insp">${head}<div class="ibody">${secs.join("")}</div>${this._ifoot(left, right)}</div>`;
+    let foot = null;
+    const nSp = this._splitSpots(d.id).length;
+    if (kind === "split") {
+      const ctl = this.byId.get(d.of);
+      foot = this._oneToOne(d.of)
+        ? { act: "partoff", id: d.id, icon: "mdi:call-merge", label: "Unsplit…", noteHtml: `${esc(d.name)} merges with ${nm(ctl ? ctl.name : "its device")}, as one marker.` }
+        : { act: "partoff", id: d.id, icon: "mdi:map-marker-remove-outline", label: "Remove from the plan…", noteHtml: `Goes back to ${nm(ctl ? ctl.name : "its device")}'s list of parts, ready to place again.` };
+    } else if (onPlan && bnd && s.memberView === d.id) {
+      foot = { act: "bout", id: d.id, icon: "mdi:link-variant-minus", label: "Take out of the bond…", note: "It keeps its own marker at the same spot. The others stay bonded." };
+    } else if (onPlan && this._boxHeld(d)) {
+      foot = this._partsOffAct(d);
+    } else if (onPlan) {
+      foot = { act: "remove", icon: "mdi:map-marker-remove-outline", label: "Remove from the plan", note: nSp ? `Its ${nSp} placed part${nSp === 1 ? "" : "s"} stay${nSp === 1 ? "s" : ""} on the plan. Undo brings it back.` : "Goes back to the Device Explorer. Undo brings it back." };
+    }
+    return `<div class="details insp">${head}<div class="ibody">${secs.join("")}</div>${this._ifoot(foot)}</div>`;
   },
 
   _removedHtml() {
     const cand = this.devices.filter((x) => this._inScope(x) && ["unplaced", "hiddenroom"].includes(this._status(x)));
     const head = this._ihead({ icon: `<span style="font-weight:700">?</span>`, name: `<div class="nm">Device removed from Home Assistant</div>`, sub: "This spot belonged to a device that no longer exists, for example after re-pairing it." });
     const body = `<label class="fl">Replace with (keeps this spot)<select data-act="replacedev"><option value="">Choose a device…</option>${cand.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.area_name ? ` · ${esc(x.area_name)}` : ""}</option>`).join("")}</select></label>`;
-    return `<div class="details insp">${head}<div class="ibody">${body}</div>${this._ifoot([], [`<button class="btn danger" data-act="remove">Remove from plan</button>`])}</div>`;
+    return `<div class="details insp">${head}<div class="ibody">${body}</div>${this._ifoot({ act: "remove", icon: "mdi:map-marker-remove-outline", label: "Remove from the plan", note: "Only this spot goes; Undo brings it back." })}</div>`;
+  },
+});
+const OWN_HANDLED = ["cameras", "climate", "media", "appliances"];
+const PART_DOMAINS = ["light", "switch", "cover", "fan", "valve"];
+
+Object.assign(DeviceFloorplanPanel.prototype, {
+
+  _whatOf(d) {
+    if (!d) return "other:";
+    const det = this._whatDetected(d);
+    return this._whatCur(this.deviceOpts[d.id], det) || det;
+  },
+
+  _ownHandled(d) {
+    return !!d && !d.split && !d.loose && OWN_HANDLED.includes(String(this._whatOf(d)).split(":")[0]);
+  },
+
+  _isController(d) {
+    return !!d && !d.split && !d.loose && !!this.work && this._splitSpots(d.id).length > 0 && !this._whatCur(this.deviceOpts[d.id]);
+  },
+
+  _whatCompact(d, optKey) {
+    const cur = this._whatCur(this.deviceOpts[optKey], this._whatDetected(d));
+    const v = cur || this._whatDetected(d);
+    const known = !!cur || !/^other:|:$/.test(v);
+    if (!known) return { chip: "", row: this._whatHtml(d, optKey) + this._identHtml(d) };
+    if (this.s.whatOpen === optKey) return { chip: `<div style="margin-top:4px">${this._whatHtml(d, optKey)}</div>`, row: this._identHtml(d) };
+    const dot = d && d.ident_improve ? `<span class="iddot" aria-label="A better type was detected"></span>` : "";
+    return { chip: `<button class="whatchip" data-act="whatopen" data-id="${esc(optKey)}" title="What is it? Change it">${dot}${esc(this._isController(d) ? "Controller" : this._whatLabel(v))}<ha-icon class="wpen" icon="mdi:pencil-outline" aria-hidden="true"></ha-icon></button>`, row: this._identHtml(d) };
+  },
+
+  _identHtml(d) {
+    if (!d || !d.ident || d.split || d.loose || !d.ident_improve) return "";
+    const was = this._whatDetected(d), to = this._identWhat(d);
+    const conf = { high: "High", medium: "Medium" }[d.ident.confidence] || "";
+    return `<button class="newbar insb" data-act="idgoadv" data-id="${esc(d.id)}"><span class="newdot" aria-hidden="true"></span><span class="nb"><b>Suggested type: ${esc(this._whatLabel(to))}</b><small>${esc(this._whatLabel(was))} → ${esc(this._whatLabel(to))}${conf ? ` · ${conf}` : ""}</small></span><span class="nbgo">Review ›</span></button>`;
+  },
+
+  _identBlockHtml(d) {
+    if (!d || !d.ident || d.split || d.loose) return "";
+    const s = this.s;
+    const opts = this.deviceOpts[d.id] || {};
+    const src = opts.category ? "your type" : d.pinned ? "kept from before" : "detected";
+    const open = s.idWhy === d.id;
+    const sug = d.ident_improve ? this._identRowHtml(d, null, open ? "all" : "", true) : "";
+    const why = !d.ident_improve ? `<button class="link" data-act="idwhy" data-id="${esc(d.id)}" aria-expanded="${open}">Why ${esc(this._whatLabel(this._identWhat(d)))}? ${open ? "▴" : "▾"}</button>${open ? this._identWhyShort(d.ident.reasons || [], true) : ""}` : "";
+    const r = s.idRun && s.idRun.id === d.id ? s.idRun : null;
+    const res = r ? `<div class="idres">${r.same ? `${SVG.check}Ran just now: still <b>${esc(r.now)}</b> (${esc(r.conf)})` : `Ran just now: now looks like <b>${esc(r.now)}</b> (was ${esc(r.was)})`}</div>` : "";
+    return `<div class="idblock"><div class="idbh">Identification</div>
+      <div class="idnow"><span>Now</span><b>${esc(this._whatLabel(this._whatOf(d)))}</b><small>(${src})</small></div>
+      ${sug ? `<div class="idsugh">Suggested</div>${sug}` : why}
+      <div class="idrun"><button class="btn" data-act="idagain" data-id="${esc(d.id)}" title="Work out again what this device is, from everything Home Assistant knows now. Nothing changes without your OK.">Run identification again</button></div>${res}</div>`;
+  },
+
+  _identWhyHtml(d) {
+    const id = d.ident;
+    const conf = { high: ["High", "ok"], medium: ["Medium", "warn"], ambiguous: ["Ambiguous", "off"] }[id.confidence] || ["", "off"];
+    const effects = d.ident_improve ? this._identEffects(d) : [];
+    const sf = id.stands_for ? `<div class="idr"><ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon>Its name points to the ${esc(id.stands_for.label.toLowerCase())}: it stays a ${esc((id.label || "").toLowerCase())}; the appliance comes with an appliance suggestion</div>` : "";
+    const hw = id.hardware ? `<div class="idr"><ha-icon icon="mdi:chip" aria-hidden="true"></ha-icon>Hardware: ${esc(id.hardware)} · on the plan it stands for the ${esc((id.represents || "").toLowerCase())}</div>` : "";
+    return `<div class="idwhy"><div class="idwh"><b>${esc(id.label || id.kind)}</b><span class="idconf ${conf[1]}">${conf[0]} confidence</span></div>${hw}${sf}
+      ${(id.reasons || []).map((r) => `<div class="idr"><ha-icon icon="mdi:check" aria-hidden="true"></ha-icon>${esc(r)}</div>`).join("")}
+      ${effects.length ? `<div class="idfx">What changes: ${effects.map(esc).join(" · ")}</div>` : ""}
+      <div class="idft"><ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>${d.ident_improve ? "Position, look and parts are kept." : "Not right? Pick what it is above."}${id.dkb ? `<span style="flex:1"></span><span title="Device Knowledge Base version">DKB ${esc(id.dkb)}</span>` : ""}</div></div>`;
+  },
+
+  _identWhat(d) {
+    const l = d.ident && d.ident.line;
+    if (!l || !l.endsWith(":")) return l;
+    return this._whatDetected({ ...d, category_auto: d.ident.category, ident: null, pinned: false });
+  },
+
+  _identEffects(d, icon = true) {
+    const was = d.category_auto, to = d.ident.category;
+    const out = [];
+    const cycles = ["washer", "dryer", "dishwasher", "oven", "coffee", "printer"].includes((this._identWhat(d) || "").split(":")[1]);
+    if (to === "appliances" && was !== "appliances" && cycles) out.push("Adds machine status");
+    if (to !== was) out.push(`Listed under ${(GROUPS[to] || GROUPS.other)[0]}`);
+    const ph = { lights: "Lights", climate: "Comfort", contacts: "Security", motion: "Security", cameras: "Security", appliances: "Appliances", media: "Media" };
+    const fan = (d.entities || []).some((e) => e.domain === "fan" || e.domain === "humidifier");
+    const grp = (c) => (fan && c !== "lights" ? "Comfort" : c === "sensors" ? null : ph[c] || "Other");
+    const cam = (d.entities || []).some((e) => e.domain === "camera");
+    if (grp(was) && grp(to) && grp(was) !== grp(to)) out.push(`Moves from ${grp(was)} to ${grp(to)} on the Mobile card${cam && grp(was) === "Security" ? " · its camera stays in Security" : ""}`);
+    const notHouse = new Set(["appliances", "media", "moving", "computers"]);
+    const doors = (d.entities || []).some((e) => e.domain === "binary_sensor" && ["door", "window", "opening", "garage_door"].includes(e.dc));
+    if (doors && notHouse.has(to) && !notHouse.has(was)) out.push("Its doors stop counting as house openings");
+    const ent = this.mainEntity[d.id] || d.main_entity;
+    if (icon && dfWhatIcon(this._identWhat(d), ent) !== dfWhatIcon(this._whatDetected(d), ent)) out.push("New icon");
+    return out;
+  },
+
+  async _identSet(ids, how) {
+    for (const id of ids) {
+      const d = this.byId.get(id);
+      if (!d || !d.ident) continue;
+      await this._ws("devices/options", { device_id: id, ident: how === "accept" ? "accept" : `keep:${d.ident.line}` }).catch((err) => this._saveError(err));
+    }
+    await this._reloadDevices();
+    if (how === "accept") this._toast(ids.length > 1 ? `${ids.length} devices updated` : "Updated: position, look and parts are kept", false);
+    this._render();
+  },
+
+  _identList() {
+    return this.devices.filter((d) => d.ident_improve && !d.loose && !this.skipped.has(d.id));
+  },
+
+  _applList() {
+    const bonded = new Set(Object.values((this.work && this.work.bonds) || {}).flat());
+    return (this.applSugg || []).filter((a) => a.members.every((m) => this.byId.get(m) && !this.skipped.has(m)) && !a.members.some((m) => bonded.has(m)) && !(a.type === "kind" && (this.deviceOpts[a.members[0]] || {}).appliance));
+  },
+
+  _identAll() {
+    return [...this._identList().map((d) => ({ k: `d:${d.id}`, conf: d.ident.confidence, d })), ...this._applList().map((a) => ({ k: `a:${a.key}`, conf: a.confidence, a }))];
+  },
+
+  _identBarHtml() {
+    const all = this._identAll();
+    if (!all.length) return "";
+    const dis = new Set(lsGet("iddis", []));
+    if (all.every((x) => dis.has(this._identDisKey(x)))) return "";
+    const n = (k, one, many) => (k ? `${k} ${k > 1 ? many : one}` : "");
+    const t = all.filter((x) => x.d).length, b = all.filter((x) => x.a && x.a.type === "bond").length, k = all.filter((x) => x.a && x.a.type === "kind").length;
+    const sub = [n(t, "type change", "type changes"), n(b, "possible bond", "possible bonds"), n(k, "appliance look", "appliance looks")].filter(Boolean).join(" · ");
+    return this._noticeHtml({ act: "idreview", lead: `<ha-icon icon="mdi:line-scan" aria-hidden="true"></ha-icon>`, title: `${all.length} device suggestion${all.length > 1 ? "s" : ""}`, sub: esc(sub), go: "Review ›", xact: "iddismiss", xt: "Close. You find Device suggestions in the ⋯ menu of the Device Explorer." });
+  },
+
+  _identDisKey(x) {
+    return x.d ? `${x.d.id}:${x.d.ident.line}` : `a:${x.a.key}`;
+  },
+
+  _identSel(dlg) {
+    if (!dlg.sel) dlg.sel = {};
+    return dlg.sel;
+  },
+
+  _identIcon(line, cat) {
+    return dfWhatIcon(line, null) || (GROUPS[cat] || GROUPS.other)[1];
+  },
+
+  _confPill(c) {
+    const m = { high: ["High", "ok"], medium: ["Medium", "warn"] }[c];
+    return m ? `<span class="idconf ${m[1]}">${m[0]}</span>` : "";
+  },
+
+  _identActs(k, open, act, id, label, title) {
+    return `<span class="idacts"><button class="link" data-act="idwhy2" data-id="${esc(k)}" aria-expanded="${!!open}">Why ${open ? "▴" : "▾"}</button><button class="btn small2 idkeepb" data-act="${act}" data-id="${esc(id)}" title="${esc(title)}">${label}</button></span>`;
+  },
+
+  _identExampleHtml() {
+    const d = { id: "__example", name: "YI Dome", pinned: true, category_auto: "computers", entities: [], ident: { category: "cameras", line: "cameras:camera", confidence: "high", reasons: [] } };
+    const row = this._identRowHtml(d, {}, false)
+      .replace(/<span class="idchips">[\s\S]*?<\/span>(?=\s*<\/span><\/div>$)/, "")
+      .replace(/data-act=/g, "data-ex=")
+      .replace(/<(input|button)\b/g, '<$1 disabled tabindex="-1"');
+    return `<span class="idex"><span class="idexh">How to read a suggestion</span>
+      <span class="idexrow" aria-hidden="true">${row}</span>
+      <span class="idexl"><b>①</b> <b>Before › Now:</b> the old and the new type</span>
+      <span class="idexl"><b>②</b> <b>Why ▾:</b> what the suggestion is based on</span>
+      <span class="idexl"><b>③</b> <b>Tick it, then Accept</b> · or <b>Keep current</b> to say no</span></span>`;
+  },
+
+  _identRowHtml(d, sel, open, insp = false) {
+    const id = d.ident;
+    const was = this._whatDetected(d), to = this._identWhat(d);
+    const [l1, l2] = this._whatLabel(was) === this._whatLabel(to) ? [(GROUPS[d.category_auto] || GROUPS.other)[0], (GROUPS[id.category] || GROUPS.other)[0]] : [this._whatLabel(was), this._whatLabel(to)];
+    const fx = this._identEffects(d, false);
+    const two = id.hardware ? ` (on a ${esc(id.hardware.toLowerCase())})` : "";
+    const k = `d:${d.id}`;
+    const acts = insp
+      ? `<span class="idacts"><button class="link" data-act="idwhy" data-id="${esc(d.id)}" aria-expanded="${!!open}">Why ${open ? "▴" : "▾"}</button><button class="btn small2 idkeepb" data-act="idkeep" data-id="${esc(d.id)}" title="Keep ${esc(this._whatLabel(was))}; this suggestion is not offered again">Keep current</button><button class="btn primary small2 idkeepb" data-act="idaccept" data-id="${esc(d.id)}">Accept</button></span>`
+      : this._identActs(k, open, "idkeep", d.id, "Keep current", `Keep ${this._whatLabel(was)}; this suggestion is not offered again`);
+    return `<div class="idrow2${insp ? " insp2" : ""}">${insp ? "" : `<label class="idck"><input type="checkbox" data-act="idsel" data-id="${esc(k)}"${sel[k] ? " checked" : ""} aria-label="Select ${esc(d.name)}"></label>`}
+      <span class="idicons" aria-hidden="true"><ha-icon icon="${this._identIcon(was, d.category_auto)}"></ha-icon><span>›</span><ha-icon class="to" icon="${this._identIcon(to, id.category)}"></ha-icon></span>
+      <span class="idn"><span class="idt">${insp ? "" : `<span class="idnm"><b>${esc(d.name)}</b>${this._confPill(id.confidence)}</span>`}${acts}</span>
+        <small>${esc(l1)} → <b>${esc(l2)}</b>${two}${!insp && d.area_name ? ` · ${esc(d.area_name)}` : ""}${insp ? ` ${this._confPill(id.confidence)}` : ""}</small>
+        ${fx.length ? `<span class="idchips">${fx.map((f) => `<span class="idchip${/^Leaves/.test(f) ? " amber" : ""}">${esc(f)}</span>`).join("")}</span>` : ""}
+        ${open ? this._identWhyShort(id.reasons || [], open === "all") : ""}</span></div>`;
+  },
+
+  _identWhyShort(reasons, all) {
+    if (!reasons.length) return "";
+    const list = all ? reasons : reasons.slice(0, 1);
+    return `<span class="idwhy2">${list.map((r) => `<span class="idr${/^Also looks like/.test(r) ? " alt" : ""}"><ha-icon icon="${/^Also looks like/.test(r) ? "mdi:approximately-equal" : "mdi:check"}" aria-hidden="true"></ha-icon>${esc(r)}</span>`).join("")}${!all && reasons.length > 1 ? `<button class="link" data-act="idwhyall">details</button>` : ""}</span>`;
+  },
+
+  _applRowHtml(a, sel, open) {
+    const k = `a:${a.key}`;
+    const ic = this._identIcon(`appliances:${a.appliance}`, "appliances");
+    const mem = a.members.map((m) => {
+      const d = this.byId.get(m);
+      const line = d.ident ? d.ident.line : "";
+      return `<span class="idmem"><ha-icon icon="${this._identIcon(line, d.ident ? d.ident.category : d.category)}" aria-hidden="true"></ha-icon>${esc(d.name)} <small>${esc(d.ident ? d.ident.label : "")}</small></span>`;
+    }).join("");
+    const bond = a.type === "bond";
+    const title = bond ? `${esc(a.name)} · ${esc(a.label)}` : `Show ${esc(a.name)} as a ${esc(a.label.toLowerCase())}?`;
+    const sub = bond ? `${a.members.length} devices, one marker · the appliance shows its state` : `It stays a plug; on the plan it looks and acts like the ${esc(a.label.toLowerCase())}`;
+    return `<div class="idrow2"><label class="idck"><input type="checkbox" data-act="idsel" data-id="${esc(k)}"${sel[k] ? " checked" : ""} aria-label="Select ${esc(a.name)}"></label>
+      <span class="idicons" aria-hidden="true"><ha-icon class="to" icon="${bond ? "mdi:link-variant" : ic}"></ha-icon></span>
+      <span class="idn"><span class="idt"><span class="idnm"><b>${title}</b>${this._confPill(a.confidence)}</span>${this._identActs(k, open, "idnot", a.key, bond ? "Not together" : "Keep as a plug", bond ? "These devices are not one appliance; not suggested again" : "Keep it a plug; not suggested again")}</span>
+        <small>${sub}</small>
+        <span class="idmems">${mem}</span>
+        ${open ? this._identWhyShort(a.why || [], open === "all") : ""}</span></div>`;
+  },
+
+  _identSummary(chosen) {
+    const ds = chosen.filter((x) => x.d), bs = chosen.filter((x) => x.a && x.a.type === "bond"), ks = chosen.filter((x) => x.a && x.a.type === "kind");
+    const parts = [];
+    if (ds.length) {
+      const lists = ds.filter((x) => x.d.category_auto !== x.d.ident.category).length;
+      parts.push(`${ds.length} device${ds.length > 1 ? "s" : ""} change type${lists === ds.length ? " and list" : lists ? ` (${lists} change list)` : ""}`);
+    }
+    const mv = ds.filter((x) => this._identEffects(x.d, false).some((f) => /on the Mobile card/.test(f))).length;
+    if (mv) parts.push(`${mv} move${mv > 1 ? "" : "s"} group on the Mobile card`);
+    if (bs.length) parts.push(`${bs.length} bond${bs.length > 1 ? "s" : ""} (one marker each)`);
+    if (ks.length) parts.push(`${ks.length} plug${ks.length > 1 ? "s" : ""} shown as appliance${ks.length > 1 ? "s" : ""}`);
+    return parts.join(" · ");
+  },
+
+  _identSecHead(icon, title, sec, rows, sel) {
+    const on = rows.filter((x) => sel[x.k]).length;
+    return `<div class="inch idsech2"><ha-icon icon="${icon}"></ha-icon><h3>${title}</h3><span style="flex:1"></span>${this._selTools(on, rows.length, "idsecall", "idsecnone", `data-id="${sec}"`)}</div>`;
+  },
+
+  _identReviewHtml(wrap) {
+    const dlg = this.s.dialog;
+    const all = this._identAll();
+    const sel = this._identSel(dlg);
+    const ids = all.filter((x) => x.d), appl = all.filter((x) => x.a);
+    const why = (k) => (dlg.why === k ? (dlg.whyAll ? "all" : "one") : "");
+    const byCat = new Map();
+    for (const x of ids) {
+      const c = x.d.ident.category;
+      if (!byCat.has(c)) byCat.set(c, []);
+      byCat.get(c).push(x.d);
+    }
+    const sec1 = [...byCat.entries()].map(([c, ds]) => `<div class="idgh">${esc((GROUPS[c] || GROUPS.other)[0])} <span>${ds.length}</span></div>${ds.map((d) => this._identRowHtml(d, sel, why(`d:${d.id}`))).join("")}`).join("");
+    const sec2 = appl.map((x) => this._applRowHtml(x.a, sel, why(x.k))).join("");
+    const chosen = all.filter((x) => sel[x.k]);
+    const n = chosen.length;
+    const confirm = dlg.confirm && n ? `<div class="idconfirm"><b>Accept ${n} suggestion${n > 1 ? "s" : ""}?</b><span>${esc(this._identSummary(chosen))}</span><span class="idcfa"><button class="btn" data-act="idcancel">Cancel</button><button class="btn primary" data-act="idconfirm">Confirm</button></span></div>` : "";
+    return wrap(`<div class="idhead"><ha-icon icon="mdi:line-scan" aria-hidden="true"></ha-icon><span><span class="idtitle"><h2>Review device suggestions</h2>${this._tip("devsugg")}</span><small>${all.length} suggestion${all.length === 1 ? "" : "s"} · Changes apply only after approval · Positions, custom appearance and parts are kept</small></span><button class="small" data-act="closedlg" aria-label="Close">${SVG.close}</button></div>
+      <div class="idlist">
+        ${sec1 ? `<div class="incsec idsec2">${this._identSecHead("mdi:shape-outline", "What your devices are", "d", ids, sel)}${sec1}</div>` : ""}
+        ${sec2 ? `<div class="incsec idsec2">${this._identSecHead("mdi:link-variant", "Devices that work together", "a", appl, sel)}<p class="fhelp idsech">Each device keeps what it is; together they become the appliance you use.</p>${sec2}</div>` : ""}
+        ${!sec1 && !sec2 ? `<p>Nothing to review.</p>` : ""}
+      </div>
+      ${confirm}
+      <div class="acts idfoot">${all.length > 1 ? `<span class="idn2">${n} selected</span><span style="flex:1"></span><button class="btn" data-act="idaskall">Accept all ${all.length}</button><button class="btn primary" data-act="idask"${n ? "" : " disabled"}>Accept ${n} selected</button>` : `<span style="flex:1"></span><button class="btn primary" data-act="idaskall">Accept</button>`}</div>`, 620);
+  },
+
+  async _identApplySel() {
+    const dlg = this.s.dialog;
+    const sel = this._identSel(dlg);
+    const chosen = this._identAll().filter((x) => sel[x.k]);
+    const undo = { ids: [], bonds: [], appl: [] };
+    for (const x of chosen.filter((y) => y.d)) {
+      await this._ws("devices/options", { device_id: x.d.id, ident: "accept" }).catch((err) => this._saveError(err));
+      undo.ids.push(x.d.id);
+    }
+    const bonds = chosen.filter((y) => y.a && y.a.type === "bond");
+    if (bonds.length && this.work) {
+      this._change(() => {
+        const wb = this.work.bonds || (this.work.bonds = {});
+        const meta = this.work.bond_meta || (this.work.bond_meta = {});
+        for (const x of bonds) {
+          const ms = x.a.members;
+          const bid = `b${Date.now().toString(36)}${undo.bonds.length}`;
+          wb[bid] = [...ms];
+          meta[bid] = { name: x.a.name };
+          x.bid = bid;
+          const lead = ms.find((m) => this.work.positions[m]);
+          if (lead) for (const m of ms) if (m !== lead && this.work.positions[m]) this._moveTo(m, this.work.positions[lead].x, this.work.positions[lead].y, !!this.work.positions[lead].approx);
+          undo.bonds.push(bid);
+        }
+      });
+    }
+    for (const x of chosen.filter((y) => y.a && (y.a.type === "kind" || y.bid))) {
+      const target = x.bid ? `bond:${x.bid}` : x.a.members[0];
+      if (!x.bid && (this.deviceOpts[target] || {}).appliance) continue;
+      await this._ws("devices/options", { device_id: target, ...(x.bid ? { category: "appliances" } : {}), appliance: x.a.appliance }).catch((err) => this._saveError(err));
+      undo.appl.push(target);
+    }
+    this.s.idUndo = undo;
+    await this._reloadDevices();
+    if (this.s.dialog === dlg && this._identAll().length) Object.assign(dlg, { sel: {}, confirm: false });
+    else if (this.s.dialog === dlg) this.s.dialog = null;
+    const n = undo.ids.length + undo.bonds.length + chosen.filter((y) => y.a && y.a.type === "kind").length;
+    this.s.toast = null;
+    this._toast(`${n} suggestion${n > 1 ? "s" : ""} applied · positions, look and parts are kept`, { act: "idundo" });
+    this._render();
+  },
+
+  async _identUndo() {
+    const u = this.s.idUndo;
+    if (!u) return;
+    this.s.idUndo = null;
+    for (const id of u.ids) await this._ws("devices/options", { device_id: id, ident: "undo" }).catch((err) => this._saveError(err));
+    for (const id of u.appl) await this._ws("devices/options", { device_id: id, appliance: null, ...(id.startsWith("bond:") ? { category: null } : {}) }).catch((err) => this._saveError(err));
+    if (u.bonds.length && this.work) {
+      this._change(() => {
+        for (const b of u.bonds) {
+          if (this.work.bonds) delete this.work.bonds[b];
+          if (this.work.bond_meta) delete this.work.bond_meta[b];
+        }
+      });
+    }
+    await this._reloadDevices();
+    this._toast("Undone: everything is as it was", false);
+    this._render();
+  },
+
+  _spotRoom(id) {
+    const pos = this.work && this.work.positions[id];
+    if (pos) {
+      const sh = this.work.shapes || {};
+      const R = this._ratio();
+      const hit = Object.keys(sh).find((k) => Array.isArray(sh[k]) && sh[k].length >= 3 && !(this.work.hidden_rooms || []).includes(k) && ptInPoly(pos.x, pos.y, sh[k], R));
+      if (hit) return hit;
+    }
+    const d = this.byId.get(id);
+    if (d && d.split) {
+      const e = this._hass && this._hass.entities && this._hass.entities[d.entity_id];
+      if (e && e.area_id) return e.area_id;
+    }
+    return d ? d.area_id : null;
+  },
+
+  _roomName(aid) {
+    const a = this.areaById && this.areaById.get(aid);
+    return (a && a.name) || aid || "";
+  },
+
+  _roomChip(aid, id) {
+    if (!aid) return "";
+    const nm = this._roomName(aid);
+    const multi = this.plans.length > 1 && this._plan();
+    const on = this.s.inspRoom && this.s.inspRoom.sel === id && this.s.inspRoom.aid === aid;
+    const c = this._roomCol(aid);
+    return `<button class="roomchip ${on ? "on" : ""}" data-act="inroom" data-id="${esc(aid)}" style="--rc:${c}" title="Show the room on the plan" aria-pressed="${!!on}"><ha-icon icon="${esc(this._roomIco(aid, nm))}"></ha-icon>${multi ? `${esc(this._plan().name)} · ` : ""}${esc(nm)}</button>`;
+  },
+
+  _ago(t) {
+    const m = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 60000));
+    if (m < 1) return "just now";
+    if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60);
+    return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+  },
+
+  _ctxLine(d) {
+    const h = this._hass;
+    if (!h || !d) return "";
+    const e = d.split || d.loose ? d.entity_id : this.mainEntity[d.id] || d.main_entity;
+    if (this._isGone(d)) return `<span class="igone">No longer in Home Assistant: its integration was removed or isn't loading. If it is gone, remove it from the plan.</span>`;
+    const st = e && h.states[e];
+    if (!st) return "";
+    const fmt = (x) => (h.formatEntityState ? h.formatEntityState(x) : x.state);
+    const bits = [fmt(st)];
+    if (st.state === "unavailable") return bits[0];
+    const dom = e.split(".")[0];
+    const ents = d.split || d.loose ? [e] : (d.entities || []).map((x) => x.entity_id);
+    const find = (dc) => ents.map((x) => h.states[x]).find((x) => x && x.attributes && x.attributes.device_class === dc && !["unavailable", "unknown"].includes(x.state));
+    if (dom === "vacuum" || dom === "lawn_mower") {
+      const b = st.attributes.battery_level != null ? st.attributes.battery_level : (find("battery") || {}).state;
+      if (b != null && b !== "" && !Number.isNaN(Number(b))) bits.push(`${Math.round(Number(b))} %`);
+    } else if (dom === "climate" || dom === "water_heater") {
+      const t = st.attributes.current_temperature;
+      if (t != null) bits.push(`${t} ${(h.config && h.config.unit_system && h.config.unit_system.temperature) || "°C"}`);
+    } else if (["switch", "light", "fan"].includes(dom)) {
+      const p = find("power");
+      if (p) bits.push(fmt(p));
+    } else if (["binary_sensor", "cover", "lock"].includes(dom)) {
+      const b = find("battery");
+      bits.push(this._ago(st.last_changed));
+      if (b && dom !== "binary_sensor") bits.push(fmt(b));
+    }
+    return bits.filter(Boolean).join(" · ");
+  },
+
+  _partsOf(d) {
+    if (!d || d.split || d.loose || !this.work) return null;
+    const placed = this._splitSpots(d.id);
+    const ents = (d.entities || []).filter((x) => !x.other && PART_DOMAINS.includes(x.domain));
+    if (placed.length) {
+      const keys = new Set(ents.map((x) => x.entity_id));
+      for (const k of placed) if (!keys.has(k.slice(7))) ents.push({ entity_id: k.slice(7), domain: k.slice(7).split(".")[0], name: entName(this._hass, k.slice(7)) });
+      return ents;
+    }
+    if (ents.length < 2 || this._ownHandled(d)) return null;
+    return ents;
+  },
+
+  _partLight(devId, eid) {
+    const L = (this.work.positions[devId] || {}).light;
+    if (!L || !L.type || String(eid).split(".")[0] !== "light") return {};
+    const keep = { ...L };
+    for (const k of ["cx", "cy", "x1", "y1", "x2", "y2", "pts"]) delete keep[k];
+    return keep.type === "xmas" && (keep.lay || "line") === "line" ? {} : { light: keep };
+  },
+
+  _lightAway(pos) {
+    const l = pos && pos.light;
+    if (!l || !Number.isFinite(l.cx) || !Number.isFinite(l.cy)) return 0;
+    const pxw = (this._vpW || 800) * (this.s.z || 1);
+    return (Math.hypot(l.cx - pos.x, (l.cy - pos.y) / this._ratio()) * pxw) / 100;
+  },
+
+  _partName(e) {
+    return (e.name && e.name !== e.entity_id ? e.name : null) || entName(this._hass, e.entity_id);
+  },
+
+  _partHome(eid, name) {
+    const e = this._hass && this._hass.entities && this._hass.entities[eid];
+    if (e && e.area_id && this.work.anchors[e.area_id]) return e.area_id;
+    const nm = ` ${String(name || "").toLowerCase()} `;
+    const rooms = [...(this.areaById ? this.areaById.values() : [])].filter((a) => this.work.anchors[a.area_id || a.id]).sort((x, y) => String(y.name).length - String(x.name).length);
+    const idOf = (a) => a.area_id || a.id;
+    const aliases = (a) => ((this._hass && this._hass.areas && this._hass.areas[idOf(a)] && this._hass.areas[idOf(a)].aliases) || a.aliases || []).map((x) => String(x).toLowerCase());
+    const hit = rooms.find((a) => [String(a.name || "").toLowerCase(), ...aliases(a)].some((n) => n && nm.includes(` ${n} `)));
+    if (hit) return idOf(hit);
+    const TYPE = new Set(["light", "lights", "lamp", "lamps", "ceiling", "shutter", "shutters", "spots", "spot", "pendant", "switch", "relay", "blind", "blinds", "cover", "socket", "plug", "outlet", "fan", "valve", "wall", "room", "strip", "led", "main", "door", "window"]);
+    const words = nm.split(/[^a-z0-9\u00c0-\u024f\u0370-\u03ff]+/).filter((w) => w.length >= 4 && !TYPE.has(w));
+    for (const w of words) {
+      const m = rooms.filter((a) => String(a.name || "").toLowerCase().split(/[^a-z0-9\u00c0-\u024f\u0370-\u03ff]+/).includes(w));
+      if (m.length === 1) return idOf(m[0]);
+    }
+    return null;
+  },
+
+  _placeAllParts(d) {
+    const parts = this._partsOf(d) || [];
+    const placed = new Set(this._splitSpots(d.id));
+    const todo = parts.filter((e) => !placed.has(`entity:${e.entity_id}`));
+    const byRoom = new Map();
+    let none = 0;
+    for (const e of todo) {
+      const aid = this._partHome(e.entity_id, this._partName(e));
+      if (!aid) { none++; continue; }
+      byRoom.set(aid, [...(byRoom.get(aid) || []), e]);
+    }
+    let n = 0;
+    this._change(() => {
+      for (const [aid, list] of byRoom) {
+        const spots = this._freeSpots(aid, list.length);
+        list.forEach((e, i) => {
+          const p = spots[i] || this.work.anchors[aid];
+          if (!p) return;
+          this.work.positions[`entity:${e.entity_id}`] = { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000, of: d.id, approx: true, ...this._partLight(d.id, e.entity_id) };
+          n++;
+        });
+      }
+    });
+    this._syncSplit();
+    const msg = [`${n} part${n === 1 ? "" : "s"} placed in their rooms (approximate).`];
+    if (none) msg.push(`${none} without a room: use Place where it acts.`);
+    this._toast(msg.join(" "));
+  },
+
+  _aboutLine(d) {
+    if (!d || (!d.model && !d.manufacturer)) return "";
+    const what = d.model && d.manufacturer ? `${d.model} by ${d.manufacturer}` : d.model || d.manufacturer;
+    return d.sw_version ? `${what} · firmware ${d.sw_version}` : what;
+  },
+
+  _partsSecHtml(d, here) {
+    const parts = this._partsOf(d);
+    if (!parts) return "";
+    const s = this.s;
+    const onPart = !!here && here !== d.id;
+    const spots = new Set(this._splitSpots(d.id));
+    const nPlaced = parts.filter((e) => spots.has(`entity:${e.entity_id}`)).length;
+    const sum = `${nPlaced} of ${parts.length} placed`;
+    const one = parts.length <= 1;
+    const sel = !onPart && s.partsSel && s.partsSel.ctrl === d.id ? s.partsSel : null;
+    const body = () => {
+      const all = s.partsAll === d.id || !!sel;
+      const shown = all ? parts : parts.slice(0, 8);
+      const tile = (icon) => `<span class="pico ico">${icon}</span>`;
+      const rows = shown.map((e) => {
+        const key = `entity:${e.entity_id}`;
+        const placed = spots.has(key);
+        const placing = s.placingBox === `${d.id}|${e.entity_id}`;
+        const pos = placed && this.work.positions[key];
+        const room = placed ? this._spotRoom(key) : null;
+        const ico = e.domain === "light" ? "mdi:lightbulb-outline" : e.domain === "cover" ? "mdi:window-shutter" : e.domain === "fan" ? "mdi:fan" : e.domain === "valve" ? "mdi:valve" : "mdi:toggle-switch-outline";
+        const where = placed ? esc(this._roomName(room) || "On the plan") : placing ? "Click on the plan…" : "Not placed";
+        const st = !placed ? "" : pos && pos.approx ? `<span class="pdot" title="Approximate: drag it to its exact spot"></span>` : `<ha-icon class="pok" icon="mdi:check-circle-outline" title="Placed"></ha-icon>`;
+        const ck = sel ? (placed ? `<input type="checkbox" class="pck" data-act="partspick" data-id="${esc(key)}" ${sel.keys.includes(key) ? "checked" : ""} aria-label="Select ${esc(this._partName(e))}">` : `<span class="pck"></span>`) : "";
+        const end = sel ? "" : key === here ? `<small class="phere">This part</small>` : placed ? `<button class="small" data-act="locate" data-id="${esc(key)}" title="Show on plan" aria-label="Show on plan">${SVG.locate}</button><button class="small" data-act="selid" data-id="${esc(key)}" title="Open this part" aria-label="Open this part">›</button>`
+          : onPart ? "" : placing ? `<button class="link" data-act="boxcancel">Cancel</button>` : `<button class="btn sm" data-act="splitplace" data-id="${esc(e.entity_id)}">Place</button>`;
+        return `<div class="prt">${ck}${tile(`<ha-icon icon="${ico}"></ha-icon>`)}<span class="pmain"><span class="pnm" title="${esc(e.entity_id)}">${esc(this._partName(e))}</span><small>${where}</small></span>${st}${end}</div>`;
+      }).join("");
+      const croom = this.work.positions[d.id] ? this._spotRoom(d.id) : d.area_id;
+      const ctrl = `<div class="prt">${sel ? `<span class="pck"></span>` : ""}${tile(this._iconHtml(d))}<span class="pmain"><span class="pnm">${esc(d.name)}</span><small>${esc(["Controller", this._roomName(croom)].filter(Boolean).join(" · "))}</small></span>${sel ? "" : !onPart ? `<small class="phere">This device</small>` : `${this.work.positions[d.id] ? `<button class="small" data-act="locate" data-id="${esc(d.id)}" title="Show on plan" aria-label="Show on plan">${SVG.locate}</button>` : ""}<button class="small" data-act="selid" data-id="${esc(d.id)}" title="Open the controller" aria-label="Open the controller">›</button>`}</div>`;
+      const more = !sel && parts.length > 8 ? `<button class="link pmore" data-act="partsall2" data-id="${esc(d.id)}">${all ? "Show fewer" : `Show all ${parts.length}`}</button>` : "";
+      const left = parts.length - nPlaced;
+      const foot = [];
+      if (sel) {
+        const n = sel.keys.length;
+        foot.push(`<div class="psel">${this._selTools(n, nPlaced, "partspickall", "partspicknone")}<span style="flex:1"></span><button class="link" data-act="partssel">Cancel</button></div>`);
+        foot.push(`<button class="btn danger" data-act="partsoffsel" ${n ? "" : "disabled"}>${n ? `Remove ${n} part${n === 1 ? "" : "s"}…` : "Remove parts…"}</button>`);
+      } else if (!onPart) {
+        if (left && !one) foot.push(`<button class="btn pwide" data-act="partsall" title="Place the parts that aren't on the plan near the room each one acts in (approximate)"><ha-icon icon="mdi:auto-fix"></ha-icon>Auto-place ${left} part${left === 1 ? "" : "s"}</button>`);
+        if (nPlaced && (this._virtual(d) || !one)) foot.push(this._iact(one ? { act: "partoff", id: `entity:${parts[0].entity_id}`, icon: "mdi:call-merge", label: "Unsplit…", noteHtml: `${nm(this._partName(parts[0]))} merges with ${esc(d.name)}, as one marker.` } : { act: "partssel", id: d.id, icon: "mdi:map-marker-remove-outline", label: "Remove parts from the plan…", note: "Choose which. They go back to its list of parts, ready to place again." }));
+      }
+      const unlit = !one && left && parts.some((e) => e.domain === "light") ? `<p class="fhelp" style="margin-top:6px">Parts that aren't placed don't light up the plan.</p>` : "";
+      return `<p class="fhelp">${onPart ? "One device, placed where each part acts." : "Place each part where it acts."} ${this._tip("split")}</p>${ctrl}${rows}${more}${unlit}${foot.length ? `<div class="pfoot">${foot.join("")}</div>` : ""}`;
+    };
+    return this._isec("parts", { title: "Device parts", sum, icon: "mdi:source-branch", cls: "prtsec", body });
+  },
+
+  _iact(a) {
+    const note = dfTerms(a.noteHtml || (a.note ? esc(a.note) : ""));
+    return `<div class="iactw"><button class="iact" data-act="${esc(a.act)}"${a.id ? ` data-id="${esc(a.id)}"` : ""}><ha-icon icon="${esc(a.icon)}"></ha-icon><span>${esc(a.label)}</span></button>${note ? `<small class="iactn">${note}</small>` : ""}</div>`;
+  },
+
+  _virtual(d) {
+    return !!d && this._whatCur(this.deviceOpts[d.id]) === "buttons:virtual";
+  },
+
+  _boxHeld(d) {
+    return !!d && !d.split && !d.loose && !!this.work && !this._virtual(d) && this._splitSpots(d.id).length > 0;
+  },
+
+  _partsOffAct(d) {
+    if (this._oneToOne(d.id)) {
+      const key = this._splitSpots(d.id)[0];
+      const part = this.byId.get(key);
+      return { act: "partoff", id: key, icon: "mdi:call-merge", label: "Unsplit…", noteHtml: `${nm(part ? part.name : "The part")} merges with ${esc(d.name)}, as one marker.` };
+    }
+    const n = this._splitSpots(d.id).length;
+    return { act: "remove", icon: "mdi:map-marker-remove-outline", label: "Remove from the plan", note: `Goes back to the Device Explorer with its ${n} part${n === 1 ? "" : "s"}. Undo brings it back.` };
+  },
+
+  _removeWithParts(id) {
+    const keys = this._splitSpots(id);
+    this._change(() => {
+      for (const k of keys) delete this.work.positions[k];
+      this._unbond(id);
+      delete this.work.positions[id];
+    });
+    for (const k of keys) {
+      const it = this.byId.get(k);
+      if (it && it.split) { this.byId.delete(k); this.devices = this.devices.filter((x) => x !== it); }
+    }
+  },
+
+  _oneToOne(ctrlId) {
+    const c = this.byId.get(ctrlId);
+    return ((c && this._partsOf(c)) || []).length <= 1;
+  },
+
+  _partsOff(keys) {
+    keys = keys.filter((k) => this.work.positions[k]);
+    if (!keys.length) return false;
+    const of = this.work.positions[keys[0]].of;
+    const one = keys.length === 1 && !!of && this._oneToOne(of);
+    this._change(() => {
+      const pp = this.work.positions[keys[0]] || {};
+      if (one && of && !this.work.positions[of] && this.byId.has(of)) this.work.positions[of] = { x: pp.x, y: pp.y, ...(pp.approx ? { approx: true } : {}) };
+      const cp = of && this.work.positions[of];
+      const L = pp.light;
+      if (one && cp && L) {
+        const light = { ...L };
+        for (const k of ["cx", "cy", "x1", "y1", "x2", "y2", "pts"]) delete light[k];
+        cp.light = light;
+      }
+      for (const k of keys) delete this.work.positions[k];
+    });
+    for (const k of keys) {
+      const it = this.byId.get(k);
+      if (it && it.split) { this.byId.delete(k); this.devices = this.devices.filter((x) => x !== it); }
+      if (this.s.sel === k) this.s.sel = of && this.byId.has(of) ? of : null;
+    }
+    return one;
+  },
+
+  _partIndex(d) {
+    const dev = this.byId.get(d.of);
+    const parts = (dev && this._partsOf(dev)) || [];
+    const i = parts.findIndex((e) => e.entity_id === d.entity_id);
+    return i >= 0 && parts.length > 1 ? `${i + 1} of ${parts.length}` : "";
   },
 });
 Object.assign(DeviceFloorplanPanel.prototype, {
@@ -5317,13 +8367,28 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
   },
 
+  _mountTable() {
+    const ceil = String((this._plan() || {}).ceiling || 2.6);
+    return { floor: ["0", "Floor"], desk: ["0.8", "Desk"], wall: ["1.5", "Wall"], high: ["2.2", "High on the wall"], ceiling: [ceil, "Ceiling"] };
+  },
+
+  _heightOf(d, pos) {
+    if (!pos) return null;
+    if (Number.isFinite(pos.h)) return pos.h;
+    const am = d && !this._bondOf(d.id) && d.mount && !pos.h_off && this._mountTable()[d.mount];
+    return am ? Number(am[0]) : null;
+  },
+
   _heightHtml(d, pos) {
     if (!pos || String(d.id).startsWith("ph:")) return "";
     const ceil = String((this._plan() || {}).ceiling || 2.6);
     const presets = [["0", "Floor"], ["0.8", "Desk"], ["1.5", "Wall"], ["2.2", "High on the wall"], [ceil, "Ceiling"]];
+    const MOUNT = this._mountTable();
+    const am = !this._bondOf(d.id) && d.mount && MOUNT[d.mount];
     const row = (which, v, label, tip) => {
       const known = v != null && presets.some(([pv]) => Number(pv) === v);
-      return `<label class="fl"><span>${label} ${this._tip(tip)}</span><span style="display:flex;gap:6px;align-items:center"><select data-hfor="${which}" style="flex:1"><option value="" ${v == null ? "selected" : ""}>Not set</option>${presets.map(([pv, pl]) => `<option value="${pv}" ${known && Number(pv) === v ? "selected" : ""}>${pl} (${pv} m)</option>`).join("")}${v != null && !known ? `<option value="${v}" selected>Other (${v} m)</option>` : ""}</select><input type="number" data-hfor="${which}" min="0" max="10" step="0.1" value="${v == null ? "" : v}" style="width:70px" aria-label="${esc(label)} in metres"> m</span></label>`;
+      const auto = which === "pos" && am && v == null && !pos.h_off;
+      return `<label class="fl"><span>${label} ${this._tip(tip)}</span><span style="display:flex;gap:6px;align-items:center"><select data-hfor="${which}" style="flex:1">${which === "pos" && am ? `<option value="auto" ${auto ? "selected" : ""}>${am[1]} (${am[0]} m) · automatic</option>` : ""}<option value="" ${v == null && !auto ? "selected" : ""}>Not set</option>${presets.map(([pv, pl]) => `<option value="${pv}" ${known && Number(pv) === v ? "selected" : ""}>${pl} (${pv} m)</option>`).join("")}${v != null && !known ? `<option value="${v}" selected>Other (${v} m)</option>` : ""}</select><input type="number" data-hfor="${which}" min="0" max="10" step="0.1" value="${v == null ? "" : v}" placeholder="${which === "pos" && am && !pos.h_off ? am[0] : ""}" style="width:70px" aria-label="${esc(label)} in metres"> m</span></label>`;
     };
     const bond = this._bondOf(d.id);
     return `<div class="fl" style="display:flex;flex-direction:column;gap:4px">${row("pos", pos.h, bond ? "Mounting height of the bond" : "Mounting height", "height")}${pos.box ? row("box", pos.box.h, "Height of its box", "box") : ""}</div>`;
@@ -5390,43 +8455,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const pos = this.work.positions[d.id];
     const eid = pos && this._openingEnt(d.id);
     if (!eid) return "";
-    const as = this._openAs(d.id);
-    const g = this._openGeo(d.id);
-    const nm = (k) => esc(((this.byId.get(k) || {}).name) || String(k).replace(/^entity:/, ""));
-    const chips = [["door", "Door"], ["window", "Window"], ["shutter", "Shutter"]].map(([k, l]) => `<button class="${as === k ? "on" : ""}" data-act="openas" data-as="${k}">${l}</button>`).join("");
-    const P0 = this.work.positions;
-    const rollKey = g && g.kind === "own" ? d.id : g && g.merged ? g.base : null;
-    const rollGeo = rollKey && P0[rollKey] && P0[rollKey].opening;
-    const roll = rollGeo && rollGeo.roll ? rollGeo.roll : (eid.startsWith("cover.") && this._hass && this._hass.states[eid] && this._hass.states[eid].attributes.current_position != null ? "roller" : "sliding");
-    const what = as === "shutter" ? `a white bar for the part that is closed (open: nothing, closed: a full bar${roll === "roller" ? ", growing from the centre to both ends" : ", growing from the bar's first end"}); the room gets darker by day as it closes` : as === "window" ? "a light blue bar while open; a window always lets daylight in" : "a light blue bar while open, nothing while closed";
-    const rollChips = as === "shutter" && rollGeo ? `<div class="lchips">${[["sliding", "Sliding"], ["roller", "Roller"]].map(([k, l]) => `<button class="${roll === k ? "on" : ""}" data-act="openroll" data-roll="${k}" data-key="${esc(rollKey)}">${l}</button>`).join("")}</div>` : "";
-    let acts;
-    let hint;
-    if (g && g.kind === "own") {
-      const twins = Object.keys(this.work.positions).filter((k) => k !== d.id && (this._openGeo(k) || {}).base === d.id);
-      acts = `<button class="btn" data-act="opendel">✕ Remove the bar</button>${twins.length ? `<button class="btn" data-act="openswap">⇄ Switch side of ${twins.length === 1 ? nm(twins[0]) : "the twins"}</button>` : ""}`;
-      hint = `Drag the two ends along the wall (they snap straight and to other bars' ends, Alt for any angle).${twins.length ? ` ${twins.map(nm).join(", ")} ${twins.length === 1 ? "sits" : "sit"} beside it and follow${twins.length === 1 ? "s" : ""}.` : " Put a second sensor of the same opening on this spot and it gets a twin bar beside this one."} On the card: ${what}.`;
-    } else if (g) {
-      const be = this._openingEnt(g.base) || "";
-      const canMerge = eid.startsWith("cover.") !== be.startsWith("cover.");
-      const mergeBtn = canMerge ? `<button class="btn" data-act="openmerge">${g.merged ? "Separate the bars" : "⊕ Combine into one bar"}</button>` : "";
-      if (g.merged) {
-        acts = `${mergeBtn}<button class="btn" data-act="openownbar">✏ Draw its own bar</button>`;
-        hint = `One bar together with ${nm(g.base)}, driven by the shutter (daylight too). If the shutter says closed but the contact says open, the bar pulses orange-red.`;
-      } else {
-        acts = `<button class="btn" data-act="openswap">⇄ Switch side</button>${mergeBtn}<button class="btn" data-act="openownbar">✏ Draw its own bar</button>`;
-        hint = `${g.kind === "link" ? "Next to" : "Same spot as"} ${nm(g.base)}: same length, a few pixels beside its bar, and moves with it. On the card: ${what}.${canMerge ? " A shutter and a contact of the same opening? <b>Combine into one bar</b>." : ""}`;
-      }
-    } else {
-      const P = this.work.positions;
-      const near = Object.keys(P).filter((k) => k !== d.id && P[k].opening && P[k].opening.x1 != null && this._openingEnt(k)).map((k) => [k, Math.hypot((P[k].opening.x1 + P[k].opening.x2) / 2 - pos.x, (P[k].opening.y1 + P[k].opening.y2) / 2 - pos.y)]).sort((x, y) => x[1] - y[1]).slice(0, 4);
-      acts = `<button class="btn" data-act="opendraw">✏ Draw it on the plan</button>${near.length ? `<select data-act="openlink" aria-label="Next to another bar"><option value="">Next to…</option>${near.map(([k]) => `<option value="${esc(k)}">${nm(k)}</option>`).join("")}</select>` : ""}`;
-      hint = `Mark where the ${as} is: the card then shows ${what}, instead of a marker. Already a bar for this opening (the shutter, say)? Put this sensor on the same spot, or pick it under <b>Next to…</b>.`;
-    }
-    const short = g && g.kind === "own" ? "Drag the two ends along the wall." : g ? `${g.merged ? "One bar with" : "Next to"} ${nm(g.base)}.` : `Not drawn yet: in Live it only shows while open.`;
-    return `<div class="lsec opn"><div class="lchips">${chips}</div>${rollChips}
-      <div class="iacts">${acts}</div>
-      <div class="ihint">${short} On the card: ${what}. ${this._tip("open", ["Opening on the plan", hint.replace(/<[^>]+>/g, "")])}</div></div>`;
+    const op = this._dwOf(eid), o = op && this._dwGet(op);
+    return `<div class="lsec opn"><div class="ihint">${o ? `On <button class="link dfgo" data-act="dwgoop" data-id="${esc(op)}">${esc(this._dwName(o))}</button>. Change its door or window there.` : `Assign it to its door or window in ${dfGo("doors", "Doors &amp; windows")}.`}</div></div>`;
   },
 
   _isTv(id) {
@@ -5468,9 +8498,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return null;
   },
 
+  _glowKind(id) {
+    const pos = this.work && this.work.positions[this._bondLeader(id)];
+    if (pos && pos.as === "none_appl") return "none_appl";
+    const a = this._applType(id);
+    if (["washer", "dryer", "dishwasher"].includes(a)) return a;
+    return pos && pos.light && ["drum", "line"].includes(pos.light.type) ? "washer" : null;
+  },
+
   _isLight(id) {
     if (this._isTv(id)) return true;
-    if (this._applType(id) || ((this.work.positions[this._bondLeader(id)] || {}).as === "none_appl")) return true;
+    if (this._glowKind(id)) return true;
     const b = this._bondOf(id);
     const ids = b ? b[1] : [id];
     return ids.some((m) => {
@@ -5478,10 +8516,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (!d) return false;
       if (d.split) return d.entity_id.startsWith("light.") || d.as === "light";
       if (d.loose) return String(d.entity_id || "").startsWith("light.");
-      if ((d.category || d.group) === "lights") return true;
+      if (this._isController && this._isController(d)) return true;
       const e = this.mainEntity[d.id] || d.main_entity;
       const spots = new Set(this._splitSpots(d.id).map((k) => k.slice(7)));
-      return (e && e.startsWith("light.") && !spots.has(e)) || this._ownLights(d).length > 0;
+      const own = (!!e && e.startsWith("light.") && !spots.has(e)) || this._ownLights(d).length > 0;
+      if ((d.category || d.group) === "lights") return own || (!!e && !spots.has(e) && /^(switch|input_boolean)\./.test(e));
+      if (this._ownHandled(d)) return false;
+      return own;
     });
   },
 
@@ -5493,6 +8534,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (!d) return false;
       if (d.split) return d.entity_id.startsWith("light.") || d.as === "light";
       if (d.loose) return String(d.entity_id || "").startsWith("light.");
+      if (this._isController && this._isController(d)) return false;
       return d.group === "lights" && this._ownLights(d).length > 0;
     });
   },
@@ -5503,8 +8545,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!pos) return null;
     const lamp = this._isLamp(id);
     const tv = this._isTv(id);
-    const appl = !tv && this._applType(id);
-    const s = pos.light && pos.light.type ? { ...this._defaultShape(pos.light.type, lamp), ...pos.light } : this._defaultShape(tv ? "screen" : appl ? (appl === "dishwasher" ? "line" : "drum") : lamp ? "bulb" : "none");
+    const appl = !tv && this._glowKind(id);
+    const s = pos.light && pos.light.type ? { ...this._defaultShape(pos.light.type, lamp), ...pos.light } : this._defaultShape(tv ? "screen" : appl && appl !== "none_appl" ? (appl === "dishwasher" ? "line" : "drum") : lamp ? "bulb" : "none");
     if (s.type === "strip" && (s.x2 == null || s.y2 == null)) Object.assign(s, { x2: clamp(pos.x + 8, 0, 100), y2: pos.y });
     if (s.type === "line") {
       if (s.x1 == null) Object.assign(s, { x1: clamp(pos.x - 3, 0, 100), y1: pos.y });
@@ -5535,7 +8577,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const r = this._ratio();
     const P = [pos.x, pos.y / r];
     let best = null;
-    const inside = shapes.filter((sh) => ptInPoly(pos.x, pos.y, sh));
+    const inside = shapes.filter((sh) => ptInPoly(pos.x, pos.y, sh, this._ratio()));
     for (const sh of inside.length ? inside : shapes) {
       for (let i = 0; i < sh.length; i++) {
         const A = [sh[i][0], sh[i][1] / r];
@@ -5598,6 +8640,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (this._besidePlan(plan)) return null;
     const ref = this._houseRef(plan);
     if (ref) return ref.id !== plan.id ? ref : null;
+    if (plan && plan.own) return null;
     if (!plan || plan.kind !== "floor") return null;
     return this.plans.find((p) => p.kind === "floor" && p.id !== plan.id && p.width) || null;
   },
@@ -5605,6 +8648,2226 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _measuredPlan(p) {
     if (!p || !p.width || !p.height) return false;
     return (p.refs || []).length > 0;
+  },
+});
+
+const DW_KINDS = [["door", "Door", "mdi:door"], ["window", "Window", "mdi:window-closed-variant"], ["garage", "Garage door", "mdi:garage"], ["gate", "Gate", "mdi:gate"], ["passage", "Passage", "mdi:arrow-left-right"]];
+const DW_WORD = { door: "door", window: "window", garage: "garage door", gate: "gate", passage: "passage" };
+const DW_ICON = Object.fromEntries(DW_KINDS.map(([k, , i]) => [k, i]));
+const DW_LOOK = {
+  df: { col: "#4f7fe0", w: 4, dash: "10 4" },
+  yours: { col: "#1565c0", w: 5 },
+  pass: { col: "#4f7fe0", w: 4, dash: "1 7" },
+  conn: { col: "#2e7d32", w: 6 },
+  sel: { col: "var(--df-primary)", w: 7 },
+  new: { col: "var(--df-primary)", w: 6, dash: "6 5" },
+};
+function dwSwatch(k, len = 44) {
+  const L = DW_LOOK[k], y = 8, h = 16;
+  const ln = (col, w, extra = "") => `<line x1="6" y1="${y}" x2="${len - 6}" y2="${y}" stroke-linecap="round" stroke="${col}" stroke-width="${w}" ${extra}/>`;
+  return `<svg class="lgln" width="${len}" height="${h}" viewBox="0 0 ${len} ${h}" aria-hidden="true">${ln("#fff", L.w + 4, 'stroke-opacity=".95"')}${ln(L.col, L.w, L.dash ? `stroke-dasharray="${L.dash}"` : "")}</svg>`;
+}
+const DW_ROLE = { state: "Open or closed", shutter: "Shutter", lock: "Lock" };
+const DW_APPL = /dryer|washer|washing|dishwasher|oven|fridge|freezer|refrigerator|microwave|πλυντ|στεγν|ψυγ|φούρν/i;
+
+Object.assign(DeviceFloorplanPanel.prototype, {
+  _dwStore() {
+    if (!this.work) return {};
+    return (this.work.openings = this.work.openings || {});
+  },
+
+  _dwSkip() {
+    const k = (this.work.op_skip = this.work.op_skip || {});
+    for (const n of ["bars", "found", "devs", "sug"]) k[n] = k[n] || [];
+    return k;
+  },
+
+  _dwLen(o) {
+    return Math.hypot((o.x2 - o.x1) * this._ratio(), o.y2 - o.y1);
+  },
+
+  _dwDist(o, p) {
+    const R = this._ratio(), ax = o.x1 * R, ay = o.y1, bx = o.x2 * R, by = o.y2, px = p.x * R, py = p.y;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const t = L ? clamp(((px - ax) * dx + (py - ay) * dy) / L, 0, 1) : 0;
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  },
+
+  _dwHz(o) {
+    return Math.abs((o.x2 - o.x1) * this._ratio()) >= Math.abs(o.y2 - o.y1);
+  },
+
+  _dwSame(a, b, frac = 0.5) {
+    if (this._dwHz(a) !== this._dwHz(b)) return false;
+    const R = this._ratio(), hz = this._dwHz(a), rd = this._rdRead();
+    const off = hz ? Math.abs((a.y1 + a.y2) / 2 - (b.y1 + b.y2) / 2) : Math.abs(((a.x1 + a.x2) / 2 - (b.x1 + b.x2) / 2) * R);
+    if (off > Math.max(1.6, rd && rd.H ? (150 * rd.t) / rd.H : 0)) return false;
+    const span = (o) => (hz ? [Math.min(o.x1, o.x2) * R, Math.max(o.x1, o.x2) * R] : [Math.min(o.y1, o.y2), Math.max(o.y1, o.y2)]);
+    const [a0, a1] = span(a), [b0, b1] = span(b);
+    const ov = Math.min(a1, b1) - Math.max(a0, b0);
+    return ov > 0 && ov >= frac * Math.min(a1 - a0, b1 - b0);
+  },
+
+  _dwSig(o) {
+    return `${Math.round(((o.x1 + o.x2) / 2) * 5)}_${Math.round(((o.y1 + o.y2) / 2) * 5)}_${this._dwHz(o) ? 1 : 0}`;
+  },
+
+  _dwRoomAt(x, y) {
+    const sh = (this.work && this.work.shapes) || {}, R = this._ratio(), hid = (this.work && this.work.hidden_rooms) || [];
+    return Object.keys(sh).find((k) => Array.isArray(sh[k]) && sh[k].length >= 3 && !hid.includes(k) && ptInPoly(x, y, sh[k], R)) || "";
+  },
+
+  _dwSides(o) {
+    const R = this._ratio(), mx = (o.x1 + o.x2) / 2, my = (o.y1 + o.y2) / 2;
+    const vx = (o.x2 - o.x1) * R, vy = o.y2 - o.y1, L = Math.hypot(vx, vy) || 1;
+    const nx = -vy / L, ny = vx / L;
+    const side = (sg) => {
+      for (const d of [1.5, 2.5, 4, 6]) {
+        const r = this._dwRoomAt(mx + (sg * nx * d) / R, my + sg * ny * d);
+        if (r) return r;
+      }
+      return "";
+    };
+    return [side(1), side(-1)];
+  },
+
+  _dwRooms(geo, room) {
+    let [a, b] = this._dwSides(geo);
+    if (room && a !== room && b !== room) [a, b] = [room, a || b];
+    else if (room && b === room) [a, b] = [b, a];
+    return { a: a || b || "", b: a && b && a !== b ? b : a || b ? "out" : "" };
+  },
+
+  _dwDevRoom(o) {
+    const c = ((o && o.c) || [])[0], row = c && this._dwRow(c[2]);
+    return (row && row.room) || "";
+  },
+
+  _dwWallOff(o, far = 4) {
+    const r = this._rdRead();
+    if (!r || !r.wall) return null;
+    const mx = ((o.x1 + o.x2) / 2 / 100) * r.W, my = ((o.y1 + o.y2) / 2 / 100) * r.H;
+    const vx = ((o.x2 - o.x1) / 100) * r.W, vy = ((o.y2 - o.y1) / 100) * r.H, L = Math.hypot(vx, vy) || 1, nx = -vy / L, ny = vx / L;
+    const t = Math.max(2, r.t || 4), lim = Math.round(far * t);
+    if (r.open) {
+      const ux0 = vx / L, uy0 = vy / L, mids = [];
+      for (const a of [-L / 4, 0, L / 4]) {
+        const px = mx + ux0 * a, py = my + uy0 * a, isO = (d) => { const X = Math.round(px + nx * d), Y = Math.round(py + ny * d); return X >= 0 && Y >= 0 && X < r.W && Y < r.H && !!r.open[Y * r.W + X]; };
+        let run = null, best = null;
+        for (let d = -lim; d <= lim + 1; d++) {
+          const o2 = d <= lim && isO(d);
+          if (o2 && run == null) run = d;
+          if (!o2 && run != null) {
+            const mid = (run + d - 1) / 2;
+            if (d - run >= 2 && (best == null || Math.abs(mid) < Math.abs(best))) best = mid;
+            run = null;
+          }
+        }
+        if (best != null) mids.push(best);
+      }
+      if (mids.length >= 2) {
+        mids.sort((p, q) => p - q);
+        const best = mids[Math.floor(mids.length / 2)];
+        return { dx: ((nx * best) / r.W) * 100, dy: ((ny * best) / r.H) * 100, d: Math.abs(best), t };
+      }
+    }
+    const ux = vx / L, uy = vy / L, half = L / 2, probes = [0, half + 1.5 * t, half + 3 * t, -half - 1.5 * t, -half - 3 * t];
+    let best = null;
+    for (const a of probes) {
+      const px = mx + ux * a, py = my + uy * a;
+      const wall = (d) => { const X = Math.round(px + nx * d), Y = Math.round(py + ny * d); return X >= 0 && Y >= 0 && X < r.W && Y < r.H && !!r.wall[Y * r.W + X]; };
+      let run = null;
+      for (let d = -lim; d <= lim + 1; d++) {
+        const w = d <= lim && wall(d);
+        if (w && run == null) run = d;
+        if (!w && run != null) {
+          const mid = (run + d - 1) / 2;
+          if (d - run >= 2 && (best == null || Math.abs(mid) < Math.abs(best))) best = mid;
+          run = null;
+        }
+      }
+    }
+    if (best == null) return null;
+    return { dx: ((nx * best) / r.W) * 100, dy: ((ny * best) / r.H) * 100, d: Math.abs(best), t };
+  },
+
+  _dwOnWall(o) {
+    const r = this._rdRead();
+    if (!r || !r.wall) return null;
+    const w = this._dwWallOff(o, 6);
+    return !!w && w.d <= w.t / 4;
+  },
+
+  _dwSnap(o, far = 4) {
+    Object.assign(o, this._straightLine(o));
+    const w = this._dwWallOff(o, far);
+    if (!w || w.d < 0.5) return false;
+    const c = (v) => Math.round(clamp(v, 0, 100) * 1000) / 1000;
+    Object.assign(o, { x1: c(o.x1 + w.dx), y1: c(o.y1 + w.dy), x2: c(o.x2 + w.dx), y2: c(o.y2 + w.dy) });
+    return true;
+  },
+
+  _dwShaped() {
+    const sh = (this.work && this.work.shapes) || {}, hid = (this.work && this.work.hidden_rooms) || [];
+    return Object.keys(sh).filter((k) => Array.isArray(sh[k]) && sh[k].length >= 3 && !hid.includes(k));
+  },
+
+  _dwFound() {
+    if (!this.work) return [];
+    const plan = this._plan(), r = this.s.tool === "doors" ? this._rdNow() : this._rdRead();
+    if (!r) return [];
+    const ids = this._dwShaped();
+    const key = `${plan && plan.id}|${r.W}x${r.H}|${JSON.stringify(ids.map((k) => this.work.shapes[k]))}`;
+    if (this._dwCache && this._dwCache.key === key && this._dwCache.r === r) return this._dwCache.list;
+    const R = this._ratio(), toPx = (p) => [(p[0] / 100) * r.W, (p[1] / 100) * r.H];
+    const pct = (o) => ({ x1: +((o.x1 / r.W) * 100).toFixed(2), y1: +((o.y1 / r.H) * 100).toFixed(2), x2: +((o.x2 / r.W) * 100).toFixed(2), y2: +((o.y2 / r.H) * 100).toFixed(2) });
+    const polys = ids.map((k) => (dfFlatShape(this.work.shapes[k], R) || []).map(toPx));
+    const out = [], pix = (this._rd && this._rd.pix) || null;
+    let bord = [], gaps = [], dws = [], outs = { lines: [], outdoor: [] };
+    try {
+      bord = polys.length ? wlBorders(r, polys, pix) : [];
+      gaps = wlGaps(r);
+      dws = wlDoorways(r);
+      outs = polys.length ? wlOutside(r, polys) : outs;
+    } catch (_e) {  }
+    const outdoor = new Set(outs.outdoor.map((i) => ids[i]));
+    const sides = (g) => {
+      const [s1, s2] = this._dwSides(g);
+      return { a: s1 || s2 || "", b: s1 && s2 && s1 !== s2 ? s2 : "out" };
+    };
+    for (const b of bord) {
+      const o = { ...pct(b), k: b.kind === "door" ? "door" : "passage", a: ids[b.a], b: ids[b.b], src: "read" };
+      if (this._dwLen(o) < 0.6) continue;
+      if (out.some((q) => ((q.a === o.a && q.b === o.b) || (q.a === o.b && q.b === o.a)) && this._dwSame(q, o))) continue;
+      out.push(o);
+    }
+    for (const g0 of gaps) {
+      const g = pct(g0);
+      if (this._dwLen(g) < 0.6) continue;
+      const on = out.find((q) => this._dwSame(q, g));
+      if (on) {
+        if (on.k === "door") on.k = "window";
+        continue;
+      }
+      out.push({ ...g, k: "window", ...sides(g), src: "read" });
+    }
+    for (const [list, k] of [[dws, "door"], [outs.lines, "window"]]) {
+      for (const g0 of list) {
+        const g = pct(g0);
+        if (this._dwLen(g) < 0.6 || out.some((q) => this._dwSame(q, g))) continue;
+        const sd = k === "window" && g0.a != null ? { a: ids[g0.a], b: "out" } : sides(g);
+        if (k === "door" && !sd.a) sd.b = "";
+        out.push({ ...g, k, ...sd, src: "read" });
+      }
+    }
+    const list = out.map((o) => ({ ...this._straightLine(o), id: `f${this._dwSig(o)}` }));
+    this._dwCache = { key, r, list, outdoor };
+    return list;
+  },
+
+  _dwOutdoor() {
+    this._dwFound();
+    return (this._dwCache && this._dwCache.outdoor) || new Set();
+  },
+
+  _dwOuter(o) {
+    if (!o || o.k === "passage") return false;
+    const od = this._dwOutdoor(), ext = (r) => !r || r === "out" || od.has(r);
+    return ext(o.a) || ext(o.b);
+  },
+
+  _dwRec(ent, o) {
+    if (!o || o.k === "passage") return false;
+    if (ent.role === "lock") return o.k === "door";
+    const st = this._hass && this._hass.states[ent.eid], dc = st && st.attributes.device_class;
+    if (ent.role === "shutter" || dc === "window") return this._dwOuter(o);
+    if (dc === "door" || dc === "garage_door") return o.k === "door" || this._dwOuter(o);
+    return true;
+  },
+
+  _dwBars() {
+    if (!this.work) return [];
+    const P = this.work.positions, skip = this._dwSkip(), one = [];
+    const appl = (key) => { const d = this.byId.get(key); return !!d && (!!this._applType(d.id) || DW_APPL.test(d.name || "")); };
+    for (const key of Object.keys(P)) {
+      const bar = this._dwBar(key);
+      if (!bar || skip.bars.includes(key) || appl(key)) continue;
+      const ent = this._dwEnt(key);
+      if (!ent || this._dwOf(ent.eid)) continue;
+      one.push({ ...bar, key, door: this._openAs(key) === "door" });
+    }
+    const found = this._dwFound(), groups = [];
+    for (const b of one) {
+      const hit = groups.filter((q) => q.bars.some((x) => this._dwSame(x, b)) || (q.gap && this._dwSame(q.gap, b)));
+      const g = hit[0] || { bars: [], gap: found.find((f) => this._dwSame(f, b)) || null };
+      if (!hit.length) groups.push(g);
+      for (const h of hit.slice(1)) { g.bars.push(...h.bars); g.gap = g.gap || h.gap; groups.splice(groups.indexOf(h), 1); }
+      g.bars.push(b);
+    }
+    return groups.map(({ bars, gap }) => {
+      bars.sort((p, q) => String(p.key).localeCompare(String(q.key)));
+      let geo = gap && { x1: gap.x1, y1: gap.y1, x2: gap.x2, y2: gap.y2 };
+      if (!geo) {
+        const hz = this._dwHz(bars[0]), lo = (o) => (hz ? Math.min(o.x1, o.x2) : Math.min(o.y1, o.y2)), hi = (o) => (hz ? Math.max(o.x1, o.x2) : Math.max(o.y1, o.y2));
+        const a0 = Math.min(...bars.map(lo)), a1 = Math.max(...bars.map(hi)), m = bars.reduce((t, o) => t + (hz ? o.y1 + o.y2 : o.x1 + o.x2) / 2, 0) / bars.length;
+        geo = hz ? { x1: a0, y1: m, x2: a1, y2: m } : { x1: m, y1: a0, x2: m, y2: a1 };
+      }
+      const [a, b] = this._dwSides(geo);
+      return { ...geo, id: `u:${bars[0].key}`, key: bars[0].key, keys: bars.map((x) => x.key), k: bars.some((x) => x.door) ? "door" : "window", a: a || b || "", b: a && b && a !== b ? b : "", src: "bar", c: [], found: true };
+    });
+  },
+
+  _dwAll() {
+    if (!this.work) return [];
+    const store = this._dwStore(), skip = this._dwSkip();
+    const stored = Object.entries(store).map(([id, o]) => ({ ...o, id, found: o.src !== "read" }));
+    const bars = this._dwBars().filter((u) => !stored.some((o) => this._dwSame(o, u)));
+    const mine = [...stored, ...bars];
+    const taken = new Set(stored.map((o) => o.fs).filter(Boolean));
+    const auto = this._dwFound().filter((f) => !skip.found.includes(this._dwSig(f)) && !store[`o${this._dwSig(f)}`] && !taken.has(this._dwSig(f)) && !mine.some((o) => this._dwSame(o, f, 0.1)));
+    const all = [...mine, ...auto], dr = this.s.dwDraft;
+    return dr ? all.map((o) => (o.id === dr.op ? { ...o, ...dr.o, id: o.id, found: o.found } : o)) : all;
+  },
+
+  _dwGet(id) {
+    if (!id) return null;
+    return this._dwAll().find((o) => o.id === id) || null;
+  },
+
+  _dwKeep(id) {
+    const store = this._dwStore();
+    if (store[id]) return id;
+    const f = this._dwAll().find((o) => o.id === id);
+    if (!f) return null;
+    const nid = id.startsWith("u:") ? `b${this._dwSig(f)}` : `o${this._dwSig(f)}`;
+    if (!store[nid]) store[nid] = { k: f.k, x1: f.x1, y1: f.y1, x2: f.x2, y2: f.y2, a: f.a || "", b: f.b || "", src: f.src === "bar" ? "bar" : f.src === "hand" ? "hand" : "read", c: [] };
+    if (this.s.sel === `op:${id}`) this.s.sel = `op:${nid}`;
+    return nid;
+  },
+
+  _dwKnown(o) {
+    return !!(o && (o.kc || o.found || o.src === "hand" || o.src === "bar"));
+  },
+
+  _dwDrawn(o) {
+    return !!(o && o.k !== "passage" && (o.kc === 2 || o.src === "hand" || (this.s.dwDraft && this.s.dwDraft.op === o.id)));
+  },
+
+  _dwOpEl(el) {
+    const w = el && el.closest && el.closest("[data-dwop]");
+    return w ? w.dataset.dwop : String(this.s.sel || "").slice(3);
+  },
+
+  _dwDone1(o) {
+    return !!(o && (o.c || []).length && (o.kc === 2 || o.src === "hand") && o.k !== "passage");
+  },
+
+  _dwLineGeo(o, _Tpx) {
+    return o;
+  },
+
+  _dwTpx(o) {
+    const VW = this._vpW || 800, rd = this._rdRead(), t = o ? this._dwWallT(o) : null;
+    if (t) return Math.max(4, (t / rd.W) * VW);
+    return rd && rd.t ? Math.max(4, (rd.t / rd.W) * VW) : Math.max(4, VW * 0.012);
+  },
+
+  _dwWallCore(px, py, nx, ny, run) {
+    const r = this._rdRead(), pix = this._rd && this._rd.pix;
+    if (!pix || !r) return null;
+    const k = pix.W / r.W, n = Math.max(2, Math.round((run.len + 2) * k)), c0 = run.mid - (run.len + 2) / 2, cols = [];
+    for (let i = 0; i < n; i++) {
+      const d = c0 + (i + 0.5) / k, X = Math.round((px + nx * d) * k), Y = Math.round((py + ny * d) * k);
+      if (X < 0 || Y < 0 || X >= pix.W || Y >= pix.H) return null;
+      const j = (Y * pix.W + X) * 4;
+      cols.push([pix.d[j], pix.d[j + 1], pix.d[j + 2]]);
+    }
+    const mid = [0, 1, 2].map((j) => cols.map((q) => q[j]).sort((a, b) => a - b)[cols.length >> 1]);
+    let bestL = 0, cur = 0;
+    for (const q of cols) {
+      cur = Math.max(...[0, 1, 2].map((j) => Math.abs(q[j] - mid[j]))) <= 24 ? cur + 1 : 0;
+      bestL = Math.max(bestL, cur);
+    }
+    const core = bestL / k;
+    return core >= run.len * 0.8 ? Math.min(run.len, core) : run.len;
+  },
+
+  _dwWallT(o) {
+    const r = this._rdRead();
+    if (!r || !r.wall || !o) return null;
+    const key = `${o.x1},${o.y1},${o.x2},${o.y2}`, c = (this._dwWtC = this._dwWtC && this._dwWtC.r === r ? this._dwWtC : { r, m: new Map() });
+    if (c.m.has(key)) return c.m.get(key);
+    const mx = ((o.x1 + o.x2) / 2 / 100) * r.W, my = ((o.y1 + o.y2) / 2 / 100) * r.H;
+    const vx = ((o.x2 - o.x1) / 100) * r.W, vy = ((o.y2 - o.y1) / 100) * r.H, L = Math.hypot(vx, vy) || 1, ux = vx / L, uy = vy / L, nx = -uy, ny = ux;
+    const t = Math.max(2, r.t || 4), lim = Math.round(2 * t), half = L / 2, got = [];
+    for (const a of [half + 1.5 * t, half + 3 * t, -half - 1.5 * t, -half - 3 * t]) {
+      const px = mx + ux * a, py = my + uy * a;
+      const wall = (d) => { const X = Math.round(px + nx * d), Y = Math.round(py + ny * d); return X >= 0 && Y >= 0 && X < r.W && Y < r.H && !!r.wall[Y * r.W + X]; };
+      let run = null, best = null;
+      for (let d = -lim; d <= lim + 1; d++) {
+        const w = d <= lim && wall(d);
+        if (w && run == null) run = d;
+        if (!w && run != null) {
+          const mid = (run + d - 1) / 2, len = d - run;
+          if (len >= 2 && run > -lim && d <= lim && (best == null || Math.abs(mid) < Math.abs(best.mid))) best = { mid, len };
+          run = null;
+        }
+      }
+      if (best) got.push(this._dwWallCore(px, py, nx, ny, best) || best.len);
+    }
+    let v = null;
+    if (got.length >= 2) {
+      got.sort((p, q) => p - q);
+      v = got.length % 2 ? got[(got.length - 1) / 2] : (got[got.length / 2 - 1] + got[got.length / 2]) / 2;
+    }
+    c.m.set(key, v);
+    return v;
+  },
+
+  _dwName(o) {
+    if (!o) return "";
+    if (o.nm) return o.nm;
+    const kind = (this._dwKnown(o) && DW_WORD[o.k]) || "opening";
+    const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
+    const nm2 = (r) => (r === "out" ? "" : r ? this._roomName(r) : "");
+    const a = nm2(o.a), b = nm2(o.b), n = o.no ? ` ${o.no}` : "";
+    if (!a && !b) return `${cap(kind)}${n}`;
+    if (a && b) return `${a} ↔ ${b} ${kind}${n}`;
+    return `${a || b} ${kind}${n}`;
+  },
+
+  _dwKindOf(o) {
+    let door = false, win = false;
+    for (const c of (o && o.c) || []) {
+      const st = this._hass && this._hass.states[c[0]];
+      if (st && st.attributes.device_class === "garage_door") return "garage";
+      if (c[1] === "lock") door = true;
+      else if (c[1] === "state") {
+        const as = this._openAs(c[2]);
+        if (as === "door") door = true;
+        else if (as === "window") win = true;
+      }
+    }
+    return door ? "door" : win ? "window" : null;
+  },
+
+  _dwEnt(key) {
+    if (String(key).startsWith("entity:") && !this.byId.get(key)) {
+      const eid = key.slice(7), st = this._hass && this._hass.states[eid];
+      if (eid.startsWith("cover.")) return { eid, role: "shutter" };
+      if (eid.startsWith("lock.")) return { eid, role: "lock" };
+      if (eid.startsWith("binary_sensor.") && st && ["door", "window", "opening", "garage_door"].includes(st.attributes.device_class)) return { eid, role: "state" };
+      return null;
+    }
+    const eid = this._openingEnt(key);
+    if (eid) return { eid, role: eid.startsWith("cover.") ? "shutter" : "state" };
+    const d = this.byId.get(key);
+    const lock = d && !d.split && !d.loose ? (d.entities || []).map((x) => x.entity_id).find((e) => e.startsWith("lock.")) : d && d.entity_id && d.entity_id.startsWith("lock.") ? d.entity_id : null;
+    return lock ? { eid: lock, role: "lock" } : null;
+  },
+
+  _dwOf(eid) {
+    for (const [id, o] of Object.entries(this._dwStore())) if ((o.c || []).some((c) => c[0] === eid)) return id;
+    return null;
+  },
+
+  _dwBar(key) {
+    const op = (this.work.positions[key] || {}).opening;
+    return op && op.x1 != null && this._openingEnt(key) ? { x1: op.x1, y1: op.y1, x2: op.x2, y2: op.y2 } : null;
+  },
+
+  _dwDevices() {
+    if (!this.work) return [];
+    const out = [], seen = new Set(), skip = this._dwSkip(), conn = new Map();
+    for (const [id, o] of Object.entries(this._dwStore())) for (const c of o.c || []) conn.set(c[0], id);
+    const appliance = (d) => !!this._applType(d.id) || DW_APPL.test(d.name || "");
+    for (const d of this.devices) {
+      if (!this._inScope(d) || this.skipped.has(d.id) || appliance(d)) continue;
+      const room = this.work.positions[d.id] ? this._spotRoom(d.id) || d.area_id : d.area_id;
+      const covers = !d.split && !d.loose ? (d.entities || []).filter((x) => !x.other && x.domain === "cover") : [];
+      const ctl = covers.length && (d.entities || []).filter((x) => !x.other && PART_DOMAINS.includes(x.domain)).length > 1;
+      if (ctl) {
+        for (const x of covers) {
+          const key = `entity:${x.entity_id}`;
+          if (seen.has(x.entity_id) || this.byId.get(key)) continue;
+          seen.add(x.entity_id);
+          out.push({ key, d: null, of: d, name: `${d.name} · ${entName(this._hass, x.entity_id)}`, ent: { eid: x.entity_id, role: "shutter" }, room, on: conn.get(x.entity_id) || null, skip: skip.devs.includes(key) });
+        }
+        continue;
+      }
+      const ent = this._dwEnt(d.id);
+      if (!ent || seen.has(ent.eid)) continue;
+      seen.add(ent.eid);
+      out.push({ key: d.id, d, name: d.name, ent, room, on: conn.get(ent.eid) || null, skip: skip.devs.includes(d.id) });
+    }
+    return out;
+  },
+
+  _dwRow(key) {
+    return this._dwDevices().find((x) => x.key === key) || (this._dwSR || []).find((x) => x.key === key) || null;
+  },
+
+  _dwSearch(q, opId) {
+    const rows = this._dwDevices(), byEid = new Map(rows.map((x) => [x.ent.eid, x])), out = [], seen = new Set();
+    const role = (eid) => (eid.startsWith("cover.") ? "shutter" : eid.startsWith("lock.") ? "lock" : "state");
+    const openish = (eid) => { const st = this._hass && this._hass.states[eid]; return /^(cover|lock)\./.test(eid) || (st && ["door", "window", "opening", "garage_door"].includes(st.attributes.device_class)); };
+    for (const d of this.devices) {
+      if (d.split) continue;
+      const ents = d.loose ? [d.entity_id] : (d.entities || []).filter((x) => !x.other).map((x) => x.entity_id);
+      for (const eid of ents) {
+        if (!eid || seen.has(eid)) continue;
+        const nmE = entName(this._hass, eid);
+        if (![d.name, nmE, eid, d.area_name, d.model].some((v) => String(v || "").toLowerCase().includes(q))) continue;
+        seen.add(eid);
+        const r = byEid.get(eid);
+        if (r) { if (r.on !== opId) out.push(r); continue; }
+        const main = !d.loose && this._dwEnt(d.id), own = d.loose || (main && main.eid === eid);
+        out.push({ key: own ? d.id : `entity:${eid}`, d: own ? d : null, of: own ? null : d, name: own ? d.name : `${d.name} · ${nmE}`, ent: { eid, role: role(eid) }, room: d.area_id, on: this._dwOf(eid), skip: false });
+      }
+    }
+    out.sort((a, b) => !openish(a.ent.eid) - !openish(b.ent.eid) || a.name.localeCompare(b.name));
+    return (this._dwSR = out.slice(0, 30));
+  },
+
+  _dwSugg() {
+    if (!this.work) return [];
+    const all = this._dwAll(), skip = this._dwSkip(), out = [], taken = new Set();
+    for (const u of all.filter((o) => o.id.startsWith("u:"))) {
+      const own = u.keys || [u.key], keys = [...own, ...Object.keys(this.work.positions).filter((k) => !own.includes(k) && own.includes((this.work.positions[k].opening || {}).link) && this._dwEnt(k) && !this._dwOf(this._dwEnt(k).eid))];
+      for (const k of keys) taken.add(k);
+      out.push({ key: u.key, keys, op: u, why: "bar" });
+    }
+    if (!this._dwShaped().length) return out;
+    for (const x of this._dwDevices().filter((q) => !q.on && !q.skip)) {
+      if (taken.has(x.key) || !x.room) continue;
+      const cand = all.filter((o) => (o.a === x.room || o.b === x.room) && this._dwOuter(o) && this._dwRec(x.ent, o));
+      if (cand.length !== 1 || skip.sug.includes(`${x.key}>${cand[0].id}`)) continue;
+      out.push({ key: x.key, keys: [x.key], op: cand[0], why: "one" });
+    }
+    return out;
+  },
+
+  _dwAttach(id, key, row) {
+    const store = this._dwStore(), o = store[id], ent = row ? row.ent : this._dwEnt(key);
+    if (!o || !ent) return false;
+    const was = this._dwOf(ent.eid);
+    if (was && was !== id) this._dwDetach(was, ent.eid);
+    o.c = (o.c || []).filter((c) => c[0] !== ent.eid);
+    const P = this.work.positions;
+    if (!P[key]) {
+      const L = this._dwLen(o), along = o.c.length && L ? (o.c.length % 2 ? -1 : 1) * Math.min(0.3, 2.5 / L) : 0;
+      P[key] = { ...this._dwBeside(o, 0.5 + along), approx: true };
+      if (row && row.of) P[key].of = row.of.id;
+    }
+    const made = ent.role !== "lock" && !P[key].opening && this._openingEnt(key) ? 1 : 0;
+    o.c.push([ent.eid, ent.role, key, made]);
+    if (o.kc !== 2 && o.src === "read") {
+      const k = this._dwKindOf(o);
+      if (k) Object.assign(o, { k, kc: 1 });
+    }
+    this._dwFill(o);
+    if (!o.nm && !o.no) {
+      const rk = (q) => [q.a, q.b].filter((r) => r && r !== "out").sort().join("|");
+      if (this._dwAll().filter((q) => rk(q) === rk(o) && q.k === o.k).length > 1) o.no = 1 + Math.max(0, ...Object.values(this._dwStore()).filter((q) => q !== o && rk(q) === rk(o) && q.k === o.k).map((q) => q.no || 0));
+    }
+    this._dwSync(id);
+    return true;
+  },
+
+  _dwBesidePx(o, room, after, [w, h]) {
+    const VW = this._vpW || 800, VH = this._vpH || 500, zt = this._zt() || 1, dxp = ((o.x2 - o.x1) / 100) * VW, dyp = ((o.y2 - o.y1) / 100) * VH, L = Math.hypot(dxp, dyp) || 1;
+    const sg = this._dwSideOf(o, room) || 1, nx = (-dyp / L) * sg, ny = (dxp / L) * sg;
+    const near = after || (this._dwTpx() * zt) / 2 + 14, d = near + (Math.abs(nx) * w) / 2 + (Math.abs(ny) * h) / 2;
+    const mx = (o.x1 + o.x2) / 2, my = (o.y1 + o.y2) / 2;
+    return { x: +clamp(mx + (nx * d * 100) / (VW * zt), 0.5, 99.5).toFixed(3), y: +clamp(my + (ny * d * 100) / (VH * zt), 0.5, 99.5).toFixed(3), d: d + (Math.abs(nx) * w) / 2 + (Math.abs(ny) * h) / 2 };
+  },
+
+  _dwBeside(o, f, d = 2.5) {
+    const R = this._ratio(), mx = o.x1 + (o.x2 - o.x1) * f, my = o.y1 + (o.y2 - o.y1) * f, vx = (o.x2 - o.x1) * R, vy = o.y2 - o.y1, L = Math.hypot(vx, vy) || 1;
+    let nx = -vy / L, ny = vx / L;
+    const inA = (sg) => o.a && o.a !== "out" && this._dwRoomAt(mx + (sg * nx * 2.5) / R, my + sg * ny * 2.5) === o.a;
+    if (!inA(1) && inA(-1)) { nx = -nx; ny = -ny; }
+    return { x: +clamp(mx + (nx * d) / R, 0.5, 99.5).toFixed(3), y: +clamp(my + ny * d, 0.5, 99.5).toFixed(3) };
+  },
+
+  _dwSecs(o) {
+    const sh = ((o && o.c) || []).filter((c) => c[1] === "shutter");
+    if (sh.length < 2) return [];
+    const sl = this._dwSlots(o);
+    return sh.sort((p, q) => (sl[p[0]] === "s1") - (sl[q[0]] === "s1"));
+  },
+
+  _dwSync(id, keep) {
+    const o = this._dwStore()[id];
+    if (!o) return;
+    if (!o.fs) {
+      const f = this._dwFound().find((q) => this._dwSame(o, q));
+      if (f) o.fs = this._dwSig(f);
+    }
+    const P = this.work.positions, c = o.c || [], sh = this._dwSecs(o);
+    for (const x of c) if (!sh.includes(x) || !keep) x.length = Math.min(x.length, 4);
+    if (sh.length && (!keep || sh.some((x) => x.length < 6))) sh.forEach((x, i) => { x.length = 4; x.push(+(i / sh.length).toFixed(4), +((i + 1) / sh.length).toFixed(4)); });
+    const f = (v) => +v.toFixed(3), seg = (a, b) => ({ x1: f(o.x1 + (o.x2 - o.x1) * a), y1: f(o.y1 + (o.y2 - o.y1) * a), x2: f(o.x1 + (o.x2 - o.x1) * b), y2: f(o.y1 + (o.y2 - o.y1) * b) });
+    let base = (c.find((x) => !x[3] && x.length < 6 && P[x[2]] && P[x[2]].opening && P[x[2]].opening.x1 != null) || [])[2] || null, n = 0;
+    for (const x of c) {
+      const pos = P[x[2]];
+      if (!x[3] || !pos) continue;
+      if (x.length >= 6) {
+        pos.opening = seg(x[4], x[5]);
+        if (pos.approx) Object.assign(pos, this._dwBeside(o, (x[4] + x[5]) / 2));
+      } else if (!base) {
+        pos.opening = seg(0, 1);
+        base = x[2];
+      } else pos.opening = { link: base, side: n++ % 2 ? -1 : 1 };
+    }
+    this._dwRetire(id);
+  },
+
+  _dwConnect(opId, keys) {
+    const id = this._dwKeep(opId);
+    if (!id) return null;
+    const rows = this._dwDevices();
+    for (const k of keys) this._dwAttach(id, k, rows.find((x) => x.key === k) || this._dwRow(k));
+    const o = this._dwStore()[id];
+    this.s.dwLast = { ...(this.s.dwLast || {}), [o.a || "-"]: id, [o.b || "-"]: id };
+    this.s.dwFlash = { op: id, keys };
+    clearTimeout(this._dwFlT);
+    this._dwFlT = setTimeout(() => {
+      this.s.dwFlash = null;
+      this._render();
+    }, 1600);
+    return id;
+  },
+
+  _dwToastAssigned(id, keys, from) {
+    const o = this._dwGet(id);
+    if (!o) return;
+    const row = this._dwRow(keys[0]), nmO = this._dwName(o);
+    let text = from ? `${row ? row.name : "Device"} moved from ${from} to ${nmO}` : keys.length > 1 ? `${keys.length} devices assigned to ${nmO}` : `${row ? row.name : "Device"} assigned to ${nmO}`;
+    let acts = null;
+    if (!this._dwKnown(o) && o.k !== "passage") {
+      text += `. ${nmO.replace(/^./, (c) => c.toUpperCase())}: a door or a window?`;
+      acts = [["dwkindq", "Door", { op: id, k: "door" }], ["dwkindq", "Window", { op: id, k: "window" }]];
+    }
+    this._toast(text, true, acts);
+  },
+
+  _dwDetach(id, eid) {
+    const o = this._dwStore()[id];
+    if (!o) return;
+    const c = (o.c || []).find((x) => x[0] === eid);
+    o.c = (o.c || []).filter((x) => x[0] !== eid);
+    if (c && c[3] && this.work.positions[c[2]]) delete this.work.positions[c[2]].opening;
+    const items = this._dwItems({ ...o, id });
+    this._dwFollow(o, items);
+    o.sl = Object.fromEntries(items.filter((x) => x.slot).map((x) => [x.eid, x.slot]));
+    this._dwSync(id);
+  },
+
+  _dwRemove(id) {
+    const store = this._dwStore(), skip = this._dwSkip(), o = this._dwGet(id);
+    if (!o) return;
+    if (id.startsWith("u:")) {
+      for (const k of o.keys || [o.key]) if (!skip.bars.includes(k)) skip.bars.push(k);
+      return;
+    }
+    if (o.src === "read" && !skip.found.includes(this._dwSig(o))) skip.found.push(this._dwSig(o));
+    if (store[id]) {
+      for (const c of o.c || []) {
+        if (c[3] && this.work.positions[c[2]]) delete this.work.positions[c[2]].opening;
+        else if (o.src === "bar" && !skip.bars.includes(c[2])) skip.bars.push(c[2]);
+      }
+      delete store[id];
+    }
+  },
+
+  _dwDone() {
+    if (!this.work) return false;
+    try {
+      const rows = this._dwDevices();
+      const kept = this._dwSkip().bars;
+      return rows.length > 0 && rows.every((x) => x.on || x.skip || kept.includes(x.key));
+    } catch (_e) {
+      return false;
+    }
+  },
+
+  _dwPropose(p, key) {
+    if (!this._rdRead()) {
+      this.s.dwFinding = { x: p.x, y: p.y };
+      this._render();
+      setTimeout(() => {
+        this.s.dwFinding = null;
+        this._dwPropose2(p, key);
+      }, 40);
+      return;
+    }
+    this._dwPropose2(p, key);
+  },
+
+  _dwPropose2(p, key) {
+    const r = this._rdNow();
+    let geo = null;
+    if (r) {
+      try {
+        const g = wlGapAt(r, (p.x / 100) * r.W, (p.y / 100) * r.H);
+        if (g) geo = { x1: (g.x1 / r.W) * 100, y1: (g.y1 / r.H) * 100, x2: (g.x2 / r.W) * 100, y2: (g.y2 / r.H) * 100 };
+      } catch (_e) {  }
+    }
+    if (!geo) {
+      let hz = true, cx = p.x, cy = p.y;
+      if (r && r.wall) {
+        const t = Math.max(2, r.t), X = Math.round((p.x / 100) * r.W), Y = Math.round((p.y / 100) * r.H), lim = Math.round(4 * t);
+        let best = null;
+        for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+          for (let st = 0; st <= lim; st++) {
+            const xx = X + dx * st, yy = Y + dy * st;
+            if (xx < 0 || yy < 0 || xx >= r.W || yy >= r.H) break;
+            if (!r.wall[yy * r.W + xx]) continue;
+            if (!best || st < best.st) {
+              let e = st;
+              while (e < st + 3 * t) {
+                const x2 = X + dx * e, y2 = Y + dy * e;
+                if (x2 < 0 || y2 < 0 || x2 >= r.W || y2 >= r.H || !r.wall[y2 * r.W + x2]) break;
+                e++;
+              }
+              best = { st, dx, dy, mid: (st + e - 1) / 2 };
+            }
+            break;
+          }
+        }
+        if (best) {
+          hz = best.dx === 0;
+          if (hz) cy = ((Y + best.dy * best.mid) / r.H) * 100;
+          else cx = ((X + best.dx * best.mid) / r.W) * 100;
+        }
+      }
+      const plan = this._plan(), sc = this._scale();
+      const half = sc.x && plan && plan.width ? (hz ? 0.45 / ((sc.x * plan.width) / 100) : 0.45 / ((sc.y * plan.height) / 100)) : hz ? 2.5 : 2.5 * this._ratio();
+      geo = hz ? { x1: cx - half, y1: cy, x2: cx + half, y2: cy } : { x1: cx, y1: cy - half, x2: cx, y2: cy + half };
+    }
+    for (const k of ["x1", "y1", "x2", "y2"]) geo[k] = +clamp(geo[k], 0, 100).toFixed(3);
+    const row = key ? this._dwRow(key) : null;
+    const [a, b] = this._dwSides(geo), rm = this._dwRooms(geo, row ? row.room : "");
+    const dc = row && row.ent.role === "state" ? ((this._hass.states[row.ent.eid] || {}).attributes || {}).device_class : null;
+    const kind = row ? (row.ent.role === "lock" || dc === "door" || dc === "garage_door" ? "door" : "window") : a && b ? "door" : "window";
+    this.s.dwNew = { ...this._straightLine(geo), k: kind, key: key || null, a: rm.a, b: rm.b };
+    this.s.dwAdd = false;
+    this.s.sel = null;
+    this._render();
+  },
+
+  _dwCreate() {
+    const nw = this.s.dwNew;
+    if (!nw) return;
+    let id = null;
+    this._change(() => {
+      id = `h${Date.now().toString(36)}`;
+      const row = nw.key && this._dwRow(nw.key), rm = this._dwRooms(nw, row ? row.room : "");
+      this._dwStore()[id] = { k: nw.k, kc: 2, x1: nw.x1, y1: nw.y1, x2: nw.x2, y2: nw.y2, a: rm.a, b: rm.b, src: "hand", c: [] };
+      if (nw.key) this._dwConnect(id, [nw.key]);
+      this.s.dwNew = null;
+      this.s.sel = `op:${id}`;
+    });
+    const o = this._dwGet(id);
+    if (nw.key) this._dwToastAssigned(id, [nw.key]);
+    else this._toast(`${this._dwName(o)} added`);
+  },
+
+  _dwNear(p) {
+    let best = null, bd = 3;
+    for (const o of this._dwAll()) {
+      const dist = this._dwDist(o, p);
+      if (dist < bd) { bd = dist; best = o; }
+    }
+    return best;
+  },
+
+  _dwDragOver(p) {
+    const s = this.s, o = p ? this._dwNear(p) : null;
+    const at = p && !o ? { x: Math.round(p.x * 4) / 4, y: Math.round(p.y * 4) / 4 } : null;
+    const was = `${s.dwDropOp || ""}|${s.dwDropAt ? `${s.dwDropAt.x},${s.dwDropAt.y}` : ""}`;
+    s.dwDropOp = o ? o.id : null;
+    s.dwDropAt = at;
+    if (was !== `${s.dwDropOp || ""}|${at ? `${at.x},${at.y}` : ""}`) this._renderOverlay();
+  },
+
+  _dwDrop(key, p) {
+    const row = this._dwDevices().find((x) => x.key === key);
+    if (!row) {
+      const d = this.byId.get(key);
+      this._toast(`${d ? d.name : "This device"} has no door or window sensor, shutter or lock`, false);
+      return;
+    }
+    const best = this._dwNear(p);
+    if (!best) {
+      this._dwPropose(p, key);
+      return;
+    }
+    let id = null;
+    const from = row.on && row.on !== best.id ? this._dwName(this._dwGet(row.on)) : "";
+    this._change(() => {
+      id = this._dwConnect(best.id, [key]);
+      const st = id && this._dwStore()[id];
+      if (st && st.k === "passage") Object.assign(st, { k: "door", kc: 1 });
+    });
+    this._dwToastAssigned(id, [key], from);
+  },
+
+  _dwCls(o) {
+    const sel = String(this.s.sel || "").startsWith("op:") ? this.s.sel.slice(3) : null;
+    return o.id === sel ? "sel" : (o.c || []).length ? "conn" : o.k === "passage" ? "pass" : o.found ? "yours" : "df";
+  },
+
+  _dwFootHtml() {
+    const s = this.s, all = this._dwAll(), has = new Set(all.map((o) => this._dwCls(o)));
+    const sug = this._dwSugg().length > 0;
+    const sw = dwSwatch;
+    const chip = (k, swatch, label) => `<span class="lgchip" data-lg="dw:${k}" title="${esc(label)}">${swatch}<span class="lgl">${esc(label)}</span></span>`;
+    const out = [];
+    if (has.has("df")) out.push(chip("df", sw("df"), "Found by DF"));
+    if (has.has("pass") && s.layers.passages === true) out.push(chip("pass", sw("pass"), "Passage, open floor"));
+    if (sug) out.push(chip("sug", `<b class="lgbadge dwsg">Suggested</b>`, "Suggested by DF"));
+    if (all.some((o) => (o.c || []).length && !this._dwDone1(o))) out.push(chip("chk", `<b class="lgbadge dwbdg chk">Check</b>`, "To check"));
+    if (has.has("conn")) out.push(chip("conn", `${sw("conn")}<b class="lgbadge dwok">✓</b>`, "Assigned"));
+    out.push(...this._lgLayerChips().filter((c) => c.includes('data-lg="ly:approx"')));
+    const open = s.legendOpen !== false;
+    return `<div class="planfoot"><div class="lgcard ${open ? "open" : ""}">
+      <div class="lgleft"><div class="lghd"><span class="asi"><ha-icon icon="mdi:map-legend"></ha-icon></span><b>Legend</b><button class="lginfo" data-act="ophelp" aria-label="Understanding openings" title="Understanding openings">i</button>
+        <span style="flex:1"></span>${out.length ? `<button class="small" data-act="lgtog" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} the legend"><span class="${open ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>` : `<span class="lgnone">Nothing to explain on this plan</span>`}</div>
+        ${open && out.length ? `<div class="lgchips">${out.join("")}</div>` : ""}</div>
+      </div></div>`;
+  },
+
+  _opHelpHtml() {
+    const tile = (h) => `<span class="mkdemo optile">${h}</span>`;
+    const row = (pic, t, d) => `<div class="mkrow">${tile(pic)}<span class="mkt"><b>${t}</b><small>${dfTerms(d)}</small></span></div>`;
+    const sw = (k) => dwSwatch(k, 64);
+    const grp = (title, rows, note = "") => `<div class="mkgrp"><div class="ash">${title}</div>${note ? `<p class="opnote">${dfTerms(note)}</p>` : ""}${rows.join("")}</div>`;
+    const svg = (w, h, inner) => `<svg class="lgln" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${inner}</svg>`;
+    return `<div class="modal" data-act="modalbg"><div class="dialog stickyacts mkhelp ophelp" role="dialog" aria-modal="true" aria-label="Understanding openings">
+      <div class="inchd"><span class="asi big"><ha-icon icon="mdi:door"></ha-icon></span><span class="ast"><h2>Understanding openings</h2><small>A visual guide to your doors and windows</small></span><button class="small" data-act="dlgx" aria-label="Close">✕</button></div>
+      <p class="optop">${dfTerms("DF automatically finds openings on your floorplan. Assign devices to the doors and windows you want to monitor or control. Openings without devices do not affect your dashboard.")}</p>
+      ${grp("Opening appearance", [
+        row(sw("df"), "Found by DF", "A door or window DF found on your floorplan. Check its ends and its type."),
+        row(sw("yours"), "Your opening", "A door or window you added yourself."),
+        row(sw("pass"), "Passage, open floor", "Open floor between rooms. Nothing opens or closes, so it takes no devices. Drop one on it and it becomes a door."),
+        row(`${sw("df")}<b class="lgbadge dwsg opbadge">Suggested</b>`, "Suggested by DF", "DF thinks some of your devices belong here. Open it to Assign them or Dismiss."),
+        row(`<b class="lgbadge dwbdg chk opbadge">Check</b>`, "To check", "Devices are assigned, but nobody has confirmed what it is yet. Open it and press Looks right, or change what is wrong."),
+        row(`${sw("conn")}<b class="lgbadge dwok opbadge">✓</b>`, "Assigned", "One or more devices are assigned to this opening. Once DF draws it, a green tick takes the place of the line. The tick indicates successful setup, not whether it is closed or locked."),
+        row(`<b class="lgbadge dwnum">2</b>`, "Its number in the list", "The same number as in the suggestions, or in the room you're working in."),
+      ])}
+      ${grp("How DF draws them", [
+        row(opTile({ k: "door", st: {} }, 64, 30), "Door", "Drawn closed while you edit. The dashboard shows it open or closed."),
+        row(opTile({ k: "door", pn: 2, st: {} }, 64, 30), "Double door", "Two panels, each can have its own sensor."),
+        row(opTile({ k: "door", mo: "sliding", pn: 1, sd: 2, mt: "glass", st: {} }, 64, 30), "Sliding door", "One panel that slides into the wall. Glass is pale with a grey edge."),
+        row(opTile({ k: "door", mo: "sliding", pn: 2, mt: "glass", st: {} }, 64, 30), "Double sliding", "Two panels that slide towards the middle."),
+        row(opTile({ k: "door", lock: true, st: { lock: true } }, 64, 30), "Lock", "A door with a lock assigned shows a padlock, open or closed as the lock is."),
+        row(opTile({ k: "door", st: { open: [true, true] } }, 64, 30), "Open", "On the dashboard the door keeps its colours. The free part of the opening turns blue, red when it is an alert."),
+        row(opTile({ k: "window", pn: 2, st: {} }, 64, 30), "Window", "Windows are drawn inside the wall."),
+        row(opTile({ k: "window", sh: { t: "roller", n: 1 }, st: {} }, 64, 34), "Shutter", "A box outside the window, never deeper than the wall."),
+        row(opTile({ k: "window", cv: { t: "curtain", n: 2, lt: "light" }, out: -1, st: {} }, 64, 34), "Curtain", "On the inside. Closed, its two halves meet in the middle."),
+        row(opTile({ k: "window", cv: { t: "roller", n: 1, lt: "dark" }, out: -1, st: { cov: [0, 0] } }, 64, 34), "Roller, blackout", "On the inside. A blackout one is darker; one that lets light in is pale."),
+        row(opTile({ k: "garage", st: {} }, 64, 30), "Garage door", ""),
+        row(opTile({ k: "gate", st: {} }, 64, 30), "Gate", ""),
+      ], "A door or window is drawn as what it is once you choose its kind. Floor settings choose how the plan's own drawing of it is hidden.")}
+      ${grp("While you edit", [
+        row(svg(64, 16, `<line x1="8" y1="8" x2="56" y2="8" stroke="#fff" stroke-width="11" stroke-linecap="round"/><line x1="8" y1="8" x2="56" y2="8" stroke="var(--df-primary)" stroke-width="7" stroke-linecap="round"/><circle cx="8" cy="8" r="4.5" fill="#fff" stroke="var(--df-primary)" stroke-width="2"/><circle cx="56" cy="8" r="4.5" fill="#fff" stroke="var(--df-primary)" stroke-width="2"/>`), "Selected opening", "Drag the line to move it, or a round end to resize it. It snaps to the nearest wall; hold Alt to place it freely."),
+        row(sw("new"), "New opening", "Not created yet. Check its ends, then Create & assign."),
+      ])}
+      ${grp("Device relationships", [
+        row(`<span class="lgmk"><ha-icon icon="mdi:door"></ha-icon></span><span class="lgmk"><ha-icon icon="mdi:window-shutter"></ha-icon></span>`, "Door & window devices", "Sensors, shutters and locks. One opening can have several; each keeps its own place."),
+        row(svg(64, 22, `<line x1="8" y1="5" x2="56" y2="5" stroke="#2e7d32" stroke-width="4" stroke-linecap="round"/><line x1="24" y1="6" x2="16" y2="19" stroke="#333" stroke-width="1.4" stroke-dasharray="3 4"/><line x1="40" y1="6" x2="48" y2="19" stroke="#333" stroke-width="1.4" stroke-dasharray="3 4"/>`), "To its devices", "Lines from an opening to the devices assigned to it."),
+        row(`<span class="lgmk ap"></span>`, "Approximate place", "DF put it next to its door or window. Refine it in Place devices."),
+      ])}
+      ${grp("Additional layers", [
+        row(svg(64, 26, `<rect x="6" y="3" width="52" height="20" fill="#7f77dd" fill-opacity=".08" stroke="#7f77dd" stroke-width="2" stroke-dasharray="6 4"/>`), "Room shapes", "Your rooms from Mark rooms. They tell DF which rooms an opening joins."),
+        row(`<span class="lgwall"></span>`, "Walls", "The walls DF read from your floorplan. A gap in them is where DF looks for a door or window."),
+        row(svg(64, 16, `<path d="M8 4v8M8 8h48M56 4v8" stroke="var(--df-primary)" stroke-width="2" fill="none"/>`), "Measurements", "The lengths you measured in Measure."),
+      ], "Switch them on or off in Layers.")}
+      <div class="acts"><button class="btn" data-act="dlgx">Close</button></div>
+    </div></div>`;
+  },
+
+  _dwFocus() {
+    const s = this.s, lg = String(this._hovLg || "");
+    if (s.dwFlash) return null;
+    if (lg.startsWith("dw:") && !s.dwDropOp) {
+      const k = lg.slice(3), sug = k === "sug" ? new Set(this._dwSugg().map((g) => g.op.id)) : null, sel = String(s.sel || "").slice(3);
+      return new Set(this._dwAll().filter((o) => (sug ? sug.has(o.id) : k === "lines" ? o.id === sel : this._dwCls(o) === k)).map((o) => o.id));
+    }
+    if (s.dwDropOp) return new Set([s.dwDropOp]);
+    if (s.dwHl && this._dwGet(s.dwHl)) return new Set([s.dwHl]);
+    const room = s.dwDev && (this._dwDevices().find((x) => x.key === s.dwDev) || {}).room;
+    if (!room) return null;
+    return new Set(this._dwAll().filter((o) => o.a === room || o.b === room).map((o) => o.id));
+  },
+
+  _dwSvg() {
+    if (this.s.tool !== "doors" || !this.work) return "";
+    const s = this.s, out = [], sel = String(s.sel || "").startsWith("op:") ? s.sel.slice(3) : null, P = this.work.positions;
+    const foc = this._dwFocus();
+    const line = (o, extra) => `<line x1="${o.x1 * 10}" y1="${o.y1 * 10}" x2="${o.x2 * 10}" y2="${o.y2 * 10}" ${extra} stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+    const fl = s.dwFlash && s.dwFlash.op;
+    const VW = this._vpW || 800, VH = this._vpH || 500, all = this._dwAll(), pxM = this._opPxM(all);
+    for (const o of all) {
+      if (!this._dwSeen(o)) continue;
+      const Tpx = this._dwTpx(o);
+      const on = o.id === sel || o.id === s.dwDropOp, n = (o.c || []).length, dim = foc && !foc.has(o.id) && !on;
+      const L = DW_LOOK[o.id === s.dwDropOp ? "sel" : this._dwCls(o)];
+      const drawn = this._dwDrawn(o), g = this._dwLineGeo(o, Tpx), w = drawn ? 2.5 : L.w;
+      if (drawn) {
+        const dxp = ((o.x2 - o.x1) / 100) * VW, dyp = ((o.y2 - o.y1) / 100) * VH, Lp = Math.hypot(dxp, dyp) || 1, ang = (Math.atan2(dyp, dxp) * 180) / Math.PI;
+        const sp = this._opSpec(o, Lp, Tpx, "closed", { mask: this._dwMaskCols(o), arc: on && o.id === sel, rot: ang, sz: this._opSz(o, pxM, Tpx) });
+        const E = Math.max(8, Tpx), hit = `<rect class="opl" data-op="${esc(o.id)}" x="-4" y="${(-Tpx / 2 - E).toFixed(1)}" width="${(Lp + 8).toFixed(1)}" height="${(Tpx + 2 * E).toFixed(1)}"/>`;
+        out.push(`<g opacity="${dim ? 0.35 : 1}" transform="translate(${o.x1 * 10} ${o.y1 * 10}) scale(${1000 / VW} ${1000 / VH}) rotate(${ang.toFixed(2)})">${opDraw(sp)}${hit}</g>`);
+      }
+      if (!(drawn && n && !on)) {
+        out.push(line(g, `stroke="#fff" stroke-width="${w + 4}" stroke-opacity="${dim ? 0.3 : 0.95}"`));
+        out.push(line(g, `stroke="${L.col}" stroke-width="${w}" stroke-opacity="${dim ? 0.25 : 1}" ${L.dash ? `stroke-dasharray="${L.dash}"` : ""}`));
+      }
+      if (on && drawn && this._dwMove(o) === "sliding") {
+        const dxp = ((g.x2 - g.x1) / 100) * VW, dyp = ((g.y2 - g.y1) / 100) * VH, Lp = Math.hypot(dxp, dyp) || 1, ang = (Math.atan2(dyp, dxp) * 180) / Math.PI;
+        const ar = (a, b) => { const d = b > a ? 1 : -1, hd = 6; return `M${a.toFixed(1)} 0H${b.toFixed(1)}M${(b - d * hd).toFixed(1)} -4.5L${b.toFixed(1)} 0L${(b - d * hd).toFixed(1)} 4.5`; };
+        const dd = (o.pn || 1) === 2 ? `${ar(Lp * 0.06, Lp * 0.42)}${ar(Lp * 0.94, Lp * 0.58)}` : o.sd === 2 ? ar(Lp * 0.25, Lp * 0.8) : ar(Lp * 0.75, Lp * 0.2);
+        out.push(`<g transform="translate(${g.x1 * 10} ${g.y1 * 10}) scale(${1000 / VW} ${1000 / VH}) rotate(${ang.toFixed(2)})" style="pointer-events:none"><path d="${dd}" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="${dd}" fill="none" stroke="#1d2b3a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`);
+      }
+      if (on) {
+        const mx = ((o.x1 + o.x2) / 2) * 10, my = ((o.y1 + o.y2) / 2) * 10;
+        for (const c of o.c || []) {
+          const q = P[c[2]];
+          if (q) out.push(`<line x1="${mx}" y1="${my}" x2="${q.x * 10}" y2="${q.y * 10}" stroke="var(--primary-text-color)" stroke-width="1.4" stroke-dasharray="3 4" opacity=".75" vector-effect="non-scaling-stroke"/>`);
+        }
+      }
+      if (o.id === fl) out.push(line(o, `class="dwflash" stroke="#2e7d32" stroke-width="${w + 8}"`));
+      out.push(`<line class="opl" data-op="${esc(o.id)}" x1="${o.x1 * 10}" y1="${o.y1 * 10}" x2="${o.x2 * 10}" y2="${o.y2 * 10}" stroke="transparent" stroke-width="18" vector-effect="non-scaling-stroke"><title>${esc(this._dwName(o))}${n ? ` · ${n} device${n === 1 ? "" : "s"}` : ""}</title></line>`);
+    }
+    const [pid, slot] = String(s.dwPart || "").split("|"), po = slot && this._dwGet(pid);
+    if (po) {
+      const Tpx = this._dwTpx(po);
+      const dxp = ((po.x2 - po.x1) / 100) * VW, dyp = ((po.y2 - po.y1) / 100) * VH, Lp = Math.hypot(dxp, dyp) || 1, ang = (Math.atan2(dyp, dxp) * 180) / Math.PI;
+      const sp = this._opSpec(po, Lp, Tpx, "closed"), half = (i) => ((sp.flip ? 1 - i : i) === 0 ? [0, Lp / 2] : [Lp / 2, Lp]);
+      const g0 = slot[0], i = slot[1] === "1" ? 1 : 0, two = g0 === "p" ? po.pn === 2 : g0 === "s" ? po.sh && po.sh.n === 2 : g0 === "c" ? po.cv && po.cv.n === 2 : false;
+      const [a, b] = slot === "pw" || slot === "l" || !two ? [0, Lp] : half(i), d = Math.max(8, Tpx * 0.9), so = sp.out || -1;
+      const y0 = g0 === "s" ? (so > 0 ? Tpx / 2 : -Tpx / 2 - d) : g0 === "c" ? (so > 0 ? -Tpx / 2 - d : Tpx / 2) : -Math.max(Tpx, 8) / 2, hh = g0 === "p" ? Math.max(Tpx, 8) : d;
+      const shape = slot === "l" ? `<circle cx="${(sp.h === 2 ? 0 : Lp).toFixed(1)}" cy="0" r="${Math.max(10, Tpx * 0.7).toFixed(1)}"/>` : `<rect x="${a.toFixed(1)}" y="${y0.toFixed(1)}" width="${(b - a).toFixed(1)}" height="${hh.toFixed(1)}" rx="3"/>`;
+      out.push(`<g class="dwpart" transform="translate(${po.x1 * 10} ${po.y1 * 10}) scale(${1000 / VW} ${1000 / VH}) rotate(${ang.toFixed(2)})" fill="var(--df-primary)" fill-opacity=".35" stroke="var(--df-primary)" stroke-width="2" style="pointer-events:none">${shape}</g>`);
+    }
+    const nw = s.dwNew;
+    if (nw) {
+      const L = DW_LOOK.new;
+      out.push(line(nw, `stroke="#fff" stroke-width="${L.w + 4}"`));
+      out.push(line(nw, `stroke="${L.col}" stroke-width="${L.w}" stroke-dasharray="${L.dash}"`));
+      out.push(`<line class="opl" data-op="__new" x1="${nw.x1 * 10}" y1="${nw.y1 * 10}" x2="${nw.x2 * 10}" y2="${nw.y2 * 10}" stroke="transparent" stroke-width="18" vector-effect="non-scaling-stroke"><title>Drag to move it</title></line>`);
+    }
+    return out.join("");
+  },
+
+  _dwLayerHtml() {
+    if (this.s.tool !== "doors" || !this.work) return "";
+    const s = this.s, out = [], sel = String(s.sel || "").startsWith("op:") ? s.sel.slice(3) : null;
+    const sug = new Set(this._dwSugg().map((g) => g.op.id));
+    const foc = this._dwFocus(), marks = this._dwMarks();
+    const Tpx = this._dwTpx(), numRoom = [...this._dwNumRooms()][0];
+    for (const o of this._dwAll()) {
+      if (!this._dwSeen(o)) continue;
+      const gl = this._dwLineGeo(o, Tpx), mx = (gl.x1 + gl.x2) / 2, my = (gl.y1 + gl.y2) / 2, n = (o.c || []).length, dim = foc && !foc.has(o.id) ? "dim" : "";
+      const room = numRoom && (o.a === numRoom || o.b === numRoom) ? numRoom : this._dwInside(o), on = o.id === sel || o.id === s.dwDropOp;
+      const mk = marks.get(o.id), sg = !n && sug.has(o.id) && !on;
+      let d = 0;
+      if (mk) {
+        const b = this._dwBesidePx(o, room, 0, [22, 22]);
+        out.push(`<span class="dwnum ${dim}" data-x="${b.x}" data-y="${b.y}" aria-hidden="true">${mk}</span>`);
+        d = b.d + 4;
+      }
+      if (on) {
+        const nm = this._dwName(o), b = this._dwBesidePx(o, room, d, [nm.length * 7 + 18, 22]);
+        out.push(`<span class="dwlab" data-keep="1" data-x="${b.x}" data-y="${b.y}">${esc(nm)}</span>`);
+      }
+      else if (n) out.push(this._dwDone1(o) ? `<span class="dwbdg ok ${dim}" data-x="${mx}" data-y="${my}" title="${n} device${n === 1 ? "" : "s"} assigned">✓</span>` : `<span class="dwbdg chk ${dim}" data-x="${mx}" data-y="${my}" title="${esc(this._dwName(o))}: assigned. Check what it is in its card">Check</span>`);
+      else if (sg) {
+        const b = this._dwBesidePx(o, room, d, [74, 16]);
+        out.push(`<span class="dwbdg sug ${dim}" data-keep="1" data-x="${b.x}" data-y="${b.y}" title="${this._dwMkTxt(marks, o.id)}${esc(this._dwName(o))}: suggested by DF">Suggested</span>`);
+      }
+    }
+    if (s.dwDropAt) out.push(`<span class="dwlab dwnewat" data-keep="1" data-x="${s.dwDropAt.x}" data-y="${s.dwDropAt.y}">+ New opening here</span>`);
+    if (s.dwFinding) out.push(`<span class="dwfind" data-x="${s.dwFinding.x}" data-y="${s.dwFinding.y}"></span><span class="dwlab dwnewat" data-keep="1" data-x="${s.dwFinding.x}" data-y="${s.dwFinding.y}">Finding the opening…</span>`);
+    const so = sel && this._dwStore()[sel], secs = this._dwSecs(so);
+    for (let i = 1; i < secs.length; i++) {
+      const f = secs[i][4] != null ? secs[i][4] : i / secs.length;
+      out.push(`<span class="ohd dwdiv" data-dwdiv="${i}" data-x="${so.x1 + (so.x2 - so.x1) * f}" data-y="${so.y1 + (so.y2 - so.y1) * f}" title="Drag: where one shutter's part of the opening ends and the next begins"></span>`);
+    }
+    const eo = s.dwNew || (s.dwDraft && this._dwGet(s.dwDraft.op)) || (sel && !sel.startsWith("u:") && this._dwGet(sel));
+    const ends = eo && (s.dwNew ? eo : this._dwLineGeo(eo, Tpx));
+    if (ends) out.push(`<span class="ohd dwend" data-dwend="1" data-x="${ends.x1}" data-y="${ends.y1}" title="Drag to resize it. Alt: any angle"></span><span class="ohd dwend" data-dwend="2" data-x="${ends.x2}" data-y="${ends.y2}" title="Drag to resize it. Alt: any angle"></span>`);
+    const g = this._gesture;
+    if (eo && g && (g.kind === "dwend" || g.kind === "dwmove") && g.moved) out.push(`<div class="mbox dwbox" data-keep="1" data-x="${(ends.x1 + ends.x2) / 2}" data-y="${(ends.y1 + ends.y2) / 2}">${this._lineBoxInner({ x: eo.x1, y: eo.y1 }, { x: eo.x2, y: eo.y2 }, !!g.alt)}</div>`);
+    return out.join("");
+  },
+
+  _dwIcon(o) {
+    return this._dwKnown(o) || o.k === "passage" ? DW_ICON[o.k] || "mdi:door" : "mdi:rectangle-outline";
+  },
+
+  _dwRenameSave(v) {
+    const oid = this.s.dwRename;
+    this.s.dwRename = null;
+    if (!oid) return this._render();
+    const t = String(v || "").trim().slice(0, 64);
+    this._change(() => {
+      const nid = this._dwKeep(oid);
+      const o = nid && this._dwStore()[nid];
+      if (!o) return;
+      if (t && t !== this._dwName({ ...o, nm: "", num: 0 })) o.nm = t;
+      else delete o.nm;
+      if (this.s.sel === `op:${oid}`) this.s.sel = `op:${nid}`;
+    });
+    return null;
+  },
+
+  _dwMarks() {
+    const s = this.s, out = new Map();
+    if (s.dwRev) {
+      const keep = s.dwSugNo || (s.dwSugNo = {});
+      let next = Math.max(0, ...Object.values(keep)) + 1;
+      for (const g of this._dwSugg()) {
+        if (!keep[g.op.id]) keep[g.op.id] = next++;
+        out.set(g.op.id, keep[g.op.id]);
+      }
+      return out;
+    }
+    s.dwSugNo = null;
+    const rooms = this._dwNumRooms();
+    if (!rooms.size) return out;
+    const ord = (p, q) => Math.round((p.y1 + p.y2) / 4) - Math.round((q.y1 + q.y2) / 4) || p.x1 + p.x2 - (q.x1 + q.x2);
+    const all = this._dwAll();
+    for (const r of rooms) all.filter((o) => (o.a === r || o.b === r) && this._dwSeen(o)).sort(ord).forEach((o, i) => out.has(o.id) || out.set(o.id, i + 1));
+    return out;
+  },
+
+  _dwSeen(o) {
+    return o.k !== "passage" || (o.c || []).length > 0 || this.s.layers.passages === true || this.s.sel === `op:${o.id}`;
+  },
+
+  _dwMk(marks, id) {
+    const n = marks.get(id);
+    return n ? `<i class="dwmk" aria-hidden="true">${n}</i>` : "";
+  },
+
+  _dwMkTxt(marks, id) {
+    const n = marks.get(id);
+    return !n ? "" : n <= 20 ? `${String.fromCodePoint(0x245f + n)} ` : `(${n}) `;
+  },
+
+  _dwNumRooms() {
+    const s = this.s, rows = this._dwDevices(), one = (r) => new Set(r ? [r] : []);
+    for (const k of [s.dwHlDev, s.dwDev]) {
+      const x = k && rows.find((q) => q.key === k);
+      if (x && x.room) return one(x.room);
+    }
+    const h = s.dwHl && this._dwGet(s.dwHl);
+    if (h) return one([h.a, h.b].find((r) => r && r !== "out"));
+    const f = s.dwFocRoom, c = s.collapsed || {};
+    return one(f && (c[`dwr:${f}`] === false || c[`dwo:${f}`] === false) ? f : null);
+  },
+
+  _dwEndStart(which, start) {
+    const s = this.s, snap = this._snap();
+    let id = null;
+    if (!s.dwNew && s.dwDraft) {
+      const o = s.dwDraft.o, lg = this._dwLineGeo(this._dwGet(s.dwDraft.op) || o, this._dwTpx());
+      this._gesture = { kind: "dwend", which, id: "__draft", start, moved: false, snap, off: { x: lg.x1 - o.x1, y: lg.y1 - o.y1 }, geo: { x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 } };
+      return;
+    }
+    if (!s.dwNew) {
+      id = String(s.sel || "").slice(3);
+      if (!this._dwStore()[id]) {
+        id = this._dwKeep(id);
+        if (!id) return;
+        s.sel = `op:${id}`;
+      }
+    }
+    const o = s.dwNew || (id && this._dwStore()[id]);
+    const lg = o && !s.dwNew ? this._dwLineGeo(o, this._dwTpx()) : o, off = o ? { x: lg.x1 - o.x1, y: lg.y1 - o.y1 } : { x: 0, y: 0 };
+    this._gesture = { kind: "dwend", which, id, start, moved: false, snap, kept: !!id, off, geo: o ? { x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 } : null };
+  },
+
+  _dwEndMove(g, p, alt) {
+    const o = this.s.dwNew || (g.id === "__draft" ? this.s.dwDraft && this.s.dwDraft.o : this._dwStore()[g.id]);
+    if (!o) return;
+    const c = (v) => Math.round(clamp(v, 0, 100) * 1000) / 1000, g0 = g.geo || o;
+    if (g.off) p = { x: p.x - g.off.x, y: p.y - g.off.y };
+    const other = g.which === "1" ? [g0.x2, g0.y2] : [g0.x1, g0.y1], end = g.which === "1" ? [g0.x1, g0.y1] : [g0.x2, g0.y2];
+    if (!alt) {
+      const ax = this._axisOf({ x: other[0], y: other[1] }, { x: end[0], y: end[1] });
+      const W = this._vpW || 800, H = this._vpH || 500, sx = Math.sign(end[0] - other[0]) || 1, sy = Math.sign(end[1] - other[1]) || 1;
+      const ux = ax === "v" ? 0 : ax === "h" ? sx : ((end[0] - other[0]) * W) / 100, uy = ax === "h" ? 0 : ax === "v" ? sy : ((end[1] - other[1]) * H) / 100, L = Math.hypot(ux, uy);
+      if (L > 0) {
+        const t = Math.max(6, (((p.x - other[0]) * W) / 100) * (ux / L) + (((p.y - other[1]) * H) / 100) * (uy / L));
+        p = { x: other[0] + ((ux / L) * t * 100) / W, y: other[1] + ((uy / L) * t * 100) / H };
+      }
+    }
+    Object.assign(o, g.which === "1" ? { x1: c(p.x), y1: c(p.y), x2: c(other[0]), y2: c(other[1]) } : { x1: c(other[0]), y1: c(other[1]), x2: c(p.x), y2: c(p.y) });
+    g.moved = true;
+  },
+
+  _dwLineMove(g, p, alt) {
+    const s = this.s;
+    if (g.id === "__draft") {
+      const o = s.dwDraft && s.dwDraft.o;
+      if (!o) return;
+      const c = (v) => Math.round(clamp(v, 0, 100) * 1000) / 1000;
+      const dx = clamp(p.x - g.p0.x, -Math.min(g.geo.x1, g.geo.x2), 100 - Math.max(g.geo.x1, g.geo.x2)), dy = clamp(p.y - g.p0.y, -Math.min(g.geo.y1, g.geo.y2), 100 - Math.max(g.geo.y1, g.geo.y2));
+      Object.assign(o, { x1: c(g.geo.x1 + dx), y1: c(g.geo.y1 + dy), x2: c(g.geo.x2 + dx), y2: c(g.geo.y2 + dy) });
+      if (!alt) this._dwSnap(o);
+      g.moved = s.dwDraft.mv = true;
+      return;
+    }
+    if (g.id && !this._dwStore()[g.id]) {
+      const nid = this._dwKeep(g.id);
+      if (!nid) return;
+      g.id = nid;
+      s.sel = `op:${nid}`;
+    }
+    const o = g.id ? this._dwStore()[g.id] : s.dwNew;
+    if (!o) return;
+    const c = (v) => Math.round(clamp(v, 0, 100) * 1000) / 1000;
+    const dx = clamp(p.x - g.p0.x, -Math.min(g.geo.x1, g.geo.x2), 100 - Math.max(g.geo.x1, g.geo.x2)), dy = clamp(p.y - g.p0.y, -Math.min(g.geo.y1, g.geo.y2), 100 - Math.max(g.geo.y1, g.geo.y2));
+    Object.assign(o, { x1: c(g.geo.x1 + dx), y1: c(g.geo.y1 + dy), x2: c(g.geo.x2 + dx), y2: c(g.geo.y2 + dy) });
+    if (!alt) this._dwSnap(o);
+    g.moved = true;
+  },
+
+  _dwDivMove(g, p) {
+    const o = this._dwStore()[g.id], sh = this._dwSecs(o);
+    if (!o || !sh[g.i] || sh[g.i].length < 6) return;
+    const R = this._ratio(), vx = (o.x2 - o.x1) * R, vy = o.y2 - o.y1, L = vx * vx + vy * vy || 1;
+    const f = ((p.x - o.x1) * R * vx + (p.y - o.y1) * vy) / L;
+    const v = +clamp(f, sh[g.i - 1][4] + 0.05, sh[g.i][5] - 0.05).toFixed(4);
+    sh[g.i - 1][5] = v;
+    sh[g.i][4] = v;
+    this._dwSync(g.id, true);
+  },
+
+  _dwRoomLabel(r) {
+    return r ? this._roomName(r) : "No area assigned";
+  },
+
+  _dwSideHtml() {
+    const s = this.s, rows = this._dwDevices(), all = this._dwAll(), sugg = this._dwSugg();
+    const live = rows.filter((x) => !x.skip), nOn = live.filter((x) => x.on).length, nLeft = live.length - nOn;
+    const nChk = all.filter((o) => (o.c || []).length && !this._dwDone1(o)).length;
+    const pc = live.length ? (nOn / live.length) * 100 : 0;
+    const view = (s.dwViewBy || {})[s.planId] || "devices";
+    const head = `<div class="sidehead"><div class="shrow"><span class="shico"><ha-icon icon="mdi:door"></ha-icon></span><h2>Doors &amp; windows</h2><span class="dwopt">Optional</span><span style="flex:1"></span>
+        <button class="small" data-act="sidehide" title="Hide the side panel" aria-label="Hide the side panel">${SVG.panel}</button></div>
+      ${live.length ? `<div class="prog"><span><span class="ok">${nOn} of ${live.length} devices assigned</span>${nChk ? ` · <span class="chkn">${nChk} to check</span>` : ""}</span><span class="rem">${nLeft ? `${nLeft} to assign` : "all assigned"}</span></div><div class="pbar" role="progressbar" aria-valuenow="${Math.round(pc)}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pc}%"></i></div>` : `<div class="prog"><span class="cnt2">${all.length} door${all.length === 1 ? "" : "s"} &amp; windows on the plan</span></div>`}
+      <div class="vnav" role="tablist" aria-label="Doors and windows views"><button class="vtab ${view === "devices" ? "on" : ""}" role="tab" aria-selected="${view === "devices"}" data-act="dwview" data-v="devices">Devices<span class="vn">${nLeft}</span></button><button class="vtab ${view === "openings" ? "on" : ""}" role="tab" aria-selected="${view === "openings"}" data-act="dwview" data-v="openings">Openings<span class="vn">${all.length}</span></button></div></div>`;
+    let notice = "";
+    if (!this._dwShaped().length && !(s.nbOff || {}).dwshapes) {
+      notice += this._noticeHtml({ act: "dwgorooms", lead: `<span class="nbi"><ha-icon icon="mdi:vector-polygon"></ha-icon></span>`, title: "Your rooms have no shapes yet", sub: "Shape them in Mark rooms and DF finds your doors and windows. Or add them here by hand.", go: "Mark rooms ›", xact: "nboff", xv: "dwshapes", xt: "Close: add openings by hand here" });
+    }
+    const sg = sugg.length && !(s.nbOff || {}).dwsug ? this._dwSuggHtml(sugg, rows) : null;
+    if (sg) notice += sg.head;
+    const body = (sg ? sg.body : "") + (view === "openings" ? this._dwOpeningsHtml(all) : this._dwDevicesHtml(rows, all, sugg));
+    return `<aside class="side" aria-label="Doors and windows"><div class="stick">${head}${notice}</div><div class="list">${body}</div></aside>`;
+  },
+
+  _dwSuggHtml(sugg) {
+    const s = this.s, open = !!s.dwRev, groups = new Map(), dr = s.dwDraft;
+    for (const g of sugg) {
+      if (!groups.has(g.op.id)) groups.set(g.op.id, { op: g.op, keys: [] });
+      for (const k of g.keys) if (!groups.get(g.op.id).keys.includes(k)) groups.get(g.op.id).keys.push(k);
+    }
+    if (dr && !groups.has(dr.op) && !groups.has(dr.op0) && this._dwGet(dr.op)) groups.set(dr.op, { op: this._dwGet(dr.op), keys: Object.keys(dr.at) });
+    const nDev = [...groups.values()].reduce((n, gr) => n + gr.keys.length, 0), pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+    const isBar = (gid) => String(gid).startsWith("u:"), nBar = [...groups.keys()].filter(isBar).length;
+    const ordered = [...groups.entries()].sort((p, q) => isBar(q[0]) - isBar(p[0]));
+    const head = this._noticeHtml({ act: "dwrev", exp: open, lead: `<span class="nbi"><ha-icon icon="mdi:link-variant"></ha-icon></span>`, title: `${pl(groups.size, "suggested opening")} · ${pl(nDev, "device")}${nBar ? ` · ${nBar} from your own bars` : ""}`, sub: "DF proposes the door or window your sensors and shutters might belong to. Assign them to show on your dashboard at that door or window.", go: "Review ›", xact: "nboff", xv: "dwsug", xt: "Close for this visit. The suggestions stay marked on their devices and openings." });
+    if (!open) return { head, body: "" };
+    const marks = this._dwMarks();
+    let barHead = nBar ? `<div class="dwbarh"><b>From your existing bars</b><button class="link" data-act="dwupghelp">What's new</button></div>` : "";
+    const body = ordered.map(([gid, { op, keys }]) => {
+      const on = !!dr && (dr.op0 === gid || dr.op === gid || dr.op === op.id), bar = isBar(gid), sure = bar && this._dwUpgSure({ keys });
+      const pic = bar ? this._dwBarThumb(keys) : `<span class="dwpi"><ha-icon icon="${this._dwIcon(op)}"></ha-icon></span>`;
+      const title = `<button class="dwpgh" data-act="dwsugopen" data-op="${esc(on ? dr.op0 : gid)}" aria-expanded="${on}">${pic}${this._dwMk(marks, op.id)}<b>${esc(this._dwName(op))}</b><span class="dwpn">${bar && !sure && !on ? `<b class="lgbadge dwbdg chk">Check</b> ` : ""}${pl(keys.length, "device")}</span><span class="${on ? "flip" : ""}" style="display:flex">${SVG.down}</span></button>`;
+      const lead = bar && barHead ? ((barHead = ""), `<div class="dwbarh"><b>From your existing bars</b><button class="link" data-act="dwupghelp">What's new</button></div>`) : "";
+      const after = !bar && nBar && !ordered.slice(0, ordered.findIndex((x) => x[0] === gid)).some((x) => !isBar(x[0])) ? `<div class="dwbarh"><b>Suggested by DF</b></div>` : "";
+      if (!on) return `${lead}${after}<div class="dwpg ${bar ? "bar" : ""}" data-dwhl="${esc(op.id)}">${title}${sure ? `<button class="btn primary dwupone" data-act="dwupone" data-op="${esc(gid)}">Upgrade</button>` : ""}</div>`;
+      const o = this._dwGet(dr.op) || op, items = this._dwItems(o), nOn = items.filter((x) => x.slot).length;
+      const nMot = items.filter((x) => x.role === "shutter").length;
+      const acts = bar
+        ? `<button class="btn" data-act="dwkeepop" data-op="${esc(gid)}" title="Your bars stay as they are and show on your dashboard as before.">Keep as is</button><button class="btn" data-act="dwrmbars" data-op="${esc(gid)}" title="The bars go from your plan. Undo brings them back.">Remove the bars</button><button class="btn primary" data-act="dwassign" ${nOn ? "" : "disabled"}>Upgrade opening</button>`
+        : `<button class="btn" data-act="dwkeepop" data-op="${esc(gid)}" title="DF won't suggest these again. You can still assign them by hand.">Dismiss</button><button class="btn primary" data-act="dwassign" ${nOn ? "" : "disabled"}>Assign</button>`;
+      const help = bar ? `<p class="fhelp">Drag its round ends or its line on the plan to fit it to your door or window.</p>` : "";
+      return `${lead}${after}<div class="dwpg on ${bar ? "bar" : ""}" data-dwhl="${esc(o.id)}" data-dwop="${esc(o.id)}" data-dwsug="1">${title}<div class="dwsugb">${this._dwWhatHtml(o, true)}${this._dwGroupsHtml(o, items, "sug")}${help}</div>
+        <div class="dwpb">${nMot > 1 && this._dwOuter(o) ? `<button class="btn" data-act="dwadd">Add the second opening</button>` : ""}${acts}</div></div>`;
+    }).join("");
+    return { head, body: `<div class="dwprops">${body}</div>` };
+  },
+
+  _dwDevMain(x, name, sub) {
+    const icon = x && x.d ? this._avatarHtml(x.d) : `<span class="ico av"><ha-icon icon="${x && x.ent.role === "lock" ? "mdi:lock" : x && x.ent.role === "state" ? "mdi:door" : "mdi:window-shutter"}"></ha-icon></span>`;
+    return `<button class="dwdm" data-act="dwinfo" data-id="${esc(x ? x.key : "")}" ${x ? `data-dwdev="${esc(x.key)}"` : ""} title="More info about ${esc(name)}">${icon}<span class="dwpt"><b>${esc(name)}</b><small>${sub}</small></span></button>`;
+  },
+
+  _dwDevicesHtml(rows, all, sugg) {
+    const s = this.s, groups = new Map(), marks = this._dwMarks();
+    if (!rows.length) return `<p class="dwempty">No door or window sensors, shutters or locks on this plan. This step is optional: go on to ${dfGo("place", "Place devices")}.</p>`;
+    for (const x of rows.filter((q) => !q.skip)) {
+      const k = x.room || "";
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(x);
+    }
+    const sugOf = new Map(sugg.map((g) => [g.key, g])), shaped = this._dwShaped().length > 0;
+    const keys = [...groups.keys()].sort((a, b) => !a - !b || groups.get(b).filter((x) => !x.on).length - groups.get(a).filter((x) => !x.on).length || this._dwRoomLabel(a).localeCompare(this._dwRoomLabel(b)));
+    const short = (q, room) => {
+      const rn = this._roomName(room);
+      const t = this._dwName(q).replace(`${rn} ↔ `, "").replace(` ↔ ${rn}`, "").replace(`${rn} `, "");
+      return t.replace(/^[a-z]/, (c) => c.toUpperCase());
+    };
+    const row = (x) => {
+      const o = x.on && this._dwGet(x.on), act = s.dwDev === x.key, g = sugOf.get(x.key);
+      const icon = x.d ? this._avatarHtml(x.d) : `<span class="ico av"><ha-icon icon="mdi:window-shutter"></ha-icon></span>`;
+      const status = o ? `<span class="dwok">✓ ${esc(this._dwName(o))}</span>` : g ? `<span class="dwsug">Suggested: ${esc(this._dwName(g.op))}</span>` : "Not assigned";
+      let chips = "";
+      if (!o) {
+        const last = (s.dwLast || {})[x.room], mine = x.room && shaped ? all.filter((q) => (q.a === x.room || q.b === x.room) && q.k !== "passage") : [];
+        const rec = new Set(mine.filter((q) => this._dwRec(x.ent, q)).map((q) => q.id));
+        const ops = mine.sort((p, q) => rec.has(q.id) - rec.has(p.id) || (g ? (q.id === g.op.id) - (p.id === g.op.id) : 0) || (q.id === last) - (p.id === last));
+        const chip = (q) => `<button class="dwchip ${g && g.op.id === q.id ? "sug" : rec.has(q.id) ? "rec" : ""}" data-act="dwchip" data-id="${esc(x.key)}" data-op="${esc(q.id)}" data-dwhl="${esc(q.id)}" title="Assign ${esc(x.name)} to ${this._dwMkTxt(marks, q.id)}${esc(this._dwName(q))}${rec.has(q.id) ? " (recommended)" : ""}"><ha-icon icon="${this._dwIcon(q)}"></ha-icon>${this._dwMk(marks, q.id)}${esc(short(q, x.room))}</button>`;
+        const add = rec.size ? "" : `<button class="dwchip add" data-act="dwaddfor" data-id="${esc(x.key)}" title="Add the door or window ${esc(x.name)} is on"><ha-icon icon="mdi:plus"></ha-icon>Its opening</button>`;
+        if (ops.length || add) chips = `<div class="dwchips">${ops.map(chip).join("")}${add}</div>`;
+      }
+      const fl = s.dwFlash && s.dwFlash.keys.includes(x.key) ? "dwfl" : "";
+      return `<div class="row dwrow ${o ? "done" : "todo"} ${act ? "sel" : ""} ${fl}" draggable="true" data-dev="${esc(x.key)}" data-dwdev="${esc(x.key)}"${o ? ` data-dwhl="${esc(o.id)}"` : ""}><div class="dwr1"><span class="grip" aria-hidden="true"><ha-icon icon="mdi:drag-vertical"></ha-icon></span>
+        <button class="main" data-act="dwdev" data-id="${esc(x.key)}" title="${o ? "Show its door or window" : "Drag it onto its door or window on the plan, or choose one below"}">${icon}<span class="rtxt"><span class="rname">${esc(x.name)}</span><span class="rmeta"><span>${DW_ROLE[x.ent.role]} · ${status}</span></span></span></button>
+        ${o ? "" : `<button class="small" data-act="dwskip" data-id="${esc(x.key)}" title="Not on an opening: leaves this list (a gate, a mailbox…)" aria-label="${esc(x.name)} is not on an opening"><ha-icon icon="mdi:eye-off-outline"></ha-icon></button>`}</div>${chips}</div>`;
+    };
+    const html = keys.map((k) => {
+      const all0 = groups.get(k), inSug = s.dwRev ? all0.filter((x) => !x.on && sugOf.has(x.key)) : [];
+      const list = all0.filter((x) => !inSug.includes(x)), gk = `dwr:${k || "-"}`, left = list.filter((x) => !x.on).length;
+      const open = s.collapsed[gk] === false;
+      const sub = [!left && !inSug.length ? `<span class="allok">all assigned ✓</span>` : "", inSug.length ? `${inSug.length} in the suggestions above` : ""].filter(Boolean).join(" · ");
+      if (!list.length && !inSug.length) return "";
+      return `<div class="grp sec">${this._gheadHtml(gk, open, { icon: k ? this._roomTile(k) : `<span class="gico"><ha-icon icon="mdi:help-circle-outline"></ha-icon></span>`, name: this._dwRoomLabel(k), sub, count: left ? `<span class="lpill">${left} to assign</span>` : "", room: k })}${open ? list.sort((p, q) => !!p.on - !!q.on).map(row).join("") : ""}</div>`;
+    }).join("");
+    const sk = rows.filter((x) => x.skip), skOpen = s.collapsed["dwr:skip"] === false;
+    const skHtml = sk.length ? `<div class="grp sec">${this._gheadHtml("dwr:skip", skOpen, { icon: `<span class="gico"><ha-icon icon="mdi:eye-off-outline"></ha-icon></span>`, name: "Not on an opening", sub: `${sk.length} device${sk.length === 1 ? "" : "s"}` })}${skOpen ? sk.map((x) => `<div class="row todo faded"><span class="grip"></span><span class="main" style="cursor:default"><span class="rtxt"><span class="rname">${esc(x.name)}</span><span class="rmeta"><span>${DW_ROLE[x.ent.role]}</span></span></span></span><button class="small rtxtbtn" data-act="dwunskip" data-id="${esc(x.key)}">Bring back</button></div>`).join("") : ""}</div>` : "";
+    return html + skHtml;
+  },
+
+  _dwOpeningsHtml(all) {
+    const s = this.s, groups = new Map();
+    const add = (k, o) => {
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(o);
+    };
+    for (const o of all) {
+      const a = o.a && o.a !== "out" ? o.a : "", b = o.b && o.b !== "out" ? o.b : "";
+      add(a || b || "", o);
+      if (a && b && a !== b) add(b, o);
+    }
+    const addBtn = `<div class="dwadd"><button class="btn" data-act="dwadd"><ha-icon icon="mdi:plus"></ha-icon>Opening</button><small>Add a door or window DF didn't find</small></div>`;
+    if (!all.length) return `${addBtn}<p class="dwempty">No doors or windows yet. ${this._dwShaped().length ? "Add them with + Opening." : `Shape your rooms in ${dfGo("rooms", "Mark rooms")} and DF finds them, or add them with + Opening.`}</p>`;
+    const sel = String(s.sel || "").slice(3), marks = this._dwMarks();
+    const devs = this._dwDevices().filter((x) => !x.skip), work = (k) => devs.filter((x) => (x.room || "") === k);
+    const toDo = (k) => work(k).filter((x) => !x.on).length;
+    const keys = [...groups.keys()].sort((a, b) => !work(a).length - !work(b).length || toDo(b) - toDo(a) || !a - !b || this._dwRoomLabel(a).localeCompare(this._dwRoomLabel(b)));
+    const row = (o) => {
+      const n = (o.c || []).length, done = this._dwDone1(o);
+      const st = done ? `<span class="rst ok" title="Assigned">✓</span>` : n ? `<span class="dwbdg chk dwchkrow" title="Assigned. Check what it is in its card">Check</span>` : "";
+      return `<div class="row ${n ? "done" : "todo"} ${sel === o.id ? "sel" : ""}" data-dwhl="${esc(o.id)}"><span class="grip"></span><button class="main" data-act="dwsel" data-id="${esc(o.id)}"><span class="ico av"><ha-icon icon="${this._dwIcon(o)}"></ha-icon></span><span class="rtxt"><span class="rname">${this._dwMk(marks, o.id)}${esc(this._dwName(o))}</span><span class="rmeta"><span>${n ? `${n} device${n === 1 ? "" : "s"}` : "No device"} · ${o.found ? "yours" : "found by DF"}</span></span></span>${st}</button><button class="small rgo" data-act="dwsel" data-id="${esc(o.id)}" aria-label="Open ${esc(this._dwName(o))}">›</button></div>`;
+    };
+    return addBtn + keys.map((k) => {
+      const list = groups.get(k).sort((p, q) => (q.c || []).length - (p.c || []).length || !!q.found - !!p.found), gk = `dwo:${k || "-"}`;
+      const open = s.collapsed[gk] === false, nW = work(k).length, left = toDo(k);
+      const cnt = list.length === 1 ? "1 door or window" : `${list.length} doors &amp; windows`;
+      const sub = !nW ? `${cnt} · no devices` : left ? cnt : `${cnt} · <span class="allok">all assigned ✓</span>`;
+      return `<div class="grp sec ${nW ? "" : "quiet"}">${this._gheadHtml(gk, open, { icon: k ? this._roomTile(k) : `<span class="gico"><ha-icon icon="mdi:help-circle-outline"></ha-icon></span>`, name: this._dwRoomLabel(k), sub, count: left ? `<span class="lpill">${left} to assign</span>` : "", room: k })}${open ? list.map(row).join("") : ""}</div>`;
+    }).join("");
+  },
+
+  _dwCardHtml(id) {
+    const s = this.s, o = this._dwGet(id);
+    if (!o) return "";
+    const width = this._distM({ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 });
+    const rooms = [o.a, o.b].filter(Boolean).map((r) => (r === "out" ? "Outside" : this._roomName(r)));
+    const sub = [rooms.join(" ↔ "), width ? `${width.toFixed(2)} m` : "", o.found ? "yours" : "found by DF"].filter(Boolean).join(" · ");
+    const known = this._dwKnown(o), kindW = (known && DW_WORD[o.k]) || "opening";
+    const name = s.dwRename === id
+      ? `<span class="dwren"><input id="dwrenin" class="dwrenin" value="${esc(o.nm || this._dwName(o))}" maxlength="64" aria-label="Name"><button class="small" data-act="dwrenok" title="Save" aria-label="Save the name">${SVG.check}</button></span>`
+      : `<b class="iname">${esc(this._dwName(o))}<button class="dwpen" data-act="dwren" title="Rename" aria-label="Rename ${esc(this._dwName(o))}"><ha-icon class="wpen" icon="mdi:pencil-outline"></ha-icon></button></b>`;
+    const head = this._ihead({ icon: `<ha-icon icon="${this._dwIcon(o)}"></ha-icon>`, name, sub: esc(sub), quick: [] });
+    const onW = this._dwOnWall(o);
+    const posRow = onW == null ? "" : `<div class="dwpos"><span class="dwposl">${onW ? `<span class="onwall">${SVG.check}On the wall</span>` : `<span class="dwoff">Not on a wall</span><small>Snap this ${kindW} to the wall for proper visualisations in your cards and dashboards.</small>`}</span>${onW ? "" : `<button class="btn" data-act="dwsnap" title="Move it into the middle of the nearest wall">${SVG.magnet}Snap to wall</button>`}</div>`;
+    const opts = (v) => [["", "—"], ...this._dwShaped().map((r) => [r, this._roomName(r)]), ["out", "Outside"]].map(([k, l]) => `<option value="${esc(k)}" ${k === (v || "") ? "selected" : ""}>${esc(l)}</option>`).join("");
+    const roomRow = o.id.startsWith("u:") ? "" : `<div class="dwrooms"><span>Joins</span><select data-act="dwroom" data-side="a" aria-label="First room">${opts(o.a)}</select><span aria-hidden="true">↔</span><select data-act="dwroom" data-side="b" aria-label="Second room">${opts(o.b)}</select></div>`;
+    const okRow = (o.c || []).length && !this._dwDone1(o) && known && o.k !== "passage" ? `<div class="dwok1"><span>Is this right?</span><button class="btn primary" data-act="dwset" data-f="ok">Looks right</button></div>` : "";
+    const kinds = `${this._dwWhatHtml(o, known)}${okRow}${posRow}<p class="fhelp">You can adjust the size and position of this ${kindW} directly on the plan: drag it to move it, and its round ends to fit it.</p>${roomRow}`;
+    const rows = this._dwDevices(), drawn = this._dwDrawn(o);
+    const devs = (o.c || []).length && o.k !== "passage" ? this._dwGroupsHtml(o, this._dwItems(o), "card") : "";
+    const noDev = !(o.c || []).length && o.k !== "passage" && this._dwDrawn(o) ? this._dwNoDevHtml(o) : "";
+    const inRoom = (x) => x.room && (x.room === o.a || x.room === o.b);
+    const q = o.k === "passage" ? "" : String(s.dwQ || "").trim().toLowerCase();
+    const found = q ? this._dwSearch(q, id) : null;
+    const avail = o.k === "passage" ? [] : found || rows.filter((x) => !x.skip && !x.on && (s.dwOther || inRoom(x)));
+    const plus = avail.map((x) => `<div class="prt dwprt">${this._dwDevMain(x, x.name, found ? `${esc(x.ent.eid)}${x.on ? ` · on ${esc(this._dwName(this._dwGet(x.on)))}` : ""}` : `${DW_ROLE[x.ent.role]}${s.dwOther && !inRoom(x) ? ` · ${esc(this._dwRoomLabel(x.room))}` : ""}`)}<button class="small dwplus" data-act="dwplus" data-id="${esc(x.key)}" title="${x.on ? "Move it here" : "Assign"} ${esc(x.name)}" aria-label="Assign ${esc(x.name)}">+</button></div>`).join("");
+    const others = rows.some((x) => !x.on && !x.skip && !inRoom(x));
+    const search = o.k === "passage" ? "" : `<label class="sbox dwsbox"><ha-icon icon="mdi:magnify"></ha-icon><input class="search" id="dwq" type="search" placeholder="Name, room, model or entity…" value="${esc(s.dwQ || "")}" aria-label="Search devices and entities"></label>`;
+    const none = o.k === "passage" ? "A passage is open floor: nothing to assign. A door there? Choose Door above." : q ? "No device with this name." : s.dwOther ? "Every door or window device is assigned." : "No device of this room left to assign.";
+    const nC = (o.c || []).length;
+    const secs = [
+      this._isec("dwkind", { title: "What it is", sum: this._dwSum(o), icon: this._dwIcon(o), body: kinds, def: !this._dwDone1(o) }),
+      this._isec("dwdev", { title: "Assigned devices", sum: nC ? `${nC} device${nC === 1 ? "" : "s"}` : "None yet", icon: "mdi:link-variant", def: nC > 0, body: devs ? `${devs}<p class="fhelp" style="margin-top:6px">${dfTerms("Each device keeps its own place on the plan. Refine it in Place devices.")}</p>` : `<p class="fhelp">Assign a device below, or drag one onto this ${kindW} on the plan.</p>${noDev}` }),
+      this._isec("dwav", { title: "Available to assign", sum: q ? `${avail.length} found` : s.dwOther ? `${avail.length} available` : `${avail.length} in this room`, icon: "mdi:plus-circle-outline", def: avail.length > 0 || !!q, body: `${search}${plus || `<p class="fhelp">${none}</p>`}${o.k !== "passage" && !q && (others || s.dwOther) ? `<button class="link" data-act="dwother">${s.dwOther ? "Only this room's devices" : "See all available devices"}</button>` : ""}` }),
+    ];
+    const foot = this._ifoot({ act: "dwremove", icon: "mdi:trash-can-outline", label: "Remove it", note: "It is no longer a door or window on the plan. Its devices stay where they are. Undo brings it back." });
+    return `<div class="details insp" data-dwop="${esc(id)}">${head}<div class="ibody">${drawn ? `<div class="dwpv">${this._dwPrevHtml(o)}</div>` : ""}${secs.join("")}</div>${foot}</div>`;
+  },
+
+  _dwNoDevHtml(o) {
+    const mid = (q) => [(q.x1 + q.x2) / 2, (q.y1 + q.y2) / 2], [mx, my] = mid(o);
+    const same = (q) => [q.a, q.b].some((r) => r && (r === o.a || r === o.b));
+    const cands = this._dwAll().filter((q) => q.id !== o.id && (q.c || []).length && q.k !== "passage" && this._dwStore()[q.id])
+      .map((q) => { const [x, y] = mid(q); return { q, d: Math.hypot(x - mx, y - my) - (same(q) ? 1000 : 0) }; })
+      .sort((p, q) => p.d - q.d).map((x) => x.q);
+    const fo = `<div class="dwfld"><span>Shows the state of</span><select data-act="dwfo" aria-label="Shows the state of"><option value=""${o.fo ? "" : " selected"}>None</option>${cands.map((q) => `<option value="${esc(q.id)}"${o.fo === q.id ? " selected" : ""}>${esc(this._dwName(q))}</option>`).join("")}</select></div><p class="fhelp">${o.fo ? "It opens and closes on your dashboard with the one you chose." : "None: drawn as plans draw it (inside doors open, windows and outside doors closed)."}</p>`;
+    const chip = (f, v, on, l) => `<button class="${on ? "on" : ""}" data-act="dwset" data-f="${f}" data-v="${v}">${l}</button>`;
+    const sh = o.k === "passage" || o.k === "gate" ? "" : o.sh ? `<div class="dwfld"><span>Shutter, no device</span><button class="small" data-act="dwset" data-f="shman" data-v="del" title="No shutter" aria-label="Remove the shutter">✕</button></div><div class="lchips">${[["roller", "Roller"], ["sliding", "Sliding"], ["hinged", "Hinged"]].map(([v, l]) => chip("sht", v, o.sh.t === v, l)).join("")}</div>` : `<button class="link" data-act="dwset" data-f="shman" data-v="add">+ Add a shutter without a device</button>`;
+    const cv = o.k !== "window" && o.k !== "door" ? "" : o.cv ? `<div class="dwfld"><span>Inside, no device</span><button class="small" data-act="dwset" data-f="cvman" data-v="del" title="Nothing inside" aria-label="Remove the inside covering">✕</button></div><div class="lchips">${chip("cvt", "curtain", o.cv.t === "curtain", "Curtain")}${chip("cvt", "roller", o.cv.t === "roller", "Roller")}</div>` : `<button class="link" data-act="dwset" data-f="cvman" data-v="add">+ Add a curtain or roller without a device</button>`;
+    return `<div class="dwnodev">${cands.length ? fo : ""}${sh ? `<div>${sh}</div>` : ""}${cv ? `<div>${cv}</div>` : ""}${o.sh || o.cv ? `<p class="fhelp">Without a device it is drawn fully open.</p>` : ""}</div>`;
+  },
+
+  _dwNewCardHtml() {
+    const nw = this.s.dwNew;
+    if (!nw) return "";
+    const row = nw.key && this._dwDevices().find((x) => x.key === nw.key);
+    const room = nw.a && nw.a !== "out" ? this._roomName(nw.a) : "";
+    const head = this._ihead({ icon: `<ha-icon icon="mdi:plus"></ha-icon>`, name: `<b class="iname">New opening</b>`, sub: esc(room), quick: [] });
+    const kinds = `<div class="lchips">${DW_KINDS.map(([k, l]) => `<button class="${nw.k === k ? "on" : ""}" data-act="dwnewkind" data-k="${k}">${l}</button>`).join("")}</div>`;
+    const txt = row ? `DF didn't find an opening here. Add one for ${nm(row.name)}?` : "Add a door or window here?";
+    return `<div class="details insp">${head}<div class="ibody"><div class="dwnew"><p>${txt}</p>${kinds}<p class="fhelp">Drag the round ends on the plan to match the opening.</p>
+      <div class="dwnewb"><button class="btn" data-act="dwnewcancel">Cancel</button><button class="btn primary" data-act="dwnewok">${row ? "Create &amp; assign" : "Create"}</button></div></div></div></div>`;
+  },
+});
+function opTile(sp, w = 70, h = 30) {
+  const lk = sp.lock ? 16 : 0, L = (w - lk) * 0.62, T = Math.max(5, h * 0.22), x0 = (w - lk - L) / 2, y0 = h / 2 + (sp.sh ? T * 0.6 : 0);
+  return `<svg class="optl" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><rect width="${w}" height="${h}" rx="4" fill="#e9e3d8"/><rect x="0" y="${(y0 - T / 2).toFixed(1)}" width="${x0.toFixed(1)}" height="${T.toFixed(1)}" fill="#3a4044"/><rect x="${(x0 + L).toFixed(1)}" y="${(y0 - T / 2).toFixed(1)}" width="${(w - x0 - L).toFixed(1)}" height="${T.toFixed(1)}" fill="#3a4044"/><g transform="translate(${x0.toFixed(1)} ${y0.toFixed(1)})">${opDraw({ ...sp, L, T, mask: { fill: "#f3f1ec", cap: "#4c5459" } })}</g></svg>`;
+}
+
+const OP_MOVES = {
+  door: [["hinged", 1, "Hinged", "Hinged {k}"], ["hinged", 2, "Double hinged", "Double hinged {k}"], ["sliding", 1, "Sliding", "Sliding {k}"], ["sliding", 2, "Double sliding", "Double sliding {k}"]],
+  window: [["hinged", 1, "Hinged", "Hinged {k}"], ["hinged", 2, "Double hinged", "Double hinged {k}"], ["sliding", 1, "Sliding", "Sliding {k}"], ["sliding", 2, "Double sliding", "Double sliding {k}"], ["pivot", 1, "Pivot", "Pivot {k}"]],
+  garage: [["up", 1, "Opens up", "{K} that opens up"], ["sliding", 1, "Sliding", "Sliding {k}"]],
+  gate: [["swing", 1, "Swing", "Swing {k}"], ["swing", 2, "Double swing", "Double swing {k}"], ["sliding", 1, "Sliding", "Sliding {k}"]],
+};
+const OP_LR = /(^|[\s_.-])(l|left|αριστερ\S*|1)($|[\s_.-])/i, OP_RR = /(^|[\s_.-])(r|right|δεξ\S*|2)($|[\s_.-])/i;
+const OP_SHUT = /rola|roll|shutter|ρολ|παντζ/i;
+const OP_STRAIGHT = 4;
+
+Object.assign(DeviceFloorplanPanel.prototype, {
+  _dwSideOf(o, room) {
+    const [s1, s2] = this._dwSides(o);
+    if (room && room !== "out") return s1 === room ? 1 : s2 === room ? -1 : 0;
+    return !s1 && s2 ? 1 : s1 && !s2 ? -1 : 0;
+  },
+
+  _dwMove(o) {
+    const ms = OP_MOVES[o.k] || [];
+    return ms.some((m) => m[0] === o.mo) ? o.mo : ms.length ? ms[0][0] : "hinged";
+  },
+
+  _dwFill(o) {
+    const ms = OP_MOVES[o.k];
+    if (!ms) return;
+    if (!ms.some((m) => m[0] === o.mo)) Object.assign(o, { mo: ms[0][0], pn: ms[0][1] });
+    else if (!ms.some((m) => m[0] === o.mo && m[1] === (o.pn || 1))) o.pn = ms.find((m) => m[0] === o.mo)[1];
+    if (o.k !== "door") delete o.mt;
+    else if (!o.mt) o.mt = o.mo === "sliding" ? "glass" : "solid";
+    if (o.k !== "door" && o.k !== "window") {
+      delete o.sh;
+      delete o.cv;
+    }
+    if (!o.sw && (o.k === "door" || o.k === "gate") && ["hinged", "swing"].includes(o.mo)) o.sw = this._dwSwingRead(o);
+    if (!o.sw && o.k === "window" && o.mo === "hinged") o.sw = { into: this._dwInside(o), h: 1, src: "hand" };
+  },
+
+  _dwInside(o) {
+    return o.a && o.a !== "out" ? o.a : o.b && o.b !== "out" ? o.b : "out";
+  },
+
+  _dwLeftEnd(o, room) {
+    return (this._dwSideOf(o, room) || 1) > 0 ? 1 : 2;
+  },
+
+  _dwSum(o) {
+    if (!this._dwKnown(o)) return "Not set";
+    const kind = (DW_KINDS.find((x) => x[0] === o.k) || [, "Opening"])[1];
+    const m = (OP_MOVES[o.k] || []).find((x) => x[0] === this._dwMove(o) && x[1] === (o.pn || 1));
+    return m ? m[3].replace("{K}", kind).replace("{k}", kind.toLowerCase()) : kind;
+  },
+
+  _dwSwingRead(o) {
+    const pix = this._rd && this._rd.pix, r = this._rdRead();
+    let h = 1, side = 0;
+    if (pix) {
+      try {
+        const k = pix.W / 100, kh = pix.H / 100, t = r && r.t ? r.t * (pix.W / r.W) : 0;
+        const g = wlSwing(pix, { x1: o.x1 * k, y1: o.y1 * kh, x2: o.x2 * k, y2: o.y2 * kh }, t);
+        if (g) { h = g.h; side = g.side; }
+      } catch (_e) {  }
+    }
+    const [s1, s2] = this._dwSides(o), hall = (rm) => /hall|corridor|landing|διάδρ|χολ/i.test(this._roomName(rm) || "");
+    let into = side ? (side > 0 ? s1 : s2) || "out" : "";
+    if (!into) {
+      const rooms = [s1, s2].filter(Boolean);
+      into = rooms.length === 1 ? rooms[0] : rooms.find((rm) => !hall(rm)) || rooms[0] || o.a || "out";
+      const sh = (this.work.shapes || {})[into], R = this._ratio();
+      if (Array.isArray(sh) && sh.length >= 3) {
+        const dmin = (x, y) => Math.min(...sh.map((p) => Math.hypot((p[0] - x) * R, p[1] - y)));
+        h = dmin(o.x1, o.y1) <= dmin(o.x2, o.y2) ? 1 : 2;
+      }
+    }
+    return { into, h, src: "read" };
+  },
+
+  _dwState(o, mode) {
+    if (mode === "closed") return { open: [false, false], shut: [0, 0], cov: [0, 0], lock: true };
+    if (mode === "open") return { open: [true, true], shut: [100, 100], cov: [100, 100], lock: false };
+    return opLiveState(o, this._dwSlots(o), (this._hass && this._hass.states) || {}, null);
+  },
+
+  _dwMaskCols(o) {
+    return opMask((this._plan() || {}).op_mask || "auto", o.k, this._dwMaskAuto(o));
+  },
+
+  _dwMaskAuto(o) {
+    const pix = this._rd && this._rd.pix;
+    if (!pix) return null;
+    const win = o.k === "window";
+    const r = this._rdRead(), t = r && r.t ? r.t / r.W * 100 : 1;
+    const px = (x, y) => {
+      const xx = Math.min(pix.W - 1, Math.max(0, Math.round((x / 100) * pix.W))), yy = Math.min(pix.H - 1, Math.max(0, Math.round((y / 100) * pix.H))), i = (yy * pix.W + xx) * 4;
+      return [pix.d[i], pix.d[i + 1], pix.d[i + 2]];
+    };
+    const med = (ps) => [0, 1, 2].map((j) => ps.map((p) => p[j]).sort((a, b) => a - b)[ps.length >> 1]);
+    const spot = (x, y) => {
+      const ps = [];
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) ps.push(px(x + (a * 100) / pix.W, y + (b * 100) / pix.H));
+      return med(ps);
+    };
+    const rgb = (m) => `rgb(${m[0]},${m[1]},${m[2]})`;
+    const R = this._ratio(), vx = (o.x2 - o.x1) * R, vy = o.y2 - o.y1, L = Math.hypot(vx, vy) || 1, ux = vx / L / R, uy = vy / L;
+    const into = o.sw && o.sw.into ? this._dwSideOf(o, o.sw.into) : 0, sa = into || this._dwSideOf(o, o.a) || 1;
+    const nx = (-vy / L / R) * sa, ny = (vx / L) * sa, cap = rgb(spot(o.x2 + ux * t * 1.5, o.y2 + uy * t * 1.5));
+    if (win) return { fill: cap, cap };
+    const spots = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9].map((f) => spot(o.x1 + (o.x2 - o.x1) * f + nx * t * 1.6, o.y1 + (o.y2 - o.y1) * f + ny * t * 1.6));
+    const m = med(spots), spread = Math.max(...spots.map((p) => Math.max(...[0, 1, 2].map((j) => Math.abs(p[j] - m[j])))));
+    let fill = m;
+    const room = into ? (into > 0 ? this._dwSides(o)[0] : this._dwSides(o)[1]) : o.a;
+    const sh = spread > 40 && room && room !== "out" && this.work.shapes && this.work.shapes[room];
+    if (sh) {
+      const poly = dfFlatShape(sh, R) || [], xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]), inside = (x, y) => {
+        let c = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if ((poly[i][1] > y) !== (poly[j][1] > y) && x < ((poly[j][0] - poly[i][0]) * (y - poly[i][1])) / (poly[j][1] - poly[i][1]) + poly[i][0]) c = !c;
+        return c;
+      };
+      const ps = [], x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) {
+        const x = x0 + ((a + 0.5) / 12) * (x1 - x0), y = y0 + ((b + 0.5) / 12) * (y1 - y0);
+        if (inside(x, y)) ps.push(px(x, y));
+      }
+      if (ps.length >= 8) fill = med(ps);
+    }
+    return { fill: rgb(fill), cap };
+  },
+
+  _dwDerived(o) {
+    const prev = o.dr || {}, r = this._rdRead(), m = this._dwMaskAuto(o), sp = this._opSpec(o, 1, 1, "closed");
+    const dr = { into: sp.into, out: sp.out, flip: sp.flip ? 1 : 0, mo: sp.mo, dn: this._dwName(o), sla: this._dwSlots(o), dw: this._dwDrawn(o) ? 1 : 0, outer: this._dwOuter(o) ? 1 : 0 };
+    if (sp.lkLine) dr.lk = 1;
+    const lt = this._dwWallT(o), wt = r && (lt || r.t) ? +(((lt || r.t) / r.W) * 100).toFixed(3) : prev.wt;
+    if (wt) dr.wt = wt;
+    const mk = m || (prev.fill ? { fill: prev.fill, cap: prev.cap } : null);
+    if (mk) Object.assign(dr, { fill: mk.fill, cap: mk.cap });
+    return dr;
+  },
+
+  _opSpec(o, L, T, mode, extra = {}) {
+    const out = this._dwSideOf(o, "out") || -(this._dwSideOf(o, o.a) || 1);
+    const into = o.sw ? this._dwSideOf(o, o.sw.into) || 1 : o.k === "window" ? -out : this._dwSideOf(o, o.a) || 1;
+    const lock = (o.c || []).some((c) => c[1] === "lock");
+    return { L, T, k: o.k, mo: this._dwMove(o), pn: o.pn, mt: o.k === "door" ? o.mt : undefined, sh: o.sh || null, cv: o.cv || null, into, h: o.sw ? o.sw.h : 1, sd: o.sd || 1, out, flip: this._dwSideOf(o, o.a) < 0, lock, lkLine: lock && this._dwLkLine(o), st: this._dwState(o, mode), ...extra };
+  },
+
+  _dwLkLine(o) {
+    const r = this._rdRead();
+    if (!r || !r.wall || o.pn === 2) return false;
+    const h = o.sw ? o.sw.h : 1, ex = (h === 2 ? o.x1 : o.x2) / 100 * r.W, ey = (h === 2 ? o.y1 : o.y2) / 100 * r.H;
+    const vx = ((o.x2 - o.x1) / 100) * r.W, vy = ((o.y2 - o.y1) / 100) * r.H, L = Math.hypot(vx, vy) || 1, ux = (vx / L) * (h === 2 ? -1 : 1), uy = (vy / L) * (h === 2 ? -1 : 1);
+    const t = Math.max(2, r.t || 4);
+    let n = 0, hit = 0;
+    for (const a of [0.8, 1.4, 2]) for (const d of [-t / 3, 0, t / 3]) {
+      const X = Math.round(ex + ux * a * t - uy * d), Y = Math.round(ey + uy * a * t + ux * d);
+      if (X < 0 || Y < 0 || X >= r.W || Y >= r.H) continue;
+      n++;
+      if (r.wall[Y * r.W + X]) hit++;
+    }
+    return n > 0 && hit / n < 0.4;
+  },
+
+  _opPxM(all) {
+    const VW = this._vpW || 800, VH = this._vpH || 500, p = this._plan(), sc = this._scale();
+    if (p && p.width && sc.x) return VW / (p.width * sc.x);
+    const ls = (all || this._dwAll()).filter((o) => o.k === "door").map((o) => Math.hypot(((o.x2 - o.x1) / 100) * VW, ((o.y2 - o.y1) / 100) * VH) / 0.85).sort((a, b) => a - b);
+    if (ls.length >= 2) return ls.length % 2 ? ls[ls.length >> 1] : (ls[ls.length / 2 - 1] + ls[ls.length / 2]) / 2;
+    return this._dwTpx() / 0.3;
+  },
+
+  _opSz(o, pxM, T) {
+    return opSizes(pxM, T, this._dwOuter(o));
+  },
+});
+
+Object.assign(DeviceFloorplanPanel.prototype, {
+  _dwPrevHtml(o) {
+    const VW = this._vpW || 800, VH = this._vpH || 500, Lp = Math.hypot(((o.x2 - o.x1) / 100) * VW, ((o.y2 - o.y1) / 100) * VH) || 1, k = 180 / Lp;
+    const live = (o.c || []).length ? this._dwState(o, "live") : null, liveOpen = !!(live && (live.open[0] || live.open[1]));
+    const pv = this.s.dwPrev && this.s.dwPrev.id === o.id ? this.s.dwPrev.v : null, mode = pv || (liveOpen ? "open" : "closed");
+    const W = 300, L = 180, T = Math.max(6, Math.min(36, this._dwTpx() * k)), x0 = (W - L) / 2;
+    const sa = this._dwSideOf(o, o.a), rot = sa < 0 ? ` rotate(180 ${L / 2} 0)` : "";
+    const [s1, s2] = this._dwSides(o), lab = (r) => (r === "out" || !r ? "Outside" : this._roomName(r));
+    const below = sa < 0 ? s2 || o.a : s1 || o.a, above = sa < 0 ? s1 || o.b : s2 || o.b;
+    const sp = this._opSpec(o, L, T, mode, { arc: true, nums: true, rot: sa < 0 ? 180 : 0, sz: this._opSz(o, this._opPxM() * k, T) });
+    const mo = sp.mo || "hinged", reach = mode === "open" && ["hinged", "swing"].includes(mo) && o.k !== "garage" ? (sp.pn === 2 ? L / 2 : L) + 6 : 0;
+    const down = (sp.into || 1) * (sa < 0 ? -1 : 1) > 0, pad = o.sh ? 66 : 56, top = !down && reach ? Math.max(pad, reach + T / 2 + 18) : pad, bot = down && reach ? Math.max(pad, reach + T / 2 + 18) : pad;
+    const H = top + bot, y0 = top;
+    const tabs = [["open", "Open"], ["closed", "Closed"]].map(([v, l]) => `<button class="${mode === v ? "on" : ""}" data-act="dwprev" data-v="${v}">${l}</button>`).join("");
+    return `<div class="lchips dwptabs">${tabs}</div><svg class="dwprev" style="stroke:none" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(this._dwName(o))}"><rect width="${W}" height="${H}" rx="8" fill="#efe9df"/>
+      <rect x="0" y="${y0 - T / 2}" width="${x0}" height="${T}" fill="#3a4044"/><rect x="${x0 + L}" y="${y0 - T / 2}" width="${W - x0 - L}" height="${T}" fill="#3a4044"/>
+      <g class="dwpvg" transform="translate(${x0} ${y0})${rot}">${this._dwPrevDraw(o.id, sp)}</g>
+      <text x="8" y="${H - 8}" font-size="11" fill="#6b6459">${esc(lab(below))}</text><text x="8" y="15" font-size="11" fill="#6b6459">${esc(lab(above))}</text></svg>`;
+  },
+
+  _dwPrevDraw(id, sp) {
+    const tw = (this._opTw = this._opTw || {}), r = opTween(tw, `prev:${id}`, sp.st, performance.now());
+    if (r.moving && !this._opRaf) {
+      this._opRaf = requestAnimationFrame(() => {
+        this._opRaf = 0;
+        const g = this.shadowRoot && this.shadowRoot.querySelector("svg.dwprev g.dwpvg");
+        if (g) g.innerHTML = this._dwPrevDraw(id, sp);
+      });
+    }
+    return opDraw({ ...sp, st: r.st });
+  },
+
+  _dwWhatHtml(o, known) {
+    const k = known ? o.k : "", mo = this._dwMove(o), pn = o.pn || 1, chip = (act, v, on, label, extra = "") => `<button class="${on ? "on" : ""}" data-act="${act}" data-v="${esc(v)}" ${extra}>${label}</button>`;
+    const kinds = `<div class="lchips">${DW_KINDS.map(([kk, l]) => chip("dwkind", kk, k === kk, l, `data-k="${kk}"`)).join("")}</div>`;
+    if (!known || o.k === "passage") return `${kinds}${known ? "" : `<p class="fhelp">A door or a window? Choose it here.</p>`}`;
+    const tiles = (OP_MOVES[o.k] || []).map(([m, n, l]) => `<button class="dwmv ${mo === m && pn === n ? "on" : ""}" data-act="dwset" data-f="mo" data-v="${m}:${n}" title="${l}">${opTile({ k: o.k, mo: m, pn: n, mt: o.k === "door" ? o.mt || "solid" : undefined, sd: 2, plain: true, st: { open: [m === "hinged" || m === "swing" || m === "pivot", m === "hinged" || m === "swing"] } }, 64, 30)}<small>${l}</small></button>`).join("");
+    const mat = o.k === "door" ? `<div class="dwfld"><span>Material</span><div class="lchips">${chip("dwset", "solid", (o.mt || "solid") === "solid", "Solid", 'data-f="mt"')}${chip("dwset", "glass", o.mt === "glass", "Glass", 'data-f="mt"')}</div></div>` : "";
+    let rows = "";
+    if (["hinged", "swing"].includes(mo) && o.k !== "garage") {
+      const sw = o.sw || (o.k === "window" ? { into: this._dwInside(o), h: 1, src: "hand" } : this._dwSwingRead(o)), rs = [...new Set([o.a || "out", o.b || "out", sw.into])];
+      const opt = rs.map((r) => `<option value="${esc(r)}" ${r === sw.into ? "selected" : ""}>${esc(r === "out" ? "Outside" : this._roomName(r))}</option>`).join("");
+      rows = `<div class="dwfld"><span>Opens into</span><select data-act="dwinto" aria-label="Opens into">${opt}</select></div>`;
+      if (pn === 1) {
+        const le = this._dwLeftEnd(o, sw.into);
+        rows += `<div class="dwfld"><span>Hinge side</span><div class="lchips">${chip("dwset", "L", sw.h === le, "Left", 'data-f="hinge"')}${chip("dwset", "R", sw.h !== le, "Right", 'data-f="hinge"')}</div></div>`;
+      }
+      if (sw.src === "read") rows += `<p class="fhelp">Read from your floorplan. Change it if it's wrong.</p>`;
+    } else if (mo === "sliding" && pn === 1) {
+      const le = this._dwLeftEnd(o, this._dwInside(o)), sd = o.sd || 1;
+      rows = `<div class="dwfld"><span>Slides into</span><div class="lchips">${chip("dwset", "L", sd === le, "Left", 'data-f="sd"')}${chip("dwset", "R", sd !== le, "Right", 'data-f="sd"')}</div></div>`;
+    }
+    return `${kinds}<div class="dwfld"><span>How it opens</span></div><div class="dwmvs">${tiles}</div>${mat}${rows}`;
+  },
+
+  _dwEdit(f, v, eid, op0) {
+    const s = this.s, dr = s.dwDraft;
+    if (op0 && dr && dr.op === op0) {
+      this._dwApply(dr.o, f, v);
+      this._dwFill(dr.o);
+      this._render();
+      return;
+    }
+    const id0 = String(s.sel || "").slice(3);
+    this._change(() => {
+      const id = this._dwKeep(id0), o = id && this._dwStore()[id];
+      if (!o) return;
+      s.sel = `op:${id}`;
+      if (!["sht", "cvt", "cvl"].includes(f)) o.kc = 2;
+      this._dwApply(o, f, v);
+      this._dwFill(o);
+      this._dwSync(id, true);
+    });
+    this._setOpen([["sht", "cvt", "cvl", "shman", "cvman", "fo"].includes(f) ? "dwdev" : "dwkind"], true);
+    this._render();
+  },
+
+  _dwApply(o, f, v) {
+    if (f === "mo") {
+      const [m, n] = String(v).split(":"), def = (x) => (x === "sliding" ? "glass" : "solid");
+      if (o.k === "door" && (!o.mt || o.mt === def(o.mo))) o.mt = def(m);
+      Object.assign(o, { mo: m, pn: Number(n) });
+    }
+    else if (f === "mt") o.mt = v;
+    else if (f === "into") o.sw = { into: v, h: (o.sw || { h: 1 }).h || 1, src: "hand" };
+    else if (f === "hinge") {
+      const sw = o.sw || (o.k === "window" ? { into: this._dwInside(o) } : this._dwSwingRead(o)), le = this._dwLeftEnd(o, sw.into);
+      o.sw = { into: sw.into, h: v === "L" ? le : 3 - le, src: "hand" };
+    } else if (f === "sd") {
+      const le = this._dwLeftEnd(o, this._dwInside(o));
+      o.sd = v === "L" ? le : 3 - le;
+    }
+    else if (f === "sht" && o.sh) o.sh = { ...o.sh, t: v };
+    else if (f === "shman") {
+      if (v === "add") o.sh = { t: "roller", n: o.pn === 2 ? 2 : 1, man: 1 };
+      else delete o.sh;
+    } else if (f === "cvman") {
+      if (v === "add") o.cv = { t: "curtain", n: o.pn === 2 ? 2 : 1, lt: "light", man: 1 };
+      else delete o.cv;
+    } else if (f === "fo") {
+      if (v) o.fo = v;
+      else delete o.fo;
+    }
+    else if (f === "cvt" && o.cv) o.cv = { ...o.cv, t: v === "curtain" ? "curtain" : "roller" };
+    else if (f === "cvl" && o.cv) o.cv = { ...o.cv, lt: v === "dark" ? "dark" : "light" };
+  },
+});
+Object.assign(DeviceFloorplanPanel.prototype, {
+  _rdPix() {
+    const img = this.shadowRoot && this.shadowRoot.getElementById("planimg");
+    if (!img || !img.complete || !img.naturalWidth) return null;
+    const src = img.getAttribute("src");
+    if (this._rd && this._rd.src === src) return this._rd.pix;
+    const W = img.naturalWidth, H = img.naturalHeight, cv = document.createElement("canvas");
+    cv.width = W;
+    cv.height = H;
+    let pix = null;
+    try {
+      const cx = cv.getContext("2d", { willReadFrequently: true });
+      cx.drawImage(img, 0, 0, W, H);
+      pix = { W, H, d: cx.getImageData(0, 0, W, H).data };
+    } catch (_e) { pix = null; }
+    this._rd = { src, pix, read: null };
+    return pix;
+  },
+
+  _rdWarm() {
+    if (!this.work || this._rdT) return;
+    const need = () => !!this.work && this._rdIds().length > 0 && !this._rdWallsOk();
+    const walls = () => { if (need() && this._rd && this._rd.read && !this._rd.wallsTried) { this._rd.wallsTried = true; if (this._rdWalls()) this._scheduleSave(); } };
+    if (!["rooms", "doors"].includes(this.s.tool) && !need()) return;
+    const img = this.shadowRoot && this.shadowRoot.getElementById("planimg");
+    if (!img) return;
+    if (!img.complete) { img.addEventListener("load", () => this._rdWarm(), { once: true }); return; }
+    if (this._rd && this._rd.src === img.getAttribute("src") && (this._rd.read || !this._rd.pix)) { walls(); return; }
+    this._rdT = setTimeout(() => {
+      this._rdT = null;
+      if (this._rdNow()) walls();
+    }, 400);
+  },
+
+  _rdNow() {
+    const pix = this._rdPix();
+    if (!pix) return null;
+    if (!this._rd.read) {
+      try {
+        const r = wlReadPicture(pix);
+        r.open = wlOpenings(r);
+        this._rd.read = r;
+      } catch (_e) { this._rd.pix = null; }
+    }
+    return this._rd.read;
+  },
+
+  _rdRead() {
+    const img = this.shadowRoot && this.shadowRoot.getElementById("planimg");
+    return img && this._rd && this._rd.read && this._rd.src === img.getAttribute("src") ? this._rd.read : null;
+  },
+
+  _rdAim(p, alt, id) {
+    const r = this._rdRead();
+    if (!r || this.s.tool !== "rooms") return null;
+    const W = r.W, H = r.H, t = Math.max(2, r.t), snap = Math.max(3, 0.5 * t), B = wlBlock(r);
+    let x = clamp(Math.floor((p.x / 100) * W), 0, W - 1), y = clamp(Math.floor((p.y / 100) * H), 0, H - 1);
+    if (B[y * W + x]) return null;
+    const ray = (dx, dy) => { for (let k = 1, u = x + dx, v = y + dy; ; k++, u += dx, v += dy) { if (u < 0 || v < 0 || u >= W || v >= H) return -1; if (B[v * W + u]) return k - 1; } };
+    let sx = false, sy = false, hx = false, hy = false;
+    const R = this._ruler || (this._ruler = {});
+    const hold = (keep, at, free, a, b) => keep != null && Math.abs(at - keep) <= t && free && !(a >= 0 && b >= 0 && Math.abs(b - a) / 2 <= snap && Math.abs(b - a) / 2 <= Math.abs(at - keep));
+    if (!alt) {
+      if (hold(R.x, x, !B[y * W + R.x], ray(-1, 0), ray(1, 0))) { x = R.x; sx = hx = true; }
+      if (hold(R.y, y, !B[R.y * W + x], ray(0, -1), ray(0, 1))) { y = R.y; sy = hy = true; }
+      const A = (this.work && this.work.anchors) || {};
+      const clear = (x0, y0, x1, y1) => { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); for (let k = 0; k <= n; k++) if (B[Math.round(y0 + ((y1 - y0) * k) / (n || 1)) * W + Math.round(x0 + ((x1 - x0) * k) / (n || 1))]) return false; return true; };
+      for (const k of this._rdIds()) {
+        if (k === id || (hx && hy)) continue;
+        const ax = clamp(Math.floor((A[k].x / 100) * W), 0, W - 1), ay = clamp(Math.floor((A[k].y / 100) * H), 0, H - 1);
+        if (!hy && hold(ay, y, !B[ay * W + x] && clear(x, ay, ax, ay), ray(0, -1), ray(0, 1))) { y = ay; sy = hy = true; }
+        if (!hx && hold(ax, x, !B[y * W + ax] && clear(ax, y, ax, ay), ray(-1, 0), ray(1, 0))) { x = ax; sx = hx = true; }
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        const l = ray(-1, 0), rt = ray(1, 0);
+        if (!hx && l >= 0 && rt >= 0 && l !== rt && Math.abs(rt - l) / 2 <= snap) { x += Math.trunc((rt - l) / 2); sx = true; }
+        const u = ray(0, -1), d = ray(0, 1);
+        if (!hy && u >= 0 && d >= 0 && u !== d && Math.abs(d - u) / 2 <= snap) { y += Math.trunc((d - u) / 2); sy = true; }
+      }
+    }
+    const l = ray(-1, 0), rt = ray(1, 0), u = ray(0, -1), d = ray(0, 1);
+    const px = sx ? ((x + 0.5) / W) * 100 : p.x, py = sy ? ((y + 0.5) / H) * 100 : p.y;
+    const eqx = l >= 0 && rt >= 0 && Math.abs(l - rt) <= 1, eqy = u >= 0 && d >= 0 && Math.abs(u - d) <= 1, ln = [];
+    if (!alt) { if (eqx) R.x = x; if (eqy) R.y = y; }
+    if (l >= 0) ln.push([px - ((l + 0.5) / W) * 100, py, px, py, eqx, hy]);
+    if (rt >= 0) ln.push([px, py, px + ((rt + 0.5) / W) * 100, py, eqx, hy]);
+    if (u >= 0) ln.push([px, py - ((u + 0.5) / H) * 100, px, py, eqy, hx]);
+    if (d >= 0) ln.push([px, py, px, py + ((d + 0.5) / H) * 100, eqy, hx]);
+    return { x: px, y: py, ln };
+  },
+
+  _rdShow(p, alt, id) {
+    const a = this._rdAim(p, alt, id), stage = this.shadowRoot.getElementById("stage");
+    let sv = stage && stage.querySelector("svg.rdaim");
+    if (!a || !stage) { if (sv) sv.remove(); return p; }
+    if (!sv) {
+      stage.insertAdjacentHTML("beforeend", `<svg class="rdaim" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible"></svg>`);
+      sv = stage.querySelector("svg.rdaim");
+    }
+    const z = this.s.z || 1, rx = (9 / ((this._vpW || 800) * z)) * 100, ry = (9 / ((this._vpH || 600) * z)) * 100, f = (v) => v.toFixed(3);
+    const line = (q, look) => `<line x1="${f(q[0])}" y1="${f(q[1])}" x2="${f(q[2])}" y2="${f(q[3])}" ${look} vector-effect="non-scaling-stroke"/>`;
+    const looks = (q) => (q[4] ? `stroke="#2e7d32" stroke-width="2.5"` : q[5] ? `stroke="#1565c0" stroke-width="2.5"` : `stroke="#d81b60" stroke-width="1.5" stroke-dasharray="5 3" opacity=".85"`);
+    const red = `style="stroke:var(--df-primary, #1565c0)" stroke-width="2"`;
+    sv.innerHTML = a.ln.map((q) => line(q, looks(q))).join("")
+      + `<ellipse cx="${f(a.x)}" cy="${f(a.y)}" rx="${f(rx)}" ry="${f(ry)}" fill="rgba(255,255,255,.85)" ${red} vector-effect="non-scaling-stroke"/>`
+      + line([a.x - rx * 0.6, a.y, a.x + rx * 0.6, a.y], red) + line([a.x, a.y - ry * 0.6, a.x, a.y + ry * 0.6], red);
+    return { ...p, x: a.x, y: a.y };
+  },
+
+  _rdHide() {
+    this._ruler = null;
+    const sv = this.shadowRoot && this.shadowRoot.querySelector("svg.rdaim");
+    if (sv) sv.remove();
+  },
+
+  _rdState() {
+    const R = this.work.reader || (this.work.reader = {});
+    if (!Array.isArray(R.mid)) R.mid = [];
+    if (!R.read || typeof R.read !== "object") R.read = {};
+    if (!Array.isArray(R.from)) R.from = Object.keys(R.read);
+    return R;
+  },
+
+  _rdAsRead(aid) {
+    const R = this.work && this.work.reader, a = R && R.read && R.read[aid], b = this.work && (this.work.shapes || {})[aid];
+    return !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+  },
+
+  _ownShapes() {
+    return Object.keys((this.work && this.work.shapes) || {}).some((k) => !this._rdAsRead(k));
+  },
+
+  _rdPinned(aid) {
+    if (!this.work || EPTS[aid] || !this._rdRead()) return;
+    const R = this._rdState();
+    if (!R.mid.includes(aid)) R.mid.push(aid);
+  },
+
+  _rdIds() {
+    const A = (this.work && this.work.anchors) || {}, hid = (this.work && this.work.hidden_rooms) || [];
+    return Object.keys(A).filter((k) => !EPTS[k] && this.areaById.get(k) && !hid.includes(k));
+  },
+
+  _rdSig() {
+    const A = this.work.anchors || {};
+    return JSON.stringify(this._rdIds().sort().map((k) => [k, A[k].x, A[k].y]));
+  },
+
+  _rdStand() {
+    const ids = this.work ? this._rdIds() : [], sh = (this.work && this.work.shapes) || {}, R = (this.work && this.work.reader) || {};
+    const none = R.none || [], read = ids.filter((k) => this._rdAsRead(k)).length;
+    if (!R.sig && this.work && this.work.reader && (read || none.length)) R.sig = this._rdSig();
+    return { pins: ids.length, pend: ids.filter((k) => !sh[k] && !none.includes(k)).length, read, none: ids.filter((k) => !sh[k] && none.includes(k)).length, stale: !!R.sig && R.sig !== this._rdSig() };
+  },
+
+  _rdPropose(only) {
+    let r = this._rdRead();
+    if (!r || !this.work) return 0;
+    const R = this._rdState(), A = this.work.anchors || {};
+    const ids = this._rdIds();
+    if (!ids.length) return 0;
+    const names = ids.map((k) => this.areaById.get(k).name || k), mid = ids.map((k) => R.mid.includes(k));
+    let polys = null, found = null;
+    try {
+      const pts = ids.map((k) => [(A[k].x / 100) * r.W, (A[k].y / 100) * r.H]), f = wlRoomsShut(r, pts, names, mid);
+      found = f;
+      if (!r.auto && f.issues.filter((q) => q.kind !== "shared").length * 2 >= ids.length) {
+        const b = wlFind(this._rd.pix, [], ids.map((k) => [A[k].x, A[k].y]), names, mid);
+        if (!b.read.auto) b.read.auto = { took: 1 };
+        this._rd.read = r = b.read;
+        polys = b.shapes.polys;
+        found = b;
+      } else polys = wlShapes(r, f.rooms, pts).polys;
+    } catch (_e) { return 0; }
+    const shapes = (this.work.shapes = this.work.shapes || {});
+    const fresh = (i) => { const P = polys[i]; return !!P && P.length >= 3 && P.length <= 40 && !(shapes[ids[i]] && !this._rdAsRead(ids[i])); };
+    let links = [];
+    if (!only) {
+      try {
+        links = wlLinks(r, found.rooms).filter((l) => l.kind !== "outside" && l.a < ids.length && l.b < ids.length);
+        wlMeet(polys, links.filter((l) => l.kind === "open" && fresh(l.a) && fresh(l.b)).map((l) => [l.a, l.b]), Math.max(3, r.t));
+      } catch (_e) { links = []; }
+    }
+    let n = 0;
+    ids.forEach((k, i) => {
+      const P = polys[i];
+      if (!fresh(i) || (only && k !== only)) return;
+      const S = P.map((q) => [+((q[0] / r.W) * 100).toFixed(3), +((q[1] / r.H) * 100).toFixed(3)]);
+      shapes[k] = S;
+      R.read[k] = clone(S);
+      if (!R.from.includes(k)) R.from.push(k);
+      n++;
+    });
+    R.none = only ? (R.none || []).filter((k) => k !== only || !shapes[k]) : ids.filter((k) => !shapes[k]);
+    if (!only) {
+      R.sig = this._rdSig();
+      R.unsure = {};
+      for (const q of (found && found.issues) || []) {
+        const k = ids[q.i];
+        if (q.kind === "none" || !this._rdAsRead(k)) continue;
+        const grp = q.kind === "shared" ? ((found.rooms.groups || []).find((g) => g.includes(q.i)) || []).filter((j) => j !== q.i).map((j) => ids[j]) : [];
+        R.unsure[k] = [q.kind, ...grp];
+      }
+      const pc = (v, of) => +(Math.min(100, Math.max(0, (v / of) * 100))).toFixed(2), pad = Math.max(2, 0.5 * r.t);
+      R.links = links.filter((l) => shapes[ids[l.a]] && shapes[ids[l.b]] && (R.from.includes(ids[l.a]) || R.from.includes(ids[l.b]))).map((l) => [ids[l.a], ids[l.b], l.kind, l.at.slice(0, 8).map((q) => {
+        const al = q.len / 2, ac = q.th / 2 + pad, hx = q.hz ? al : ac, hy = q.hz ? ac : al;
+        return [pc(q.x - hx, r.W), pc(q.y - hy, r.H), pc(q.x + hx, r.W), pc(q.y + hy, r.H)];
+      })]);
+      this._rdWalls(polys);
+    }
+    return n;
+  },
+
+  _rdTidy() {
+    const R = this.work && this.work.reader;
+    if (!R) return { mid: [], read: {}, none: [], unsure: {}, from: [], links: [] };
+    const A = this.work.anchors || {}, sh = this.work.shapes || {};
+    const mid = (R.mid || []).filter((k) => A[k]), none = (R.none || []).filter((k) => A[k] && !sh[k]), read = {}, unsure = {};
+    for (const k of Object.keys(R.read || {})) if (this._rdAsRead(k)) read[k] = R.read[k];
+    for (const k of Object.keys(R.unsure || {})) if (A[k] && read[k]) unsure[k] = R.unsure[k];
+    const from = (R.from || []).filter((k) => A[k] && sh[k]);
+    const links = (R.links || []).filter((l) => A[l[0]] && A[l[1]] && sh[l[0]] && sh[l[1]] && (from.includes(l[0]) || from.includes(l[1]))), walls = R.walls ? { walls: R.walls } : {};
+    this.work.reader = { mid, read, none, unsure, from, links, ...walls, ...(R.sig ? { sig: R.sig } : {}) };
+    return { mid, read, none, unsure, from, links, ...walls };
+  },
+
+  _rdWalls(polys) {
+    const r = this._rdRead();
+    if (!r || !this.work) return false;
+    try {
+      const sh = this.work.shapes || {}, ids = this._rdIds();
+      const P = ids.map((k, i) => (sh[k] && sh[k].length >= 3 ? sh[k].map((q) => [(q[0] / 100) * r.W, (q[1] / 100) * r.H]) : (polys && polys[i]) || null));
+      const c = wlClean(r, P), N = r.W * r.H, m = new Uint8Array(N), env = r.env;
+      for (let i = 0; i < N; i++) m[i] = c.wall[i] | (env ? env[i] : 0);
+      this._rdState().walls = { ...wlPack(m, r.W, r.H, 400), of: this._rdPicId() };
+      this._wallsPic = null;
+      return true;
+    } catch (_e) { return false; }
+  },
+
+  _rdPicId() {
+    return String((this._rd && this._rd.src) || "").split("/").pop().slice(-80);
+  },
+
+  _rdWallsOk() {
+    const w = this.work && this.work.reader && this.work.reader.walls, img = this.shadowRoot && this.shadowRoot.getElementById("planimg");
+    return !!w && !!img && w.of === String(img.getAttribute("src") || "").split("/").pop().slice(-80);
+  },
+
+  _rdWallsPic() {
+    const w = this.work && this.work.reader && this.work.reader.walls;
+    if (!w || !w.d) return "";
+    if (this._wallsPic && this._wallsPic.d === w.d) return this._wallsPic.url;
+    let url = "";
+    try {
+      const m = wlUnpack(w), cv = document.createElement("canvas");
+      cv.width = w.w;
+      cv.height = w.h;
+      const cx = cv.getContext("2d"), im = cx.createImageData(w.w, w.h);
+      for (let i = 0; i < m.length; i++) if (m[i]) { im.data[i * 4] = 3; im.data[i * 4 + 1] = 169; im.data[i * 4 + 2] = 244; im.data[i * 4 + 3] = 150; }
+      cx.putImageData(im, 0, 0);
+      url = cv.toDataURL("image/png");
+    } catch (_e) { url = ""; }
+    this._wallsPic = { d: w.d, url };
+    return url;
+  },
+
+  _rdUnsure() {
+    const U = (this.work && this.work.reader && this.work.reader.unsure) || {};
+    return Object.keys(U).filter((k) => this._rdAsRead(k));
+  },
+
+  _roomOff(id) {
+    const s = this.s, pt = EPTS[id];
+    Object.assign(s, { rmenu: null, dialog: null });
+    if (s.roomHl === id) s.roomHl = null;
+    if (s.shapeEdit === id) s.shapeEdit = null;
+    this._change(() => {
+      delete this.work.anchors[id];
+      if (this.work.shapes) delete this.work.shapes[id];
+    });
+    this._toast(`${pt ? pt[0] : this._areaName(id)} removed from the plan`);
+  },
+
+  _shapeOff(id) {
+    if (!id || !(this.work.shapes || {})[id]) return;
+    if (this.s.shapeEdit === id) this.s.shapeEdit = null;
+    this._change(() => delete this.work.shapes[id]);
+    this._toast(`${this._areaName(id)}'s shape removed`);
+  },
+
+  _shapeDone() {
+    const s = this.s, k = s.shapeEdit, U = this.work && this.work.reader && this.work.reader.unsure;
+    Object.assign(s, { shapeEdit: null, roomHl: null });
+    if (k && U && U[k]) this._change(() => delete this.work.reader.unsure[k]);
+    else this._render();
+  },
+});
+const OP_INSIDE = /curtain|κουρτ|fyrtur|kadrilj|praktlysing|tredansen|roller ?shade|blind ?tilt|blackout|curtainmo/i;
+const OP_GROUPS = ["p", "s", "c", "l"];
+
+Object.assign(DeviceFloorplanPanel.prototype, {
+  _dwClassOf(eid) {
+    const st = this._hass && this._hass.states[eid];
+    return (st && st.attributes.device_class) || "";
+  },
+
+  _dwGroupOf(o, eid, role, key) {
+    if (role === "lock") return "l";
+    const dc = this._dwClassOf(eid), row = this._dwRow(key), d = row && (row.d || row.of);
+    const words = `${row ? row.name : ""} ${eid} ${d ? `${d.model || ""} ${d.manufacturer || ""}` : ""}`;
+    if (role === "shutter") {
+      if (["curtain", "blind", "shade"].includes(dc)) return "c";
+      if (["shutter", "awning"].includes(dc)) return "s";
+      if (["garage", "door", "gate", "window"].includes(dc) || o.k === "garage" || o.k === "gate") return "p";
+      return OP_INSIDE.test(words) ? "c" : "s";
+    }
+    return OP_SHUT.test(words) ? "s" : "p";
+  },
+
+  _dwRoleW(eid, role, g) {
+    if (role === "lock") return DW_ROLE.lock;
+    if (role !== "shutter") return DW_ROLE.state;
+    const dc = this._dwClassOf(eid);
+    return g === "c" || ["curtain", "blind", "shade"].includes(dc) ? (dc === "curtain" ? "Curtain motor" : "Motor") : g === "p" ? "Motor" : DW_ROLE.shutter;
+  },
+
+  _dwPlaces(o) {
+    return { p: o.pn === 2 ? ["p0", "p1"] : ["pw"], s: o.sh && o.sh.n === 2 ? ["s0", "s1"] : ["s0"], c: o.cv && o.cv.n === 2 ? ["c0", "c1"] : ["c0"], l: ["l"] };
+  },
+
+  _dwPlaceIn(o, g, x, taken) {
+    const pl = this._dwPlaces(o)[g];
+    if (pl.length === 1) return pl[0];
+    const nm = `${(this._dwRow(x.key) || {}).name || ""} ${x.eid}`, same0 = (r) => (r === "shutter") === (x.role === "shutter");
+    const pick = (p) => (taken.some((t) => t.slot === p && same0(t.role)) ? pl.find((q) => q !== p && !taken.some((t) => t.slot === q && same0(t.role))) || p : p);
+    if (OP_RR.test(nm) && !OP_LR.test(nm)) return pick(pl[1]);
+    if (OP_LR.test(nm) && !OP_RR.test(nm)) return pick(pl[0]);
+    const pos = this.work.positions[x.key];
+    if (g === "p" && pos && !pos.approx) {
+      const R = this._ratio(), vx = (o.x2 - o.x1) * R, vy = o.y2 - o.y1, L2 = vx * vx + vy * vy || 1;
+      const t = ((pos.x - o.x1) * R * vx + (pos.y - o.y1) * vy) / L2;
+      return pick((t < 0.5) !== this._dwSideOf(o, o.a) < 0 ? pl[0] : pl[1]);
+    }
+    const same = (r) => (r === "shutter") === (x.role === "shutter"), free = (p) => !taken.some((t) => t.slot === p && same(t.role));
+    return pl.find(free) || pl[0];
+  },
+
+  _dwSlots(o) {
+    const out = {}, sl = o.sl || {}, pl = this._dwPlaces(o), taken = [];
+    const fits = (v, role) => (role === "lock" ? v === "l" : v !== "l" && OP_GROUPS.some((g) => pl[g].includes(v)) && (v[0] !== "c" || !!o.cv) && (v[0] !== "s" || !!o.sh || role === "shutter"));
+    for (const [eid, role] of o.c || []) {
+      out[eid] = sl[eid] && fits(sl[eid], role) ? sl[eid] : null;
+      if (out[eid]) taken.push({ slot: out[eid], role });
+    }
+    for (const [eid, role, key] of o.c || []) {
+      if (out[eid]) continue;
+      let g = this._dwGroupOf(o, eid, role, key);
+      if (g === "c" && !o.cv) g = o.sh || role === "shutter" ? "s" : "p";
+      if (g === "s" && !o.sh && role !== "shutter") g = "p";
+      out[eid] = this._dwPlaceIn(o, g, { eid, role, key }, taken);
+      taken.push({ slot: out[eid], role });
+    }
+    return out;
+  },
+
+  _dwFollow(o, items) {
+    const inG = (g) => items.filter((x) => x.slot && x.slot[0] === g);
+    const P = inG("p");
+    if (P.length >= 2 && o.pn !== 2 && (OP_MOVES[o.k] || []).some((m) => m[0] === this._dwMove(o) && m[1] === 2)) Object.assign(o, { mo: this._dwMove(o), pn: 2 });
+    const cnt = (xs) => Math.min(2, Math.max(1, xs.filter((x) => x.role === "shutter").length || xs.length));
+    const S = inG("s");
+    if (S.length) o.sh = { t: (o.sh && o.sh.t) || "roller", n: cnt(S) };
+    else if (!(o.sh && o.sh.man)) delete o.sh;
+    const C = inG("c");
+    if (C.length) {
+      const curt = C.some((x) => this._dwClassOf(x.eid) === "curtain" || /curtain|κουρτ/i.test(`${(this._dwRow(x.key) || {}).name || ""} ${x.eid}`));
+      o.cv = { t: (o.cv && o.cv.t) || (curt ? "curtain" : "roller"), n: cnt(C), lt: (o.cv && o.cv.lt) || "light" };
+    } else if (!(o.cv && o.cv.man)) delete o.cv;
+    const pl = this._dwPlaces(o), taken = [];
+    for (const x of items) {
+      if (!x.slot) continue;
+      const ps = pl[x.slot[0]], dup = ps && ps.length === 2 && taken.some((t) => t.slot === x.slot && (t.role === "shutter") === (x.role === "shutter"));
+      if (!(ps && ps.includes(x.slot)) || dup) x.slot = this._dwPlaceIn(o, x.slot[0], x, taken);
+      taken.push({ slot: x.slot, role: x.role });
+    }
+    return items;
+  },
+
+  _dwItems(o) {
+    const dr = this.s.dwDraft;
+    if (dr && dr.op === o.id) return Object.entries(dr.at).map(([key, slot]) => ({ key, slot, ...(this._dwRow(key) || { ent: {} }).ent }));
+    const sl = this._dwSlots(o);
+    return (o.c || []).map(([eid, role, key]) => ({ eid, role, key, slot: sl[eid] }));
+  },
+
+  _dwPut(o, items, id) {
+    const dr = this.s.dwDraft;
+    if (dr && dr.op === id) {
+      dr.at = Object.fromEntries(items.map((x) => [x.key, x.slot || null]));
+      return;
+    }
+    o.sl = Object.fromEntries(items.map((x) => [x.eid, x.slot]));
+    this._dwSync(id);
+  },
+
+  _dwSugOpen(opId, quiet) {
+    const s = this.s;
+    if (!quiet && s.dwDraft && s.dwDraft.op0 === opId) {
+      s.dwDraft = null;
+      this._render();
+      return;
+    }
+    s.dwDraft = null;
+    const op = this._dwGet(opId);
+    if (!op) return;
+    const keys = [...new Set(this._dwSugg().filter((g) => g.op.id === opId).flatMap((g) => g.keys))];
+    const o = JSON.parse(JSON.stringify(op)), items = [];
+    if (o.k === "passage") o.k = "door";
+    this._dwFill(o);
+    for (const key of keys) {
+      const ent = (this._dwRow(key) || {}).ent || this._dwEnt(key);
+      if (ent) items.push({ key, eid: ent.eid, role: ent.role, slot: { p: "pw", s: "s0", c: "c0", l: "l" }[this._dwGroupOf(o, ent.eid, ent.role, key)] });
+    }
+    const P = this.work.positions, bar = op.id.startsWith("u:");
+    if (bar) for (const x of items) if (x.role === "state" && ((P[x.key] || {}).opening || {}).merge || (x.role === "state" && (P[x.key] || {}).as === "shutter")) x.slot = "s0";
+    this._dwFollow(o, items);
+    const roll = bar && keys.map((k) => ((P[k] || {}).opening || {}).roll).find(Boolean);
+    if (roll && o.sh) o.sh.t = roll === "roller" ? "roller" : "sliding";
+    s.dwDraft = { op: opId, op0: opId, o, at: Object.fromEntries(items.map((x) => [x.key, x.slot])) };
+    if (quiet) return;
+    this._dwZoomRoom(op);
+    this._render();
+  },
+
+  _dwZoomRoom(o) {
+    const room = [o.a, o.b].find((r) => r && r !== "out"), sh = room && this.work.shapes && this.work.shapes[room];
+    const pts = (sh && (dfFlatShape(sh, this._ratio()) || [])) || [];
+    const xs = [o.x1, o.x2, ...pts.map((p) => p[0])], ys = [o.y1, o.y2, ...pts.map((p) => p[1])];
+    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+    const nz = clamp(Math.min(100 / Math.max(w * 1.25, 1), 100 / Math.max(h * 1.25, 1)), 1, 4);
+    this._centerOn((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2, nz);
+  },
+
+  _dwMv(opId, key, to) {
+    const dr = this.s.dwDraft, draft = dr && dr.op === opId;
+    const run = (o) => {
+      const items = this._dwItems({ ...o, id: opId }), x = items.find((q) => q.key === key);
+      if (!x) return;
+      const seq = this._dwSeq({ ...o, id: opId }, items, x);
+      if (to === "up" || to === "down") to = seq[clamp(seq.indexOf(x.slot ? x.slot[0] : "") + (to === "up" ? -1 : 1), 0, seq.length - 1)];
+      if (!seq.includes(to)) return;
+      x.slot = to ? this._dwPlaceIn(o, to, x, items.filter((q) => q !== x && q.slot).map((q) => ({ slot: q.slot, role: q.role }))) : null;
+      this._dwFollow(o, items);
+      this._dwPut(o, items, opId);
+    };
+    if (draft) {
+      run(dr.o);
+      this._render();
+    } else this._change(() => this._dwStore()[opId] && run(this._dwStore()[opId]));
+  },
+
+  _dwSeq(o, items, x) {
+    if (x.role === "lock") return ["l"];
+    const draft = this.s.dwDraft && this.s.dwDraft.op === o.id;
+    return ["p", "s", ...(this._dwShowC(o, items) ? ["c"] : []), ...(draft ? [""] : [])];
+  },
+
+  _dwShowC(o, items) {
+    return !!o.cv || items.some((x) => x.role === "shutter");
+  },
+
+  _dwSwapG(opId, g) {
+    const dr = this.s.dwDraft, run = (o) => {
+      const items = this._dwItems({ ...o, id: opId }), a = `${g}0`, b = `${g}1`;
+      for (const x of items) if (x.slot === a) x.slot = b; else if (x.slot === b) x.slot = a;
+      this._dwPut(o, items, opId);
+    };
+    if (dr && dr.op === opId) {
+      run(dr.o);
+      this._render();
+    } else this._change(() => this._dwStore()[opId] && run(this._dwStore()[opId]));
+  },
+
+  _dwSugAssign() {
+    const s = this.s, dr = s.dwDraft;
+    if (!dr) return null;
+    const keys = Object.keys(dr.at).filter((k) => dr.at[k]);
+    if (!keys.length) return null;
+    let id = null;
+    this._change(() => {
+      id = this._dwKeep(dr.op);
+      const o = id && this._dwStore()[id];
+      if (!o) return;
+      for (const f of ["k", "mo", "pn", "mt", "sw", "sd", "sh", "cv"]) {
+        if (dr.o[f] !== undefined) o[f] = JSON.parse(JSON.stringify(dr.o[f]));
+        else delete o[f];
+      }
+      o.kc = 2;
+      if (dr.mv) Object.assign(o, { x1: dr.o.x1, y1: dr.o.y1, x2: dr.o.x2, y2: dr.o.y2, mv: 1 }, this._dwRooms(dr.o, this._dwDevRoom(dr.o)));
+      this._dwConnect(id, keys);
+      const eids = Object.fromEntries(keys.map((k) => [((this._dwRow(k) || {}).ent || this._dwEnt(k) || {}).eid, dr.at[k]]));
+      o.sl = { ...(o.sl || {}), ...eids };
+      this._dwFill(o);
+      this._dwSync(id);
+    });
+    s.dwDraft = null;
+    return id ? [id, keys] : null;
+  },
+
+  _dwGroupsHtml(o, items, mode) {
+    const pl = this._dwPlaces(o), kindT = ((this._dwKnown(o) || mode === "sug") && (DW_KINDS.find((x) => x[0] === o.k) || [])[1]) || "Door or window";
+    const chip = (f, v, on, l) => `<button class="${on ? "on" : ""}" data-act="dwset" data-f="${f}" data-v="${v}">${l}</button>`;
+    const gs = [["p", kindT, this._dwIcon(o)], ["s", "Shutter", "mdi:window-shutter"]];
+    if (this._dwShowC(o, items)) gs.push(["c", "Inside", "mdi:curtains"]);
+    if (items.some((x) => x.role === "lock")) gs.push(["l", "Lock", "mdi:lock-outline"]);
+    const row = (x, two) => {
+      const r = this._dwRow(x.key), nm0 = r ? r.name : x.eid, seq = this._dwSeq(o, items, x), i = seq.indexOf(x.slot ? x.slot[0] : "");
+      const fl = this.s.dwFlash && this.s.dwFlash.op === o.id && this.s.dwFlash.keys.includes(x.key) ? "dwfl" : "";
+      const pos = this.work.positions[x.key], where = mode === "card" ? (pos ? (pos.approx ? " · approximate place" : "") : " · not placed") : "";
+      const g = x.slot ? x.slot[0] : "", L = x.slot && x.slot[1] === "1" ? "Right" : "Left", rw = this._dwRoleW(x.eid, x.role, g);
+      const part = g === "p" ? (x.role === "shutter" ? `${rw}${two ? `, ${L.toLowerCase()} panel` : ""}` : two ? `${L} panel` : rw) : g === "s" ? (x.role === "shutter" ? (two ? `${L} shutter` : "Shutter") : `Contact, ${two ? `${L.toLowerCase()} shutter` : "shutter"}`) : g === "c" ? (two ? `${rw}, ${L.toLowerCase()}` : rw) : rw;
+      const gName = (k) => (gs.find((q) => q[0] === k) || [])[1];
+      const mvB = (to, v, ic) => `<button class="small dwarr" data-act="dwmv" data-id="${esc(x.key)}" data-v="${v}" title="${gName(to) ? `Move to ${esc(gName(to))}` : v === "up" ? "Move up" : "Move down"}" aria-label="Move ${esc(nm0)}${gName(to) ? ` to ${esc(gName(to))}` : ""}"><ha-icon icon="${ic}"></ha-icon></button>`;
+      const mv = seq.length > 1 ? `${i > 0 ? mvB(seq[i - 1], "up", "mdi:arrow-up") : ""}${i < seq.length - 1 ? mvB(seq[i + 1], "down", "mdi:arrow-down") : ""}` : "";
+      const x2 = mode === "card" ? `<button class="small" data-act="dwdetach" data-e="${esc(x.eid)}" title="Unassign: the device stays where it is" aria-label="Unassign ${esc(nm0)}">✕</button>` : "";
+      return `<div class="prt dwprt dwgr ${fl}" draggable="true" data-dwmv="${esc(x.key)}"${x.slot ? ` data-dwpart="${esc(o.id)}|${x.slot}"` : ""}><span class="grip" aria-hidden="true"><ha-icon icon="mdi:drag-vertical"></ha-icon></span>${this._dwDevMain(r, nm0, `${esc(part)}${where}`)}${mv}${x2}</div>`;
+    };
+    const html = gs.map(([g, title, icon]) => {
+      const xs = items.filter((x) => x.slot && x.slot[0] === g).sort((p, q) => p.slot.localeCompare(q.slot)), two = pl[g].length === 2;
+      let extra = "";
+      if (g === "s" && o.sh) extra = `<div class="lchips">${[["roller", "Roller"], ["sliding", "Sliding"], ["hinged", "Hinged"]].map(([v, l]) => chip("sht", v, o.sh.t === v, l)).join("")}</div>`;
+      if (g === "c" && o.cv) extra = `<div class="lchips">${chip("cvt", "curtain", o.cv.t === "curtain", "Curtain")}${chip("cvt", "roller", o.cv.t === "roller", "Roller")}</div><div class="lchips">${chip("cvl", "dark", o.cv.lt === "dark", "Blackout")}${chip("cvl", "light", o.cv.lt !== "dark", "Lets light in")}</div>`;
+      const swap = two && xs.length ? `<button class="link dwswap" data-act="dwswapg" data-v="${g}" title="Left and Right trade places">⇅ Swap</button>` : "";
+      return `<div class="dwgrp" data-dwgrp="${g}"><div class="dwgh"><span class="dwpi"><ha-icon icon="${icon}"></ha-icon></span><b>${esc(title)}</b><span style="flex:1"></span>${swap}</div>${extra}${xs.map((x) => row(x, two)).join("") || `<p class="dwgempty">${g === "s" ? "No shutter. Drag its device here." : g === "c" ? "No curtain or roller. Drag its motor here." : "Drag its device here."}</p>`}</div>`;
+    }).join("");
+    const pool = items.filter((x) => !x.slot);
+    const left = mode === "sug" ? `<div class="dwgrp pool" data-dwgrp=""><div class="dwgh"><b>Suggested devices</b></div>${pool.length ? pool.map((x) => row(x, false)).join("") : `<p class="dwgempty">All sorted.</p>`}</div>` : "";
+    const lr = gs.some(([g]) => pl[g].length === 2 && items.some((x) => x.slot && x.slot[0] === g)) ? `<p class="fhelp">Top is Left, bottom is Right, seen from inside the room. Swap them if they are the other way round.</p>` : "";
+    return `<div class="dwgrps">${html}${left}</div><p class="fhelp">Drag each device to the part it belongs to.</p>${lr}`;
+  },
+});
+Object.assign(DeviceFloorplanPanel.prototype, {
+  _dwRetire(id) {
+    const o = this._dwStore()[id];
+    if (!o || o.k === "passage" || !(o.kc === 2 || o.src === "hand")) return;
+    const P = this.work.positions, leg = (this.work.op_legacy = this.work.op_legacy || {}), at = new Date().toISOString().slice(0, 10);
+    for (const c of o.c || []) {
+      const key = c[2], pos = P[key];
+      if (!pos) continue;
+      const d = this.byId.get(key), rec = () => (leg[key] = leg[key] || { op: id, at, v: VERSION });
+      if (!c[3] && pos.opening) {
+        rec().opening = clone(pos.opening);
+        delete pos.opening;
+      }
+      if (d && d.split) {
+        rec().pos = clone(pos);
+        delete P[key];
+      }
+    }
+  },
+
+  _dwBarGroups() {
+    if (!this.work) return [];
+    if (!Object.keys(this.work.positions).some((k) => this._dwBar(k))) return [];
+    return this._dwSugg().filter((g) => g.why === "bar");
+  },
+
+  _dwUpgSure(g) {
+    if (g.keys.length !== 1) return false;
+    const ent = this._dwEnt(g.keys[0]);
+    if (!ent) return false;
+    return ent.role !== "shutter" || !!((this.work.positions[g.keys[0]] || {}).opening || {}).roll;
+  },
+
+  _dwUpgrade(opId) {
+    this._dwSugOpen(opId, true);
+    return this._dwSugAssign();
+  },
+
+  _dwBarThumb(keys) {
+    const sh = keys.some((k) => ((this._dwRow(k) || {}).ent || this._dwEnt(k) || {}).role === "shutter");
+    return `<span class="dwthumb" aria-hidden="true"><svg viewBox="0 0 34 18" width="34" height="18"><rect width="34" height="18" rx="4" fill="#e9e3d8"/><rect x="0" y="6" width="34" height="6" fill="#3a4044"/><rect x="4" y="5.5" width="26" height="7" rx="3.5" fill="${sh ? "#fff" : OPC.openE}" stroke="${sh ? "rgba(0,0,0,.25)" : "none"}"/></svg></span>`;
+  },
+
+  _dwRmBars(opId) {
+    const g = this._dwSugg().filter((q) => q.op.id === opId), P = this.work.positions;
+    for (const k of g.flatMap((q) => q.keys)) if (P[k]) delete P[k].opening;
+  },
+
+  _dwUpgPic(kind, W, H) {
+    const C = { sky: "#e9e3d8", wall: "#3a4044", floor: "#d8c6a5", ring: "#43a047", rose: "#b0306a", dash: "#6b7378" };
+    const big = kind === "hero", wy = big ? 50 : 40, T = big ? 22 : 16;
+    const win = big ? [110, 190] : [22, 90], door = big ? [420, 80] : [140, 40];
+    const wallRects = [[0, win[0]], [win[0] + win[1], door[0]], [door[0] + door[1], W]].map(([a, b]) => `<rect x="${a}" y="${wy - T / 2}" width="${b - a}" height="${T}" fill="${C.wall}"/>`).join("");
+    let s = `<rect width="${W}" height="${H}" fill="${C.sky}"/><rect x="0" y="${wy + T / 2}" width="${W}" height="${H - wy - T / 2}" fill="${C.floor}"/>${wallRects}`;
+    const real = kind === "hero" || kind === "real", draw = OP_STYLES[real ? "realistic" : "classic"], lock = kind !== "today";
+    const at = (x, body) => `<g transform="translate(${x} ${wy})">${body}</g>`;
+    const wsp = { L: win[1], T, k: "window", mo: "sliding", pn: 2, sh: { t: "roller", n: 1 }, out: -1, into: 1, st: { open: [false, true], shut: [40, 40] }, sz: { box: T * 0.9, pane: big ? 6 : 3 }, pct: false };
+    const dsp = { L: door[1], T, k: "door", mo: "hinged", pn: 1, into: 1, h: 1, out: -1, lock, st: { open: [true, true], lock: false }, sz: { leaf: big ? 6 : 4 } };
+    s += at(win[0], draw(wsp)) + at(door[0], draw(dsp));
+    const mk = (cx, cy, glyph, label, split) => `<circle cx="${cx}" cy="${cy}" r="10" fill="#fff" stroke="${C.ring}" stroke-width="2.5"/>${glyph(cx, cy)}${split ? `<circle cx="${cx - 8}" cy="${cy - 8}" r="4.5" fill="${C.rose}" stroke="#fff"/>` : ""}${label ? `<text x="${cx}" y="${cy + 20}" text-anchor="middle" font-size="8.5" fill="#4d555a">${label}</text>` : ""}`;
+    const gSensor = (x, y) => `<rect x="${x - 4}" y="${y - 6}" width="5" height="12" rx="1" fill="#333"/><rect x="${x + 2}" y="${y - 3}" width="2" height="6" fill="#333"/>`;
+    const gCtrl = (x, y) => `<rect x="${x - 4}" y="${y - 6}" width="8" height="12" rx="1.5" fill="none" stroke="#333" stroke-width="1.6"/><rect x="${x - 1.5}" y="${y - 2}" width="3" height="4" fill="#333"/>`;
+    const gShut = (x, y) => `<path d="M${x - 5} ${y - 5}h10M${x - 5} ${y - 2}h10M${x - 5} ${y + 1}h10M${x - 5} ${y + 4}h10" stroke="#333" stroke-width="1.4"/>`;
+    const gLock = (x, y) => `<path transform="translate(${x - 6} ${y - 6}) scale(.5)" fill="#333" d="${OP_LOCK}"/>`;
+    const dl = (a, b, c, d, col) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="${col || C.dash}" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+    const pill = (x, y, t) => `<rect x="${x - t.length * 3.1 - 8}" y="${y - 9}" width="${t.length * 6.2 + 16}" height="18" rx="9" fill="#1f2326"/><text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="10" fill="#fff">${t}</text>`;
+    const tag = (x, y) => `<rect x="${x}" y="${y}" width="40" height="14" rx="4" fill="#fff" stroke="#b9b2a6" stroke-width=".8"/><text x="${x + 20}" y="${y + 10}" text-anchor="middle" font-size="8" fill="#3b4a6b">Opening</text>`;
+    const ctl = `<text x="160" y="126" text-anchor="middle" font-size="8.5" fill="#4d555a">Controller</text>`;
+    if (kind === "hero") s += `${pill(205, 96, "Shutter · 40% open")}${pill(505, 118, "Door open")}`;
+    else if (kind === "today") s += dl(46, 80, 184, 104, C.rose) + mk(46, 80, gShut, "Split part", true) + mk(96, 80, gSensor, "Sensor") + mk(160, 72, gLock, "Lock") + mk(184, 106, gCtrl, "", true) + ctl;
+    else s += dl(67, wy + T / 2, 96, 72) + dl(67, wy + T / 2, 184, 98) + tag(28, 68) + mk(96, 80, gSensor, "Sensor") + mk(184, 106, gCtrl, "") + ctl;
+    return `<svg viewBox="0 0 ${W} ${H}" style="stroke:none" aria-hidden="true">${s}</svg>`;
+  },
+
+  _dwUpgHtml() {
+    const n = Math.max(1, this._dwBarGroups().length), b = (t) => `<b class="dft">${t}</b>`;
+    const icon = (i, t) => `<div><ha-icon icon="${i}"></ha-icon><p>${t}</p></div>`;
+    const pic = (k, t, d) => `<div><div class="dwupic">${this._dwUpgPic(k, 200, 130)}</div><b>${t}</b><span>${d}</span></div>`;
+    return `<div class="modal dwupm" data-act="modalbg"><div class="dialog stickyacts dwupg" role="dialog" aria-modal="true" aria-labelledby="dwupgt">
+      <div class="dwuph">${dfName()}<span style="flex:1"></span><button class="iconbtn" data-act="dlgx" aria-label="Close" title="Close">${SVG.close}</button></div>
+      <p class="dwupk">INTRODUCING</p><h2 id="dwupgt">Doors &amp; windows</h2><p class="dwups">More than a line on your floorplan.</p>
+      <div class="dwupic hero">${this._dwUpgPic("hero", 600, 150)}</div>
+      <p class="dwupt">Your doors, windows, shutters, curtains and locks come together in one place. See them move, check their status and control them directly from your floorplan.</p>
+      <div class="dwup3">${icon("mdi:door-open", "Enhanced movement")}${icon("mdi:gesture-tap", "One-tap controls")}${icon("mdi:shield-check-outline", "Smarter security")}</div>
+      <div class="dwupsec"><p class="dwuph2">Your existing openings. A whole new experience.</p><p>${n} of your existing openings ${n === 1 ? "is" : "are"} ready to upgrade.</p>
+      <div class="dwupp">${pic("today", "Your setup today", `Individual bars and ${b("Split parts")}.`)}${pic("classic", "Upgraded · Classic", "One opening. Fewer markers. Same dashboard look.")}${pic("real", "New · Realistic", "Animated doors, windows and shutters.")}</div>
+      <div class="dwupok"><ha-icon icon="mdi:check-circle-outline"></ha-icon><div><b>Upgrade with confidence</b><p>Your devices stay where they are, your ${b("bonds")} are preserved, and your dashboard keeps its familiar ${b("Classic")} style. Try ${b("Realistic")} whenever you're ready.</p></div></div></div>
+      <div class="acts" style="justify-content:space-between"><button class="btn" data-act="dlgx">Maybe later</button><button class="btn primary" data-act="dwupgo">Explore your openings →</button></div>
+    </div></div>`;
   },
 });
 Object.assign(DeviceFloorplanPanel.prototype, {
@@ -5696,9 +10959,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _rbSources(eid) {
     const obj = String(eid || "").split(".")[1] || "";
-    const list = Object.values(this._hass.states).filter((st) => /^(camera|image|sensor|vacuum|lawn_mower)\./.test(st.entity_id) && st.attributes && (st.attributes.vacuum_position || st.attributes.robot_position || st.attributes.calibration_points)).map((st) => st.entity_id);
     const ents = this._hass.entities || {};
     const dev = (e) => (ents[e] || {}).device_id;
+    const ownPic = (st) => /^image\./.test(st.entity_id) && !!dev(eid) && dev(st.entity_id) === dev(eid);
+    const list = Object.values(this._hass.states).filter((st) => (/^(camera|image|sensor|vacuum|lawn_mower)\./.test(st.entity_id) && st.attributes && (st.attributes.vacuum_position || st.attributes.robot_position || st.attributes.calibration_points)) || ownPic(st)).map((st) => st.entity_id);
     const mine = (e) => Number(!!dev(eid) && dev(e) === dev(eid));
     return list.sort((a, b) => mine(b) - mine(a) || Number(b.includes(obj)) - Number(a.includes(obj)) || a.localeCompare(b));
   },
@@ -5727,7 +10991,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _rbData(d) {
-    return window.__dfcRobot.read(this._hass, d.eid, { source: d.source });
+    this._rbRe = this._rbRe || (() => {
+      const dd = this.s.dialog;
+      if (!dd || dd.type !== "robot") return;
+      if (!dd.picW) this._rbPic(dd);
+      if (!dd.m) {
+        this._rbAuto(dd);
+        this._render();
+        return;
+      }
+      const draw = this.shadowRoot && this.shadowRoot.getElementById("rbdraw");
+      if (draw) draw.innerHTML = this._rbDraw(dd, this._rbData(dd));
+    });
+    return window.__dfcRobot.read(this._hass, d.eid, { source: d.source }, this._rbRe);
   },
 
   _rbName(e) {
@@ -5761,8 +11037,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!data.pic || data.calib.length < 3) return;
     const im = new Image();
     im.onload = () => {
-      d.picW = im.naturalWidth;
-      d.picH = im.naturalHeight;
+      [d.picW, d.picH] = data.svg ? [data.svg[2], data.svg[3]] : [im.naturalWidth, im.naturalHeight];
       if (d.guess && !this._rbData(d).rooms.length) this._rbFit(d);
       d.guess = false;
       const draw = this.s.dialog === d && this.shadowRoot.getElementById("rbdraw");
@@ -5967,7 +11242,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const others = this._rbVacuums().filter((e) => !onPlan.includes(e));
     const chips = onPlan.map((e) => `<button class="rbchip ${e === d.eid ? "on" : ""}" data-act="rbpick" data-eid="${esc(e)}"><ha-icon icon="${this._rbIcon(e)}"></ha-icon><span>${esc(this._rbName(e))}${robots[e] && robots[e].m ? this._stat("ok", "Aligned") : this._stat("warn", "Not aligned")}</span></button>`).join("");
     const add = others.length ? `<span class="rbaddw"><button class="btn" data-act="rbaddtog" aria-expanded="${!!d.addOpen}"><ha-icon icon="mdi:plus"></ha-icon>Add robot</button>${d.addOpen ? `<span class="rbaddl" role="menu">${others.map((e) => `<button class="asrow" role="menuitem" data-act="rbaddpick" data-eid="${esc(e)}"><span class="asi"><ha-icon icon="${this._rbIcon(e)}"></ha-icon></span><span class="ast"><b>${esc(this._rbName(e))}</b></span></button>`).join("")}</span>` : ""}</span>` : "";
-    const tipTxt = "Robot vacuums and robot lawn mowers. The card shows each robot where it really is while it cleans or mows, with its path. This needs an integration that reports the robot's position on its own map: for vacuums Xiaomi Cloud Map Extractor, Dreame Vacuum, Roborock Custom Map, Valetudo (MQTT), AnyVac…; for a mower, any integration that does the same. A mower that only reports GPS (latitude and longitude) can't be lined up here yet: that comes with a map as the site plan's background. Auto-align lines the robot's map up when its rooms or areas match yours. By hand: drag the map into place, drag the sides of its frame to stretch or squeeze it, drag a corner to resize it, and use the buttons to turn or mirror it.";
+    const tipTxt = "Robot vacuums and robot lawn mowers. The card shows each robot where it really is while it cleans or mows, with its path. This needs an integration that reports the robot's position on its own map: for vacuums Xiaomi Cloud Map Extractor, Dreame Vacuum, Roborock Custom Map, Valetudo (MQTT), AnyVac, Ecovacs (Home Assistant's own integration: its map picture)…; for a mower, any integration that does the same. A mower that only reports GPS (latitude and longitude) can't be lined up here yet: that comes with a map as the site plan's background. Auto-align lines the robot's map up when its rooms or areas match yours. By hand: drag the map into place, drag the sides of its frame to stretch or squeeze it, drag a corner to resize it, and use the buttons to turn or mirror it.";
     const tab = this.s.rbTab === "pace" && d.eid ? "pace" : "align";
     const head = `<div class="inchd"><span class="asi big"><ha-icon icon="mdi:robot-outline"></ha-icon></span><span class="ast"><h2>Robots</h2><small>${esc(p.name)} · Cleaning overlay</small></span>${this._tip("robot", ["Robots", tipTxt])}<button class="small" data-act="closedlg" aria-label="Close">✕</button></div>`;
     const bar = `<div class="rbbar">${chips}${add}</div>`;
@@ -5976,16 +11251,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return wrap(`${head}${bar}<p class="rbempty">${onPlan.length ? "Choose a robot above." : none}</p><div class="acts"><button class="btn" data-act="closedlg">Close</button></div>`, 880);
     }
     const tabs = `<div class="steps rbtabs" role="tablist"><button role="tab" class="step ${tab === "align" ? "on" : ""}" aria-selected="${tab === "align"}" data-act="rbtab" data-v="align">Map alignment</button><button role="tab" class="step ${tab === "pace" ? "on" : ""}" aria-selected="${tab === "pace"}" data-act="rbtab" data-v="pace">${this._rbPaceName(p)}</button></div>`;
-    const foot = `<div class="acts">${robots[d.eid] ? `<button class="btn danger" data-act="rbdel" style="margin-right:auto">Remove from plan</button>` : ""}<button class="btn" data-act="closedlg">Cancel</button><button class="btn primary" data-act="rbsave">Save</button></div>`;
+    const foot = `<div class="acts">${robots[d.eid] ? `<button class="btn danger" data-act="rbdel" style="margin-right:auto">Remove from the plan</button>` : ""}<button class="btn" data-act="closedlg">Cancel</button><button class="btn primary" data-act="rbsave">Save</button></div>`;
     if (tab === "pace") return wrap(`${head}${tabs}${this._rbPaceHtml(d)}${foot}`, 880);
     const data = this._rbData(d);
     const srcs = this._rbSources(d.eid);
     if (d.source && !srcs.includes(d.source)) srcs.unshift(d.source);
     const btn = (op, v, label, title) => `<button class="btn" data-act="rbop" data-op="${op}" data-v="${v}" title="${title}" ${d.m ? "" : "disabled"}>${label}</button>`;
     const aligned = !!(robots[d.eid] && robots[d.eid].m);
+    const unsaved = !!d.hand && !!d.m && JSON.stringify(d.m) !== JSON.stringify((robots[d.eid] || {}).m || null);
     return wrap(`${head}${tabs}${bar}
       <div class="rbrow"><label class="f">Robot map entity<select id="rbsrc">${srcs.length ? srcs.map((e) => `<option value="${esc(e)}" ${e === d.source ? "selected" : ""}>${esc(this._rbName(e))}</option>`).join("") : `<option value="">No map entity found</option>`}</select></label></div>
-      <div class="shstat">${aligned ? this._stat("ok", "Map aligned with the floorplan") : this._stat("warn", "Not aligned yet: Auto-align, or line it up by hand")}</div>
+      <div class="shstat">${unsaved ? this._stat("tp", "Lined up: Save to keep it") : aligned ? this._stat("ok", "Map aligned with the floorplan") : this._stat("warn", "Not aligned yet: Auto-align, or line it up by hand")}</div>
       <div class="frstage rbstage" id="rbstage" style="--ar:${this._rbRatio()}"><img src="${esc(this._imgSrc(p) || "")}" alt="" style="left:0;top:0;width:100%;height:100%" draggable="false"><div id="rbdraw">${this._rbDraw(d, data)}</div></div>
       ${d.msg ? `<div class="frvals"><span>${esc(d.msg)}</span></div>` : ""}
       ${!d.source ? `<p class="rbp">No map: the robot can still be saved. Place it on the plan in the Editor; the card shows it there, and its rooms count as cleaned when you start them from the card (vacuum.clean_area).</p>` : !data.dock ? `<p class="rbp">The map shows no dock: place the robot on the plan in the Editor, and that spot is its dock.</p>` : ""}
@@ -6072,6 +11348,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const dy = ((ev.clientY - sy0) / r.height) * 100;
         if (!h || !fr) {
           d.m = [m0[0], m0[1], m0[2] + dx, m0[3], m0[4], m0[5] + dy];
+          d.hand = true;
         } else {
           let [ax, ay, fx, fy] = [0, 0, 1, 1];
           const w = fr.x1 - fr.x0 || 1;
@@ -6084,6 +11361,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           fx = Math.max(0.05, fx);
           fy = Math.max(0.05, fy);
           d.m = [m0[0] * fx, m0[1] * fx, ax + (m0[2] - ax) * fx, m0[3] * fy, m0[4] * fy, ay + (m0[5] - ay) * fy];
+          d.hand = true;
         }
         draw.innerHTML = this._rbDraw(d, data);
       };
@@ -6269,6 +11547,384 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 });
 Object.assign(DeviceFloorplanPanel.prototype, {
 
+  _sxAvailable() {
+    const sv = this._hass && this._hass.services && this._hass.services.sextant;
+    return !!(sv && sv.import_layout);
+  },
+
+  _sxCloseGaps(rooms, tol) {
+    const ids = Object.keys(rooms);
+    const minLen = tol / 3, endTol = tol / 6, cos5 = Math.cos((5 * Math.PI) / 180);
+    const area = (P) => P.reduce((t, a, i) => { const b = P[(i + 1) % P.length]; return t + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+    let closed = 0;
+    for (let guard = 0; guard < 200; guard++) {
+      let best = null;
+      for (let ia = 0; ia < ids.length && !best; ia++) {
+        const A = rooms[ids[ia]], sa = Math.sign(area(A));
+        for (let ib = ia + 1; ib < ids.length && !best; ib++) {
+          const B = rooms[ids[ib]], sb = Math.sign(area(B));
+          for (let i = 0; i < A.length && !best; i++) {
+            const P = A[i], Q = A[(i + 1) % A.length];
+            const L = Math.hypot(Q[0] - P[0], Q[1] - P[1]);
+            if (L < minLen) continue;
+            const u = [(Q[0] - P[0]) / L, (Q[1] - P[1]) / L];
+            const nA = [u[1] * sa, -u[0] * sa];
+            for (let j = 0; j < B.length; j++) {
+              const R = B[j], S = B[(j + 1) % B.length];
+              const M = Math.hypot(S[0] - R[0], S[1] - R[1]);
+              if (M < minLen) continue;
+              const v = [(S[0] - R[0]) / M, (S[1] - R[1]) / M];
+              if (Math.abs(u[0] * v[0] + u[1] * v[1]) < cos5) continue;
+              const nB = [v[1] * sb, -v[0] * sb];
+              if (nA[0] * nB[0] + nA[1] * nB[1] > -cos5) continue;
+              const t = (X) => (X[0] - P[0]) * u[0] + (X[1] - P[1]) * u[1];
+              const d = (X) => (X[0] - P[0]) * nA[0] + (X[1] - P[1]) * nA[1];
+              const g = (d(R) + d(S)) / 2;
+              if (!(g > 0.002 * tol && g < tol)) continue;
+              if (Math.abs(d(R) - d(S)) > tol / 3) continue;
+              const lo = Math.max(0, Math.min(t(R), t(S))), hi = Math.min(L, Math.max(t(R), t(S)));
+              if (hi - lo < minLen) continue;
+              best = { A, i, P, u, nA, L, B, j, R, v, nB, M, g, lo, hi };
+            }
+          }
+        }
+      }
+      if (!best) break;
+      const { A, i, P, u, nA, L, B, j, R, v, nB, M, g, lo, hi } = best;
+      const shift = (Pl, k, O, dir, n, len, a, b) => {
+        const at = (s, m) => [O[0] + dir[0] * s + n[0] * m, O[1] + dir[1] * s + n[1] * m];
+        const pts = [];
+        if (a > endTol) pts.push(at(a, 0));
+        pts.push(at(a <= endTol ? 0 : a, g / 2), at(b >= len - endTol ? len : b, g / 2));
+        if (b < len - endTol) pts.push(at(b, 0));
+        const Q = Pl[(k + 1) % Pl.length];
+        if (a <= endTol) { Pl[k][0] = pts[0][0]; Pl[k][1] = pts[0][1]; pts.shift(); }
+        if (b >= len - endTol) { const last = pts.pop(); Q[0] = last[0]; Q[1] = last[1]; }
+        Pl.splice(k + 1, 0, ...pts);
+      };
+      const tB = (X) => (X[0] - R[0]) * v[0] + (X[1] - R[1]) * v[1];
+      const atA = (s) => [P[0] + u[0] * s, P[1] + u[1] * s];
+      const b0 = Math.max(0, Math.min(tB(atA(lo)), tB(atA(hi)))), b1 = Math.min(M, Math.max(tB(atA(lo)), tB(atA(hi))));
+      const Pb = [B[j][0], B[j][1]];
+      shift(A, i, P.slice(), u, nA, L, lo, hi);
+      shift(B, j, Pb, v, nB, M, b0, b1);
+      closed++;
+    }
+    return closed;
+  },
+
+  _sxMoved(a, b, tol) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return true;
+    return a.some((p, i) => !b[i] || Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) > tol);
+  },
+
+  _sxHex(m) {
+    return String(m || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+  },
+
+  _sxScannerDevice(addr, scn) {
+    const ah = this._sxHex(addr), wh = this._sxHex(scn && scn.wifi_mac);
+    const macOf = (x) => (x.macs || [x.mac]).map((m) => this._sxHex(m)).filter(Boolean);
+    return this.devices.find((x) => macOf(x).some((m) => m === ah || (wh && m === wh)))
+      || this.devices.find((x) => scn && scn.name && x.name === scn.name) || null;
+  },
+
+  _sxAnchors(p, W, H) {
+    const fe = p.frame_eff || {};
+    if (!fe.house || !fe.box) return { pins: [], note: "" };
+    const lined = (q) => q.id === fe.ref || !!(q.align && "x" in q.align);
+    if (!lined(p)) return { pins: [], note: "This floor isn't lined up with the other floors yet, so no anchors are sent (Align it in the Measure step)." };
+    const boxes = this.plans.filter((q) => (q.frame_eff || {}).house && q.frame_eff.ref === fe.ref && q.frame_eff.box && lined(q)).map((q) => q.frame_eff.box);
+    if (boxes.length < 2) return { pins: [], note: "" };
+    let x1 = Math.max(...boxes.map((b) => b.x)), y1 = Math.max(...boxes.map((b) => b.y));
+    let x2 = Math.min(...boxes.map((b) => b.x + b.w)), y2 = Math.min(...boxes.map((b) => b.y + b.h));
+    if (x2 - x1 <= 0 || y2 - y1 <= 0) return { pins: [], note: "The floors don't overlap in the house frame, so no anchors are sent." };
+    const ix = (x2 - x1) * 0.05, iy = (y2 - y1) * 0.05;
+    [x1, x2, y1, y2] = [x1 + ix, x2 - ix, y1 + iy, y2 - iy];
+    const b = fe.box, r1 = (v) => Math.round(v * 10) / 10;
+    const at = (rx, ry) => [r1(((rx - b.x) / b.w) * W), r1(((ry - b.y) / b.h) * H)];
+    const pins = [[x1, y1], [x2, y1], [x1, y2]].map(([rx, ry], i) => { const [x, y] = at(rx, ry); return { id: `df_anchor_${i + 1}`, name: `DF anchor ${i + 1}`, x, y }; });
+    return { pins, note: "" };
+  },
+
+  _sxPayload(res, last) {
+    const p = this._plan();
+    if (!p || !this.work) return { problem: "No floor open." };
+    if (p.kind !== "floor" || p.site) return { problem: "Only floors go to Sextant; this is a view or a site plan." };
+    const W = p.width || 0, H = p.height || 0;
+    const sc = this._scale();
+    if (!W || !H || !sc.x || !sc.y) return { problem: "Measure this floor first: Sextant works in metres (Measure)." };
+    const mpp = (sc.x + sc.y) / 2, r1 = (v) => Math.round(v * 10) / 10;
+    const problems = [], notes = [];
+    if (/\//.test(p.name) || /\.[A-Za-z0-9]{1,5}$/.test(p.name)) problems.push(`Sextant refuses a floor name with a slash or ending like a file name (“${p.name}”). Rename the floor first.`);
+    const hidden = new Set(this.work.hidden_rooms || []);
+    const outl = {};
+    for (const [aid, sp0] of Object.entries(this.work.shapes || {})) {
+      if (hidden.has(aid)) continue;
+      const sp = dfFlatShape(sp0, this._ratio());
+      if (Array.isArray(sp) && sp.length >= 3) outl[aid] = sp.map((q) => [(q[0] * W) / 100, (q[1] * H) / 100]);
+    }
+    const gaps = this._sxCloseGaps(outl, 0.3 / mpp);
+    const curRooms = {}, rooms = [], byName = {};
+    for (const [aid, pts0] of Object.entries(outl)) {
+      const name = (this.areaById.get(aid) || {}).name || aid;
+      const pts = pts0.map(([x, y]) => [r1(x), r1(y)]);
+      curRooms[aid] = pts;
+      (byName[name.toLowerCase()] = byName[name.toLowerCase()] || []).push(name);
+      rooms.push({ id: aid, name, area_id: aid, cords: pts.map(([x, y]) => ({ x, y })) });
+    }
+    for (const list of Object.values(byName)) if (list.length > 1) problems.push(`Two rooms on this floor are called “${list[0]}”. Sextant needs different names: rename one in Home Assistant.`);
+    const an = this._sxAnchors(p, W, H);
+    if (an.note) notes.push(an.note);
+    const curPins = {};
+    for (const q of an.pins) curPins[q.name] = [q.x, q.y];
+    const curProx = {}, proxies = [], approx = [];
+    for (const [addr, scn] of Object.entries((res && res.scanners) || {})) {
+      const d = this._sxScannerDevice(addr, scn);
+      const pos = d && this.work.positions[d.id];
+      if (!pos) continue;
+      if (pos.approx) { approx.push(d.name); continue; }
+      const h = this._heightOf(d, pos);
+      const now = { x: r1((pos.x * W) / 100), y: r1((pos.y * H) / 100), ...(h != null ? { h } : {}) };
+      curProx[this._sxHex(addr)] = now;
+      proxies.push({ address: String(addr).toLowerCase(), x: now.x, y: now.y, ...(h != null ? { height: h } : {}) });
+    }
+    if (approx.length) notes.push(`Not sent, their place is approximate: ${approx.join(", ")}. Confirm their place first.`);
+    const L = last && last.v === 2 ? last : null;
+    const tol = 0.05 / mpp;
+    const sameKeys = (a, b) => { const ka = Object.keys(a).sort(), kb = Object.keys(b || {}).sort(); return ka.length === kb.length && ka.every((k, i) => k === kb[i]); };
+    const roomsSame = !!L && sameKeys(curRooms, L.rooms) && Object.keys(curRooms).every((k) => !this._sxMoved(curRooms[k], L.rooms[k], tol));
+    const pinsSame = !!L && sameKeys(curPins, L.pins) && Object.keys(curPins).every((k) => !this._sxMoved([curPins[k]], [L.pins[k]], tol));
+    const proxSame = !!L && sameKeys(curProx, L.proxies) && Object.keys(curProx).every((k) => {
+      const a = curProx[k], b = L.proxies[k];
+      return !this._sxMoved([[a.x, a.y]], [[b.x, b.y]], tol) && ((a.h == null && b.h == null) || (a.h != null && b.h != null && Math.abs(a.h - b.h) <= 0.05));
+    });
+    const floor = { id: p.id, name: p.name, ...(p.floor_id ? { floor_id: p.floor_id } : {}), level: Number.isFinite(p.level) ? p.level : 0, scale: Math.round((1 / mpp) * 1000) / 1000 };
+    if (L ? !roomsSame : rooms.length) floor.rooms = rooms;
+    if (L ? !pinsSame : an.pins.length) floor.pins = an.pins;
+    if (L ? !proxSame : proxies.length) floor.proxies = proxies;
+    const kinds = ["rooms", "pins", "proxies"].filter((k) => k in floor);
+    const full = { ...floor, rooms, pins: an.pins, proxies, adopt: true };
+    return {
+      floor, full, kinds, problems, notes, gaps,
+      counts: { rooms: rooms.length, pins: an.pins.length, proxies: proxies.length },
+      same: { rooms: roomsSame, pins: pinsSame, proxies: proxSame },
+      sent: { v: 2, rooms: curRooms, pins: curPins, proxies: curProx },
+    };
+  },
+
+  async _sxOpen() {
+    const p = this._plan();
+    this.s.menu = null;
+    this.s.dialog = { type: "sextant", busy: true, adopt: false };
+    this._render();
+    const d = this.s.dialog;
+    try {
+      await this._flushSave();
+      const [res, sy] = await Promise.all([this._hass.callWS({ type: "sextant/layout/get" }), this._ws("sextant_sync").catch(() => ({}))]);
+      d.before = res && res.layout ? res.layout : null;
+      d.prevSent = ((sy && sy.sent) || {})[p.id] || null;
+      d.plan = this._sxPayload(res, d.prevSent);
+      d.backup = sy && sy.backup && sy.backup.plan === p.id ? sy.backup : null;
+      if (!d.plan.problem && !d.plan.problems.length) await this._sxDry(d);
+    } catch (e) {
+      d.plan = { problem: `Sextant didn't answer: ${(e && e.message) || e}` };
+    }
+    d.busy = false;
+    if (this.s.dialog === d) this._render();
+  },
+
+  async _sxDry(d) {
+    try {
+      d.report = await this._ws("sextant_import", { plan_id: this._plan().id, floor: this._sxFloorOut(d), dry_run: true });
+      d.err = "";
+    } catch (e) {
+      d.report = null;
+      d.err = `Sextant would refuse this floor: ${(e && e.message) || e}`;
+    }
+  },
+
+  async _sxAdopt() {
+    const d = this.s.dialog;
+    if (!d || d.busy) return;
+    d.adopt = !d.adopt;
+    d.busy = true; this._render();
+    await this._sxDry(d);
+    d.busy = false;
+    if (this.s.dialog === d) this._render();
+  },
+
+  async _sxSend() {
+    const d = this.s.dialog;
+    if (!d || !d.plan || !d.report || d.busy) return;
+    d.busy = true; this._render();
+    const p = this._plan();
+    try {
+      if (d.before) await this._ws("sextant_sync", { backup: { plan: p.id, floor: p.name, at: Date.now(), layout: d.before, sent: d.prevSent } });
+      const rep = await this._ws("sextant_import", { plan_id: p.id, floor: this._sxFloorOut(d), dry_run: false });
+      if (!this._sxFloorRep(rep).skipped) await this._ws("sextant_sync", { sent: { [p.id]: d.plan.sent } }).catch(() => null);
+      this.s.dialog = null;
+      const n = this._sxCount(rep);
+      this._toast(`Sent to Sextant: ${p.name}${n ? ` · ${n} change${n === 1 ? "" : "s"}` : ""}`, false);
+    } catch (e) {
+      d.err = `Sextant refused: ${(e && e.message) || e}. Nothing was changed.`;
+      d.busy = false;
+    }
+    this._render();
+  },
+
+  async _sxUndo() {
+    const d = this.s.dialog;
+    if (!d || !d.backup || d.busy) return;
+    d.busy = true; this._render();
+    try {
+      await this._hass.callWS({ type: "sextant/layout/save", layout: d.backup.layout });
+      await this._ws("sextant_sync", { backup: null, sent: { [d.backup.plan]: d.backup.sent || null } });
+      this.s.dialog = null;
+      this._toast("Sextant's layout is back as it was before the last send", false);
+    } catch (e) {
+      d.err = `Sextant refused the undo: ${(e && e.message) || e}`;
+      d.busy = false;
+    }
+    this._render();
+  },
+
+  _sxFloorOut(d) {
+    return d.adopt ? d.plan.full : d.plan.floor;
+  },
+
+  _sxFloorRep(rep) {
+    return ((rep && rep.floors) || [])[0] || {};
+  },
+
+  _sxCount(rep) {
+    const f = this._sxFloorRep(rep);
+    return ["rooms", "pins", "proxies"].reduce((t, k) => t + ["created", "updated", "removed"].reduce((u, w) => u + (((f[k] || {})[w]) || []).length, 0), 0);
+  },
+
+  _sxItem(x) {
+    if (x == null) return "";
+    if (typeof x !== "object") return String(x);
+    const nm = x.name || x.item || x.id || x.address || "";
+    const why = x.reason || x.why || "";
+    return why ? `${nm} (${why})` : String(nm);
+  },
+
+  _sextantHtml(dlg, wrap) {
+    const p = this._plan();
+    const head = `<h2>Send to Sextant</h2><p>The rooms, the anchors that line up your floors, and the placed Bluetooth proxies of ${nm(p ? p.name : "")} go into Sextant, with this floor's picture and scale. Sextant marks them as Device Floorplan's: what was drawn in Sextant is not changed unless you take it over.</p>`;
+    if (dlg.busy && !dlg.plan) return wrap(`${head}<p>Asking Sextant…</p>`, 720);
+    const P = dlg.plan || {};
+    const KIND = { rooms: "rooms", pins: "anchors", proxies: "proxies" };
+    const li = (t, xs) => (xs && xs.length ? `<li><b>${xs.length}</b> ${t}<small> · ${xs.map((x) => esc(this._sxItem(x))).join(", ")}</small></li>` : "");
+    let body = "";
+    if (P.problem) body = `<div class="box">${esc(P.problem)}</div>`;
+    else if (P.problems && P.problems.length) body = `<div class="box">${P.problems.map((x) => `<p style="margin:0 0 6px">${esc(x)}</p>`).join("")}</div>`;
+    else if (!P.kinds.length && !dlg.adopt && !(typeof this._sxFloorRep(dlg.report).skipped === "string")) body = `<p>Nothing to send: everything is as it was at the last send.</p>`;
+    else {
+      const f = this._sxFloorRep(dlg.report);
+      const floorSkipped = typeof f.skipped === "string" ? f.skipped : "";
+      const skipped = !!floorSkipped || ["rooms", "pins", "proxies"].some((k) => ((f[k] || {}).skipped || []).length);
+      const lines = ["rooms", "pins", "proxies"].map((k) => {
+        if (!(k in this._sxFloorOut(dlg))) return `<li><small>${KIND[k][0].toUpperCase()}${KIND[k].slice(1)}: unchanged since the last send, left as they are</small></li>`;
+        const r = f[k] || {};
+        return li(`${KIND[k]} new`, r.created) + li(`${KIND[k]} updated`, r.updated) + li(`${KIND[k]} removed (no longer on this floor)`, r.removed) + li(`${KIND[k]} skipped`, r.skipped);
+      }).join("");
+      const R = dlg.report || {};
+      const spots = li("spots would be clipped to their room", R.confined) + li("spots would lose their room", R.orphaned_spots) + li("items would be lost", R.lost);
+      body = floorSkipped ? `<div class="box">Sextant already has <b>${esc(f.floor || p.name)}</b>, drawn in Sextant, so it leaves this floor as it is. To send it, take it over below: Sextant then uses this floor's picture, scale, rooms and proxies.</div>
+        <label class="pachoice"><input type="checkbox" data-act="sxadopt" ${dlg.adopt ? "checked" : ""} ${dlg.busy ? "disabled" : ""}><span><b>Take over what is already in Sextant</b><small>Its rooms keep their settings (sensors, keep). What only Sextant has (spots, no-go areas, proxies not placed here) stays where it was on Sextant's old picture: check it in Sextant.</small></span></label>`
+        : `${dlg.report ? `<p>Into Sextant's floor <b>${esc(f.floor || p.name)}</b>${f.created ? " (a new floor)" : ""}${f.name_kept ? ` (its name stays “${esc(f.name_kept)}”)` : ""}:</p>
+        <ul style="margin:4px 0 8px;padding-left:20px;line-height:1.5">${lines}${spots}
+        ${P.gaps ? `<li>Closed <b>${P.gaps}</b> small gap${P.gaps === 1 ? "" : "s"} between rooms (under 30 cm; your plan stays as drawn)</li>` : ""}</ul>` : ""}
+        ${P.notes.map((x) => `<p style="font-size:13px;margin:0 0 6px">${esc(x)}</p>`).join("")}
+        ${skipped || dlg.adopt ? `<label class="pachoice"><input type="checkbox" data-act="sxadopt" ${dlg.adopt ? "checked" : ""} ${dlg.busy ? "disabled" : ""}><span><b>Take over what is already in Sextant</b><small>Skipped items were drawn in Sextant (same room, anchor or proxy). Taken over, DF updates them, with this floor's picture and scale, and from then on they are DF's. Check the result in Sextant.</small></span></label>` : ""}`;
+    }
+    const bk = dlg.backup ? `<p style="font-size:13px;margin:10px 0 0">Last send: ${esc(new Date(dlg.backup.at).toLocaleString())}. <b>Undo last send</b> puts Sextant's layout back as it was before it.</p>` : "";
+    const fr = this._sxFloorRep(dlg.report);
+    const canSend = !!(dlg.report && !(P.problems || []).length && !(typeof fr.skipped === "string") && (dlg.adopt || (P.kinds && P.kinds.length)));
+    return wrap(`${head}${body}${bk}<div class="err" id="formerr">${esc(dlg.err || "")}</div>
+      <div class="acts">${dlg.backup ? `<button class="btn" data-act="sxundo" ${dlg.busy ? "disabled" : ""}>Undo last send</button>` : ""}<button class="btn" data-act="closedlg">Close</button>${canSend ? `<button class="btn primary" data-act="sxsend" ${dlg.busy ? "disabled" : ""}>Send</button>` : ""}</div>`, 720);
+  },
+
+  _sxWatch(conn) {
+    if (!conn || typeof conn.subscribeEvents !== "function" || !this._sxAvailable() || this._sxUnsub) return;
+    conn.subscribeEvents((ev) => this._sxOnChanged(ev), "sextant_layout_changed").then((u) => { this._sxUnsub = u; }).catch(() => {});
+  },
+
+  _sxUnwatch() {
+    if (this._sxUnsub) { try { this._sxUnsub(); } catch (e) {  } }
+    this._sxUnsub = null;
+  },
+
+  _sxOnChanged(ev) {
+    const src = ev && ev.data && ev.data.source;
+    if (src === "device_floorplan" || (src && src.integration === "device_floorplan")) return;
+    clearTimeout(this._sxT);
+    this._sxT = setTimeout(() => this._sxPull().catch(() => {}), 1500);
+  },
+
+  async _sxPull() {
+    const p = this._plan();
+    if (!p || !this.work || !p.width || !p.height) return;
+    const sy = await this._ws("sextant_sync");
+    const last = ((sy && sy.sent) || {})[p.id];
+    if (!last || last.v !== 2) return;
+    const res = await this._hass.callWS({ type: "sextant/layout/get" });
+    const own = (it) => !!(it && it.source && it.source.integration === "device_floorplan");
+    const floor = ((res && res.layout && res.layout.floor) || []).find((f) => f && ((f.source && f.source.id === p.id) || (p.floor_id && f.floor_id === p.floor_id)));
+    if (!floor || !(floor.scale > 0)) return;
+    const W = p.width, H = p.height, tol = 0.05 * floor.scale;
+    const sent = { ...last, rooms: { ...last.rooms }, proxies: { ...last.proxies } };
+    const moves = [];
+    for (const r of floor.receivers || []) {
+      if (!own(r) || !r.cords) continue;
+      const k = this._sxHex(r.address), prev = last.proxies[k];
+      if (!prev || !this._sxMoved([[r.cords.x, r.cords.y]], [[prev.x, prev.y]], tol)) continue;
+      const d = this._sxScannerDevice(r.address, ((res && res.scanners) || {})[String(r.address).toLowerCase()]);
+      if (!d || !this.work.positions[d.id]) continue;
+      moves.push([d, r]);
+      sent.proxies[k] = { ...prev, x: r.cords.x, y: r.cords.y };
+    }
+    const shapes = {};
+    for (const z of floor.zones || []) {
+      const aid = (own(z) && z.source.id) || null;
+      if (!aid || !last.rooms[aid] || !Array.isArray(z.cords)) continue;
+      const pts = z.cords.map((c) => [c.x, c.y]);
+      if (!this._sxMoved(pts, last.rooms[aid], tol)) continue;
+      shapes[aid] = pts;
+    }
+    if (moves.length) {
+      const pc = (v, n) => Math.round(Math.min(100, Math.max(0, (v * 100) / n)) * 1000) / 1000;
+      this._change(() => { for (const [d, r] of moves) Object.assign(this.work.positions[d.id], { x: pc(r.cords.x, W), y: pc(r.cords.y, H) }); });
+      await this._ws("sextant_sync", { sent: { [p.id]: sent } }).catch(() => null);
+      this._toast(`Moved in Sextant, moved here too: ${moves.map(([d]) => d.name).join(", ")}`);
+      this._render();
+    }
+    if (Object.keys(shapes).length && !this.s.dialog) {
+      const names = Object.keys(shapes).map((a) => (this.areaById.get(a) || {}).name || a);
+      this.s.sxPending = { plan: p.id, shapes, sent };
+      this.s.dialog = { type: "confirm", safe: true, act: "sxroomstake", ok: "Take Sextant's shapes", no: "Keep the floorplan's", title: "Room shapes changed in Sextant", text: `${names.join(", ")} ${names.length === 1 ? "was" : "were"} changed in Sextant. Take ${names.length === 1 ? "that shape" : "those shapes"} here? Kept, the floorplan's shape goes to Sextant again at the next send.` };
+      this._render();
+    }
+  },
+
+  async _sxRoomsTake() {
+    const pend = this.s.sxPending;
+    this.s.sxPending = null;
+    const p = this._plan();
+    if (!pend || !p || p.id !== pend.plan || !this.work) return;
+    const pc = (v, n) => Math.round(Math.min(100, Math.max(0, (v * 100) / n)) * 1000) / 1000;
+    this._change(() => {
+      for (const [aid, pts] of Object.entries(pend.shapes)) this.work.shapes[aid] = pts.map(([x, y]) => [pc(x, p.width), pc(y, p.height)]);
+    });
+    for (const [aid, pts] of Object.entries(pend.shapes)) pend.sent.rooms[aid] = pts;
+    await this._ws("sextant_sync", { sent: { [p.id]: pend.sent } }).catch(() => null);
+    this._toast("Room shapes taken from Sextant");
+  },
+});
+Object.assign(DeviceFloorplanPanel.prototype, {
+
   _roomCol(aid) {
     const cols = ["#4f9de0", "#7cc04b", "#f0a030", "#e57399", "#e8d24a", "#9b7be0", "#4fc1b5", "#e0784f"];
     return cols[[...String(aid || "")].reduce((t, ch) => t + ch.charCodeAt(0), 0) % cols.length];
@@ -6358,6 +12014,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const pa = (P) => Math.abs(P.reduce((t, p, i) => t + p[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * p[1], 0)) / 2;
     const groups = {};
     const pools = [];
+    const rd = this.work.reader || {}, walls = rd.walls || null, RL = N.links ? N.links({ areas, links: rd.links || [] }) : undefined;
     for (const id of lights) {
       const sh = this._shape(id, this._lampMode(id));
       if (!sh || ["none", "screen", "drum", "line", "xmas"].includes(sh.type)) continue;
@@ -6365,8 +12022,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const aid = d.area_id || (d.of && (this.byId.get(d.of) || {}).area_id) || null;
       const under = Object.keys(areas).filter((k) => N.inPoly(sh.x, sh.y, areas[k].shape)).sort((x, y) => pa(areas[x].shape) - pa(areas[y].shape))[0] || null;
       const start = d.of && !d.area_id && under ? under : aid && areas[aid] ? aid : under;
-      if (start && !(start in groups)) groups[start] = N.group(areas, start);
-      pools.push({ rgb: N.rgb(sh.color) || "255,190,110", b: 1, ell: N.ell(sh.x, sh.y, sh, R), shapes: start ? groups[start] : null });
+      if (start && !(start in groups)) groups[start] = N.group(areas, start, RL);
+      const ell = N.ell(sh.x, sh.y, sh, R);
+      const reach = walls && N.reach ? N.reach(walls, sh.x, sh.y, ell) : null;
+      pools.push({ rgb: N.rgb(sh.color) || "255,190,110", b: 1, ell, ratio: R, shapes: !reach && start ? groups[start] : null, reach });
     }
     const k = Math.max(0, Math.min(100, Number(N.def.strength ?? 70))) / 100;
     const base = `rgba(10,16,38,${(0.86 * k).toFixed(3)})`;
@@ -6385,9 +12044,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return h;
   },
 
-  _shapeHandles(s) {
+  _shapeHandles(s, id) {
     if (!s || s.type === "none") return "";
-    const c = ["bulb", "spot", "strip", "panel", "wall"].includes(s.type) || (s.type === "xmas" && ["rings", "spiral", "scatter"].includes(s.lay)) ? `<span class="lhd lc" data-lh="c" data-x="${s.x}" data-y="${s.y}" title="Drag: where the light is"></span>` : "";
+    const part = !!(id && (this.work.positions[id] || {}).of);
+    const c = !part && ["bulb", "spot", "strip", "panel", "wall"].includes(s.type) || (s.type === "xmas" && ["rings", "spiral", "scatter"].includes(s.lay)) ? `<span class="lhd lc" data-lh="c" data-x="${s.x}" data-y="${s.y}" title="Drag: where the light is"></span>` : "";
     return c + this._shapeHandles0(s);
   },
 
@@ -6420,7 +12080,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <label class="fl"><span style="font-size:12px"><b>Glow around each bulb</b> <span style="color:var(--df-sec)">${gl.toFixed(0)} cm, in the bulb's own colour</span></span><input type="range" id="xmasgl" min="${cm}" max="50" step="1" value="${gl}" aria-label="Glow around each bulb in centimetres"></label>
       <span style="font-size:12px"><b>Effect</b></span>${chips("xfx", s.fx || "twinkle", [["steady", "Steady"], ["twinkle", "Twinkle"], ["chase", "Chase"], ["flash", "Flash"]])}
       ${(s.fx || "twinkle") === "steady" ? "" : chips("xsp", s.sp || "normal", [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]])}
-      <div style="font-size:12px;color:var(--df-sec)">${lay === "line" ? "Drag the orange handles along the railing, window or wall; add corners where it turns." : lay === "scatter" ? "Bulbs scattered through the tree as seen from above: brightest at the top (the centre), smaller and fainter deeper in the branches. Drag the centre onto the tree and the outer handle to its size." : lay === "spiral" ? "One string winding round the tree from its top outwards. Drag the centre onto the tree and the outer handle to its size." : "Drag the centre onto the wreath or tree and the outer handle to its size; more rings appear as it grows."} The card lights the bulbs while the light or plug is on; when it is off they show dark, or not at all if its marker hides when off.</div></div>`;
+      <div style="font-size:12px;color:var(--df-sec)">${lay === "line" ? "On the plan: drag the orange dots along the railing, window or wall; add corners where it turns." : lay === "scatter" ? "Bulbs scattered through the tree as seen from above: brightest at the top (the centre), smaller and fainter deeper in the branches. On the plan: drag the dot in the middle onto the tree, and the orange dot on the edge to its size." : lay === "spiral" ? "One string winding round the tree from its top outwards. On the plan: drag the dot in the middle onto the tree, and the orange dot on the edge to its size." : "On the plan: drag the dot in the middle onto the wreath or tree, and the orange dot on the edge to its size; more rings appear as it grows."} The card lights the bulbs while the light or plug is on; when it is off they show dark, or not at all if its marker hides when off.</div></div>`;
   },
 
   _lightColourHtml(s) {
@@ -6439,23 +12099,25 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const W = this._realW();
     const v = (pct) => (W ? ((pct * W) / 100).toFixed(1) : pct.toFixed(1));
     const u = W ? "m" : "% of the plan";
-    const appl = !this._isTv(d.id) && (this._applType(d.id) || ((this.work.positions[this._bondLeader(d.id)] || {}).as === "none_appl" ? "none_appl" : null));
+    const appl = !this._isTv(d.id) && this._glowKind(d.id);
     if (appl) {
-      const kinds = [["washer", "Washer"], ["dryer", "Dryer"], ["dishwasher", "Dishwasher"], ["none_appl", "Not an appliance"]];
+      const kinds = [["washer", "Washer"], ["dryer", "Dryer"], ["dishwasher", "Dishwasher"], ["none_appl", "Something else"]];
       const shapes = [["drum", "Drum"], ["line", "Line"], ["none", "None"]];
       const lead = this._bondLeader(d.id);
       const setBy = (this.work.positions[lead] || {}).as;
-      return `<div class="lsec"><div class="lh">🫧 Appliance on the plan<small>${setBy ? "set by you" : "recognised"}</small></div>
+      const glow = s.type === "drum" || s.type === "line";
+      const help = appl === "none_appl" ? "No machine glow. It shows like any other device." : `${s.type === "drum" ? "Put the marker on the machine's drum in your plan and drag the handle to its size. " : s.type === "line" ? "Drag the two handles to the ends of the machine (e.g. under the kitchen counter). " : "No glow; it still shows its status on tap. "}${glow ? "On the card (Live), it glows while it works: aqua for water, warm for drying, green when finished. Tap shows its status, never the plug." : ""}${this._bondOf(d.id) ? " Readings come from the whole bond (plug power, door, status)." : " Tip: bond its plug and door sensor with it."}`;
+      return `<div class="lsec"><div class="lh">🫧 Machine glow on the plan<small>${setBy ? "set by you" : "recognised"}</small></div>
         <div class="lchips">${kinds.map(([k, l]) => `<button class="${appl === k ? "on" : ""}" data-act="applas" data-as="${k}">${l}</button>`).join("")}</div>
         ${appl === "none_appl" ? "" : `<div class="lchips">${shapes.map(([k, l]) => `<button class="${s.type === k ? "on" : ""}" data-act="lighttype" data-type="${k}">${l}</button>`).join("")}</div>`}
-        <div style="font-size:12px;color:var(--df-sec)">${appl === "none_appl" ? "Treated as a normal device." : s.type === "drum" ? "Put the marker on the machine's drum in your plan and drag the handle to its size." : s.type === "line" ? "Drag the two handles to the ends of the machine (e.g. under the kitchen counter)." : "No effect on the card."} On the card (Live), it glows while it works: aqua for water, warm for drying, green when finished. Tap shows its status, never the plug.${this._bondOf(d.id) ? " Readings come from the whole bond (plug power, door, status)." : " Tip: bond its plug and door sensor with it."}</div></div>`;
+        <div style="font-size:12px;color:var(--df-sec)">${help.trim()}</div></div>`;
     }
     if (this._isTv(d.id)) {
       const on = s.type === "screen";
       return `<div class="lsec"><div class="lh">📺 TV glow on the plan<small>${s.auto ? "automatic" : "set by you"}</small></div>
         <div class="lchips"><button class="${on ? "on" : ""}" data-act="lighttype" data-type="screen">Screen</button><button class="${!on ? "on" : ""}" data-act="lighttype" data-type="none">None</button></div>
         ${on ? `<div class="lsz"><label>Reach <input id="lightr" inputmode="decimal" value="${v(s.r)}"></label>${u}<label>Spread <input id="lighta" inputmode="numeric" value="${Math.round(s.a ?? 20)}"></label>°</div>` : ""}
-        <div style="font-size:12px;color:var(--df-sec)">${on ? "Drag the two orange handles to the ends of the screen, along the wall; the TV marker can sit anywhere. While the TV is on, the card shows a soft, slowly changing glow from the screen into the room." : "No glow on the card."}</div></div>`;
+        <div style="font-size:12px;color:var(--df-sec)">${on ? "On the plan: drag the two orange dots to the ends of the screen, along the wall; the TV marker can sit anywhere. While the TV is on, the card shows a soft, slowly changing glow from the screen into the room." : "No glow on the card."}</div></div>`;
     }
     const types = [["bulb", "Bulb"], ["spot", "Spot"], ["strip", "Strip"], ["panel", "Panel"], ["wall", "Wall lamp"], ["xmas", "🎄 Christmas lights"], ["none", "None"]];
     let size = "";
@@ -6473,7 +12135,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <label class="fl"><span class="rowl">Light type ${this._tip("light")}</span><select data-act="lighttypes">${types.map(([k, l]) => `<option value="${k}" ${s.type === k ? "selected" : ""}>${l.replace("🎄 ", "")}${s.auto && s.type === k ? " (automatic)" : ""}</option>`).join("")}</select></label>
       ${size ? `<div class="lsz">${size}</div>` : ""}
       ${s.type === "xmas" ? this._xmasHtml(s) : s.type === "none" ? "" : this._lightColourHtml(s)}
-      <div style="font-size:12px;color:var(--df-sec)">${s.type === "none" ? "No light pool on the card." : `Drag the orange handle on the plan. ${this._tip("pool")}`}${this._bondOf(d.id) ? (this._lampMode(d.id) ? " Each lamp has its own light; it glows while that lamp is on." : " One light for the whole bond.") : ""}</div></div>`;
+      ${this._lightAwayHtml(lead)}<div style="font-size:12px;color:var(--df-sec)">${s.type === "none" ? "No light pool on the card." : `${this._lightHandleText(s, !!(this.work.positions[lead] || {}).of)} ${this._tip("pool")}`}${this._bondOf(d.id) ? (this._lampMode(d.id) ? " Each lamp has its own light; it glows while that lamp is on." : " One light for the whole bond.") : ""}</div></div>`;
+  },
+
+  _lightHandleText(s, part) {
+    const move = part ? "" : "drag the dot in the middle to move the light away from its marker, and ";
+    const what = s.type === "strip" ? "the orange dot at its end to set its length" : s.type === "panel" ? "the orange dot at its corner to change its size" : s.type === "wall" ? "the orange dot to change its size and direction" : "the orange dot on the circle to change its size";
+    const t = `On the plan: ${move}${what}.`;
+    return part ? t.replace("On the plan: the", "On the plan: drag the") : t;
+  },
+
+  _lightAwayHtml(lead) {
+    const pos = this.work.positions[lead], l = pos && pos.light;
+    if (!l || pos.of || !Number.isFinite(l.cx) || !Number.isFinite(l.cy)) return "";
+    const W = this._realW();
+    const m = W ? Math.hypot(((l.cx - pos.x) * W) / 100, ((l.cy - pos.y) * (W / this._ratio())) / 100) : 0;
+    const txt = W ? `The light is ${m < 10 ? m.toFixed(1) : Math.round(m)} m from its device.` : "The light is away from its marker.";
+    return `<div class="iacts" style="align-items:center;gap:8px"><span style="font-size:12px;flex:1">${txt}</span><button class="btn" data-act="lightback" data-id="${esc(lead)}" title="Put the light back on its marker; they move together again">Bring it back</button></div>`;
   },
 
   _extraCtlHtml() {
@@ -6492,9 +12170,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     for (const m of mates) out += this._shapeSvg(this._shape(m, true), "");
     if (selLead) out += this._shapeSvg(this._shape(selLead, true), "sel");
     if (s.sel && this.work.positions[s.sel] && this._climateEnt(s.sel) && this._canCool(this._climateEnt(s.sel))) out += this._airSvg(this._air(s.sel), true);
-    for (const id of Object.keys(this.work.positions)) {
+    const dwE = new Set();
+    if (s.tool === "place" && s.layers.openings !== false) {
+      const VW = this._vpW || 800, VH = this._vpH || 500, all = this._dwAll().filter((o) => this._dwDone1(o)), pxM = this._opPxM(all);
+      for (const o of all) {
+        const Tpx = this._dwTpx(o);
+        for (const c of o.c || []) dwE.add(c[0]);
+        const dxp = ((o.x2 - o.x1) / 100) * VW, dyp = ((o.y2 - o.y1) / 100) * VH, Lp = Math.hypot(dxp, dyp) || 1, ang = (Math.atan2(dyp, dxp) * 180) / Math.PI;
+        const sp = this._opSpec(o, Lp, Tpx, "closed", { mask: this._dwMaskCols(o), rot: ang, sz: this._opSz(o, pxM, Tpx), arrows: false });
+        out += `<g opacity=".6" pointer-events="none" transform="translate(${o.x1 * 10} ${o.y1 * 10}) scale(${1000 / VW} ${1000 / VH}) rotate(${ang.toFixed(2)})">${opDraw(sp)}</g>`;
+      }
+    }
+    for (const id of s.tool === "doors" ? [] : Object.keys(this.work.positions)) {
       const g = this._openGeo(id);
-      if (!g) continue;
+      if (!g || dwE.has(this._openingEnt(id))) continue;
       const o = g.geo;
       const sel = id === s.sel || (g.base && g.base === s.sel);
       const col = this._openAs(id) === "shutter" ? "#ffffff" : "#26c6da";
@@ -6520,9 +12209,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       stack: ["Same spot", "Devices on the same spot stay separate devices. Bond them only if they are one thing (like bulbs in one lamp): drag one onto the other.", "bonds"],
     }[key];
     if (!T) return "";
-    const extra = key === "rooms" ? this._connGuideHtml(true) : "";
+    const extra = key === "devsugg" ? this._identExampleHtml() : "";
     const on = this.s.itip === key;
-    if (on && !this._ipop) this._ipop = `<span class="ipop ${extra ? "wide" : ""}" role="note"><b>${esc(T[0])}</b><span class="ipb">${esc(T[1])}</span>${T[2] ? ` <a href="${DOCS}together/${T[2]}" target="_blank" rel="noopener">Learn more</a>` : ""}${extra}<button class="x" data-act="itip" data-key="${key}" aria-label="Close">✕</button></span>`;
+    if (on && !this._ipop) this._ipop = `<span class="ipop ${(T[1] || "").length > 400 ? "long" : extra ? "wide" : ""}" role="note"><b>${esc(T[0])}</b><span class="ipb">${esc(T[1])}</span>${T[2] ? ` <a href="${DOCS}together/${T[2]}" target="_blank" rel="noopener">Learn more</a>` : ""}${extra}<button class="x" data-act="itip" data-key="${key}" aria-label="Close">✕</button></span>`;
     return `<span class="itipw"><button class="itip ${on ? "on" : ""}" data-act="itip" data-key="${key}" aria-label="What is ${esc(T[0])}?" aria-expanded="${on}">i</button></span>`;
   },
 });
@@ -6585,7 +12274,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const ent = d && (this.mainEntity[d.id] || d.main_entity);
     const so = ent && this._hass ? this._hass.states[ent] : null;
     const state = so ? (this._hass.formatEntityState ? this._hass.formatEntityState(so) : so.state) : "";
-    return `<div class="mem"><span class="cring" style="--c1:${v.c1}">${d ? this._iconHtml(d) : "?"}</span><button class="link" data-act="memopen" data-id="${esc(m)}" title="${esc(d ? d.name : m)}">${esc(label)}</button><span class="mst">${esc(state)}</span><button class="small" data-act="${actOut}" data-id="${esc(m)}" aria-label="Take ${esc(d ? d.name : m)} out" title="Take out">${SVG.close}</button></div>`;
+    return `<div class="mem"><span class="cring" style="--c1:${v.c1}">${d ? this._iconHtml(d) : "?"}</span><button class="link" data-act="memopen" data-id="${esc(m)}" title="${esc(d ? d.name : m)}">${esc(label)}</button><span class="mst">${esc(state)}</span>${actOut ? `<button class="small" data-act="${actOut}" data-id="${esc(m)}" aria-label="${actOut === "bout" ? `Remove ${esc(d ? d.name : m)} from bond` : `Take ${esc(d ? d.name : m)} out`}" title="${actOut === "bout" ? "Remove from bond" : "Take out"}">${SVG.close}</button>` : ""}</div>`;
   },
 
   _bondMemberRow(b, ids) {
@@ -6599,6 +12288,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const name = this._bondName(b);
     const icon = meta.icon ? `<ha-icon icon="${esc(meta.icon)}"></ha-icon>` : lead ? this._iconHtml(lead) : SVG.link;
     return `<div class="mem"><span class="cring" style="--c1:${v.c1}">${icon}</span><button class="link" data-act="selid" data-id="${esc(ids[0])}" title="${esc(name)}">${esc(name)}</button><span class="bcount" style="margin-left:6px">×${ids.length}</span><span class="mst">${esc(state)}</span><button class="small" data-act="phoutbond" data-id="${esc(b[0])}" aria-label="Take ${esc(name)} out" title="Take out">${SVG.close}</button></div>`;
+  },
+
+  _apartHtml(ids, short) {
+    const s = this.s;
+    const rows = ids.map((m, i) => {
+      const pos = this.work.positions[m] || {};
+      if (s.placingBox === m) return `<div class="aprow">Click on the plan where <b>${esc(short[i])}</b> really is · <button class="link" data-act="boxcancel">Cancel</button></div>`;
+      if (pos.box) return `<div class="aprow">📍 <b>${esc(short[i])}</b> has its own spot · <button class="link" data-act="boxdel" data-id="${esc(m)}">Back on the bond's marker</button></div>`;
+      return `<div class="aprow"><button class="link" data-act="boxadd" data-id="${esc(m)}">Place ${esc(short[i])} apart</button></div>`;
+    }).join("");
+    return `<div class="irow"><span class="rowl">Own spot ${this._tip("bondapart", ["Place apart", "A member placed apart gets its own marker in the Network and Health overlays, where it really is, joined to the bond by a dashed line. Everywhere else the bond stays one marker."])}</span></div>${rows}`;
   },
 
   _bondCardHtml(b) {
@@ -6617,7 +12317,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const head = this._ihead({
       icon: meta.icon ? `<ha-icon icon="${esc(meta.icon)}"></ha-icon>` : lead ? this._iconHtml(lead) : SVG.link,
       name: `<input class="nmin" id="bondname" data-bond="${esc(b[0])}" value="${esc(this._bondName(b))}" aria-label="Bond name" maxlength="60">`,
-      sub: `<span class="bh"><span class="bcount">×${ids.length}</span>Bonded · one marker ${this._tip("bond")}</span>`,
+      sub: meta.same_device ? `<span class="bh">Same device · ${ids.length} entries in Home Assistant</span>` : `<span class="bh"><span class="bcount">×${ids.length}</span>${ids.length} linked devices · 1 marker on the plan ${this._tip("bond")}</span>`,
       chips,
       what: lead ? this._whatHtml(lead, `bond:${b[0]}`) : "",
       primary: st === "approx" ? [`<button class="btn primary" data-act="confirm">Confirm position</button>`] : [],
@@ -6628,12 +12328,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       title: "Bonded devices", sum: `${ids.length} devices · tap opens ${short[ids.indexOf(this._bondPrimary(b, ids))] || ""}`, icon: "mdi:link-variant", def: true,
       body: () => `<label class="fl"><span>Primary device ${this._tip("bondprim", ["Primary device", "A tap on the bond's marker opens this device (More info, its card). Switched-together lamps, motion, doors and averages still use all members."])}</span><select id="bondprimary">${ids.map((m, i) => `<option value="${esc(m)}" ${m === this._bondPrimary(b, ids) ? "selected" : ""}>${esc(short[i])}</option>`).join("")}</select></label>
         <div class="irow"><span class="rowl">Members ${this._tip("bondtap", ["Bonded devices", this._bondMeaning(ids)])}</span></div>
-        <div class="mems">${ids.map((m, i) => this._memberRow(m, "bout", short[i])).join("")}</div>
-        <div style="font-size:12px;color:var(--df-sec)">Add more: drag a device onto this marker.</div>`,
+        <div class="mems">${ids.map((m, i) => this._memberRow(m, ids.length > 2 ? "bout" : null, short[i])).join("")}</div>
+        <div style="font-size:12px;color:var(--df-sec)">${ids.length > 2
+          ? "Drag a device onto this marker to add it. ✕ takes one out of the bond; it stays on the plan, on the same spot. The others stay bonded."
+          : "Drag a device onto this marker to add it. To split the two, use Unbond below; both stay on the plan, on the same spot."}</div>
+        ${this._apartHtml(ids, short)}`,
     }));
     secs.push(this._secPos(bd, st, bp));
     secs.push(this._secBody(bd, bp, true, this._secEffects(lead || { id: ids[0] }, true)));
-    const foot = this._ifoot([`<button class="btn danger" data-act="unbondall">Unbond all ${ids.length} devices…</button>`], [`<button class="btn danger" data-act="remove">Remove bond from plan…</button>`]);
+    const foot = this._ifoot({ act: "unbondall", icon: "mdi:link-variant-off", label: "Unbond…", note: "Each device gets its own marker at the same spot." });
     return `<div class="details insp bondcard">${head}<div class="ibody">${secs.join("")}</div>${foot}</div>`;
   },
 
@@ -6679,7 +12382,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         <label class="fl"><span>Value on the card (numbers) ${this._tip("phvalue")}</span><select data-act="phvalue"><option value="average" ${vsel === "average" ? "selected" : ""}>Average</option><option value="min" ${vsel === "min" ? "selected" : ""}>Lowest</option><option value="max" ${vsel === "max" ? "selected" : ""}>Highest</option><option value="one" ${vsel === "one" ? "selected" : ""}>One device</option></select></label>
         ${vsel === "one" ? `<label class="fl">Which device<select data-act="phone">${ids.map((m, i) => `<option value="${esc(m)}" ${ph.one === m ? "selected" : ""}>${esc(names[i])}</option>`).join("")}</select></label>` : ""}`,
     }), this._secBody({ id: `ph:${pid}` }, ph)];
-    return `<div class="details insp phcard">${head}<div class="ibody">${secs.join("")}</div>${this._ifoot([], [`<button class="btn danger" data-act="phdel">Delete phantom</button>`])}</div>`;
+    return `<div class="details insp phcard">${head}<div class="ibody">${secs.join("")}</div>${this._ifoot({ act: "phdel", icon: "mdi:delete-outline", label: "Delete phantom", note: "Only the phantom goes; its devices are not touched. Undo brings it back." })}</div>`;
   },
 });
 Object.assign(DeviceFloorplanPanel.prototype, {
@@ -6687,23 +12390,38 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _toastHtml() {
     const t = this.s.toast;
     if (!t) return "";
-    return `<div class="toast" id="toast" role="status"><span>${esc(t.text)}</span>${t.undo && t.undo.act ? `<button data-act="${esc(t.undo.act)}" data-id="${esc(t.undo.id || "")}" data-q="${t.undo.q || ""}" data-ok="1">Undo</button>` : t.undo ? `<button data-act="toastundo">Undo</button>` : ""}<button data-act="toastclose" aria-label="Dismiss" style="color:#c4c8cd">✕</button></div>`;
+    return `<div class="toast ${this.s.tool === "doors" && !this.s.sideHidden ? "side" : ""}" id="toast" role="status"><span>${dfTerms(esc(t.text))}</span>${(t.acts || []).map(([a, l, d]) => `<button data-act="${esc(a)}"${Object.entries(d || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")}>${esc(l)}</button>`).join("")}${t.undo && t.undo.act ? `<button data-act="${esc(t.undo.act)}" data-id="${esc(t.undo.id || "")}" data-q="${t.undo.q || ""}" data-ok="1">Undo</button>` : t.undo ? `<button data-act="toastundo">Undo</button>` : ""}<button data-act="toastclose" aria-label="Dismiss" style="color:#c4c8cd">✕</button></div>`;
   },
 
   _modalHtml() {
     const dlg = this.s.dialog;
     if (!dlg) return "";
-    const wrap = (inner, width = 560, wiz = false) => `<div class="modal${wiz ? " wizm" : ""}" data-act="modalbg"><div class="dialog ${wiz ? "wiz" : "stickyacts"}" role="dialog" aria-modal="true" style="max-width:${width}px">${inner}</div></div>`;
+    if (dlg.type === "dwupg") return this._dwUpgHtml();
+    const dlgW = (w) => (w >= 900 ? w : w > 600 ? 720 : w > 480 ? 560 : 440);
+    const wrap = (inner, width = 560, wiz = false) => `<div class="modal${wiz ? " wizm" : ""}" data-act="modalbg"><div class="dialog ${wiz ? "wiz" : "stickyacts"}" role="dialog" aria-modal="true" style="max-width:${dlgW(width)}px">${dfTermsP(inner)}</div></div>`;
     if (dlg.type === "create" || dlg.type === "settings") return `<div class="modal" data-act="modalbg">${this._planFormHtml(dlg.type, false)}</div>`;
     if (dlg.type === "whatplan") return this._setupHtml(true);
+    if (dlg.type === "sextant") return this._sextantHtml(dlg, wrap);
     if (dlg.type === "mkhelp") return this._mkHelpHtml();
+    if (dlg.type === "ophelp") return this._opHelpHtml();
     const p = this._plan();
     if ((dlg.type === "prop" || dlg.type === "sitedisp") && dlg._snap == null) dlg._snap = this._dlgSig(dlg);
     if (dlg.type === "confirm") {
-      return wrap(`<h2>${esc(dlg.title)}</h2><p>${esc(dlg.text)}</p>${dlg.check ? `<label class="pachoice"><input type="checkbox" id="dlgck"><span><b>${esc(dlg.check.label)}</b></span></label>` : ""}
+      return wrap(`<h2>${esc(dlg.title)}</h2><p>${dlg.html || esc(dlg.text)}</p>${dlg.check ? `<label class="pachoice"><input type="checkbox" id="dlgck"><span><b>${esc(dlg.check.label)}</b></span></label>` : ""}
         <div class="acts" style="justify-content:flex-end"><button class="btn" data-act="dlgx">${esc(dlg.no || "Cancel")}</button><button class="btn ${dlg.safe ? "primary" : "danger"}" data-act="${esc(dlg.act)}" data-id="${esc(dlg.id || "")}"${dlg.q ? ` data-q="${dlg.q}"` : ""} data-ok="1">${esc(dlg.ok)}</button></div>`, 440);
     }
     if (dlg.type === "ai") return this._aiHtml(dlg);
+    if (dlg.type === "glueleave") {
+      return wrap(`<h2>The glued edges aren't confirmed yet</h2><p>Glue Rooms moved the edges of your overlapping rooms. Keep them, or put the shapes back as they were.</p>
+        <div class="acts" style="justify-content:flex-end"><button class="btn" data-act="dlgx">Stay</button><button class="btn" data-act="glueleave" data-v="undo">Undo the glue</button><button class="btn primary" data-act="glueleave" data-v="ok">Looks good</button></div>`, 440);
+    }
+    if (dlg.type === "reshape") {
+      const R = RESHAPE;
+      return wrap(`<h2><ha-icon icon="mdi:creation" style="color:var(--primary-color)"></ha-icon> Auto-Shape</h2><p class="fhelp">Powered by ${esc(R.name)} · by ${esc(R.by)}</p>
+        <div class="rsabout"><b>${esc(R.name)} ${esc(R.version)}</b><span>${esc(R.what)}: walls, openings and rooms read from your floorplan picture.</span><small>Developed by ${esc(R.by)} · © ${R.year} ${esc(R.by)} · ${esc(R.license)}</small></div>
+        <div class="acts" style="justify-content:flex-end"><button class="btn primary" data-act="dlgx">Close</button></div>`, 440);
+    }
+    if (dlg.type === "ident") return this._identReviewHtml(wrap);
     if (dlg.type === "delete") {
       const n = p ? Object.keys(p.positions || {}).length : 0;
       const what = p && p.kind === "floor" ? "floor" : "plan";
@@ -6734,10 +12452,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (dlg.type === "bondask") {
       const A = this.byId.get(dlg.a) || { name: "This device" };
       const B = this.byId.get(dlg.b) || { name: "the other device" };
-      return `<div class="modal" data-act="modalbg"><div class="dialog bondask" role="dialog" aria-modal="true" style="max-width:480px"><h2>${esc(A.name)} is now on the same spot as ${esc(B.name)}</h2>
-        <p>Are they one thing (like bulbs in one lamp), or just placed close together?</p>
-        <div class="acts" style="flex-wrap:wrap"><button class="btn" data-act="bondno">Keep separate – just the same spot</button><button class="btn primary" data-act="bondyes">Bond them – one device on the card</button></div>
-        <p style="font-size:12px;color:var(--df-sec);margin:4px 0 0">ⓘ A bond shows as one marker and is switched together. You can unbond any time.</p></div></div>`;
+      return `<div class="modal" data-act="modalbg"><div class="dialog bondask" role="dialog" aria-modal="true" style="max-width:440px"><h2>${esc(A.name)} is now on the same spot as ${esc(B.name)}</h2>
+        <p>Is it the same device listed twice, several devices that are one thing (like bulbs in one lamp), or just placed close together?</p>
+        <div class="acts" style="flex-wrap:wrap;flex-direction:column;align-items:stretch"><button class="btn" data-act="bondsame">Same device – one marker</button><button class="btn primary" data-act="bondyes">Bond them – several devices, one thing</button><button class="btn" data-act="bondno">Keep separate – just the same spot</button></div>
+        <p style="font-size:12px;color:var(--df-sec);margin:4px 0 0">ⓘ The same device or a bond shows as one marker. You can undo it any time.</p></div></div>`;
     }
     if (dlg.type === "ready") return wrap(this._readyHtml(), 580);
     if (dlg.type === "added") return wrap(this._addedHtml(), 520);
@@ -6759,7 +12477,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const n = p ? Object.keys((this.work || {}).positions || {}).length : 0;
       return wrap(`<h2>Export “${esc(p.name)}”</h2><p>${n} placed device${n === 1 ? "" : "s"}. Choose a format:</p>
         <button class="opt" data-act="doexport" data-fmt="csv" style="text-align:left;background:transparent"><span><b>CSV spreadsheet</b><span>One row per device: name, area, connection, position (% of the image, and metres if measured), status. For Excel, inventory or network planning.</span></span></button>
-        <button class="opt" data-act="doexport" data-fmt="json" style="text-align:left;background:transparent"><span><b>Plan backup (JSON)</b><span>The whole plan: image, measurements, rooms and positions. Restore it with “Import a plan” when creating a new plan, also on another Home Assistant.</span></span></button>
+        <button class="opt" data-act="doexport" data-fmt="json" style="text-align:left;background:transparent"><span><b>Plan backup (JSON)</b><span>The whole plan: picture, measurements, rooms, devices, doors and windows, and its settings. Restore it with ⋮ → Restore from a backup, or with “Import a plan” when creating a new plan, also on another Home Assistant.</span></span></button>
         <button class="opt" data-act="doexport" data-fmt="png" style="text-align:left;background:transparent"><span><b>Picture (PNG)</b><span>The plan with the devices drawn on it and a legend. For printing or handing over to an installer.</span></span></button>
         ${p && p.site && this.property ? `<button class="opt" data-act="doexport" data-fmt="propjson" style="text-align:left;background:transparent"><span><b>The complete property (JSON)</b><span>Every plan of ${esc(this.property.name || "the property")} as plan backups in one file, with the property's settings. Restore a plan with “Import a plan”.</span></span></button>` : ""}
         <button class="opt" data-act="doexport" data-fmt="md" style="text-align:left;background:transparent"><span><b>AI description (Markdown)</b><span>This floor in plain words: rooms, how they connect (open space, passage, door, wall), left and right at each opening, directions, and where each device is. Paste it into ChatGPT, Claude or another AI agent's instructions.</span></span></button>
@@ -6872,7 +12590,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _addDashHtml() {
     const d = this.s.dialog;
     const p = this._plan();
-    const yaml = `type: custom:device-floorplan-card\nplan: ${p.id}`;
+    const yaml = `type: custom:device-floorplan-card\nplan: ${p.id}\nlive:\n  openings_as: realistic`;
     if (!d.dashboards) return `<h2>Add to dashboard</h2><p>Loading your dashboards…</p>`;
     const opts = d.dashboards.map((x) => `<option value="${esc(x.key)}" ${x.key === d.key ? "selected" : ""} ${x.mode === "yaml" ? "disabled" : ""}>${esc(x.title)}${x.mode === "yaml" ? " (YAML mode)" : ""}</option>`).join("");
     let body = "";
@@ -6940,11 +12658,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ${nset ? `<text x="${nx}" y="${ny}" class="ct">N</text>` : ""}${arrows}</svg>`;
     const northBlock = p ? `<div class="fsec north"><div class="fsh"><ha-icon icon="mdi:compass-outline"></ha-icon><b>Plan orientation</b>${this._tip("north", ["North on the plan", "Optional. Where north is on this picture: AI assistants can then say “the north side of the kitchen” or which way a window faces. Click a direction on the compass, or choose it in the list."])}</div>
       <div class="fnrow">${compass}<label class="f" style="flex:1">North on the plan<select id="fnorth"><option value="" ${!nset ? "selected" : ""}>Not set</option>${dirs.map(([v, t]) => `<option value="${v}" ${nset && ang === Number(v) ? "selected" : ""}>${t}</option>`).join("")}</select><small class="fhelp">Optional: compass words for AI assistants.</small></label></div></div>` : "";
+    const om = (p && p.op_mask) || "auto";
+    const opBlock = p ? `<div class="fsec"><div class="fsh"><ha-icon icon="mdi:door"></ha-icon><b>Doors and windows</b></div><label class="f">Cover the plan's own drawing<select id="fopmask">${[["auto", "Automatic (colours from your picture)"], ["light", "Light"], ["dark", "Dark"], ["off", "Off"]].map(([v, t]) => `<option value="${v}" ${om === v ? "selected" : ""}>${t}</option>`).join("")}</select><small class="fhelp">DF draws each door and window you set. This hides the picture's own lines under it.</small></label></div>` : "";
     const importLink = !p ? `<div style="font-size:13px;color:var(--df-sec)">Have a backup? <button class="link" data-act="importplan">Import a plan from a file (.json)</button><input type="file" id="importfile" accept="application/json,.json" hidden></div>` : "";
     const fl = p && p.floor_id && this.floors.find((x) => x.floor_id === p.floor_id);
     const sub = p ? `${esc(p.name)}${fl && fl.level != null ? ` · Level ${fl.level}` : p.site ? " · the site plan" : p.kind === "view" ? " · a view" : ""}` : "";
     const imgTip = "A plan with a transparent background (PNG or WebP, nothing around the house) looks much better on the dashboard: the card's background shows around the house instead of a box.";
-    return `<div class="dialog stickyacts fdlg" role="dialog" aria-modal="${inline ? "false" : "true"}" data-form="${mode}" style="${inline ? "max-width:640px" : "max-width:660px"}">${f.fromIntro ? `<button class="link backlink" data-act="backintro">← Back to the intro</button>` : ""}
+    return `<div class="dialog stickyacts fdlg" role="dialog" aria-modal="${inline ? "false" : "true"}" data-form="${mode}" style="max-width:720px">${f.fromIntro ? `<button class="link backlink" data-act="backintro">← Back to the intro</button>` : ""}
       <div class="inchd"><span class="asi big"><ha-icon icon="${p && p.kind === "view" ? "mdi:map-outline" : "mdi:layers-outline"}"></ha-icon></span><span class="ast"><h2>${title}</h2>${sub ? `<small>${sub}</small>` : ""}</span>${inline ? "" : `<button class="small" data-act="closedlg" aria-label="Close">✕</button>`}</div>${intro}
       <div class="fsec"><div class="fsh"><ha-icon icon="mdi:cog-outline"></ha-icon><b>General</b></div>
       <div class="fgrid ${where === "level" ? "three" : ""} ${p ? "ceil" : ""}"><label class="f">Floorplan name<input type="text" id="fname" value="${esc(name)}" maxlength="60"></label>
@@ -6954,7 +12674,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ${where === "level" ? `<small class="fhelp">Level: 0 = ground floor, 1 = first floor, −1 = basement.</small>` : ""}</div>
       <div class="fsec"><div class="fsh"><ha-icon icon="mdi:image-outline"></ha-icon><b>Floorplan image</b>${this._tip("imgbg", ["Floorplan image", imgTip])}</div>${imageBlock}
       ${f.opaque ? `<div class="imgtip warn"><b>This image has a solid background.</b> ${imgTip}</div>` : ""}</div>
-      ${typeBlock}${northBlock}${importLink}<div class="err" id="formerr">${esc(f.err || "")}</div>
+      ${typeBlock}${northBlock}${opBlock}${importLink}<div class="err" id="formerr">${esc(f.err || "")}</div>
       <div class="acts">${inline ? "" : `<button class="btn" data-act="closedlg">Cancel</button>`}<button class="btn primary" data-act="saveform" ${f.busy ? "disabled" : ""}>${f.busy ? "Saving…" : p ? (f.image ? "Save with new image" : "Save") : "Create plan"}</button></div></div>`;
   },
 
@@ -6999,6 +12719,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return `${drop}${tpls}${err}`;
   },
 
+  _inclCounts() {
+    const devs = this.devices.filter((d) => !d.loose || d.physical);
+    return { all: devs.length, inc: devs.filter((d) => !this.skipped.has(d.id)).length };
+  },
+
   _setupHtml(again = false) {
     const s = this.s;
     const f = s.setup || (s.setup = this._setupDefaults());
@@ -7010,12 +12735,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     for (const d of physical) nHead.set(this._whatHead(d), (nHead.get(this._whatHead(d)) || 0) + 1);
     const groups = WHAT.map(([h]) => h).filter((h) => nHead.has(h));
     const ints = [...new Set(physical.map((d) => d.integration).filter(Boolean))].map((i) => [i, physical.filter((d) => d.integration === i).length]).sort((x, y) => y[1] - x[1] || this._intName(x[0]).localeCompare(this._intName(y[0])));
-    if (!f.ints) f.ints = ints.map(([i]) => i);
+    if (!f.ints) f.ints = ints.map(([i]) => i).filter((i) => !(f.intsOff || []).includes(i));
+    this._setupOpts = { groups: WHAT.map(([h]) => h), conns, ints: ints.map(([i]) => i) };
     const keepSet = new Set(devs.filter((d) => this._setupKeep(d, f)).map((d) => d.id));
     const placed = again ? this._placedAnywhere() : null;
     const willSkip = again ? devs.filter((d) => !keepSet.has(d.id) && !placed.has(d.id) && !this.skipped.has(d.id)).length : 0;
     const back = again ? devs.filter((d) => keepSet.has(d.id) && this.skipped.has(d.id)).length : 0;
     const restore = !!f.restore && back > 0;
+    const changed = again && JSON.stringify(this._ruleOf(f)) !== JSON.stringify(this.inclusion);
     const skippedAfter = again ? devs.filter((d) => (this.skipped.has(d.id) && !(restore && keepSet.has(d.id))) || (!keepSet.has(d.id) && !placed.has(d.id))).length : devs.length - keepSet.size;
     const included = devs.length - skippedAfter;
     const CICON = { zigbee: "mdi:zigbee", network: "mdi:wifi", bluetooth: "mdi:bluetooth", matter: "mdi:sitemap-outline", zwave: "mdi:z-wave", other: "mdi:cloud-outline" };
@@ -7039,23 +12766,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ? `${restore ? `<b>+${back}</b> come back · ` : ""}<b>${willSkip}</b> more will be skipped · placed devices are kept`
       : "Skipped devices can be included later. Your Home Assistant configuration remains unchanged.";
     const inner = `<div class="inchd"><span class="asi big"><ha-icon icon="mdi:filter-outline"></ha-icon></span><span class="ast"><h2>Device inclusion</h2><small>Choose which devices are included in your floorplan workspace.</small></span>${this._tip("inclusion")}</div>
-      <div class="incsec">${secHead("mdi:shape-outline", "Device categories", `<span class="incn">${f.groups.filter((g) => groups.includes(g)).length} of ${groups.length} selected</span><button class="link" data-act="setupall" data-key="groups">Select all</button><button class="link" data-act="setupnone" data-key="groups">Clear</button>`)}
+      <div class="incsec">${secHead("mdi:shape-outline", "Device categories", this._selTools(f.groups.filter((g) => groups.includes(g)).length, groups.length, "setupall", "setupnone", `data-key="groups"`))}
         <div class="incgrid">${groups.map(tile).join("")}</div></div>
-      <div class="incsec">${secHead("mdi:access-point-network", "Connection types", `<span class="incn">${f.conns.filter((c) => conns.includes(c)).length} selected</span>`)}<div class="incchips">${conns.map(cchip).join("")}</div></div>
-      <div class="incsec">${secHead("mdi:filter-remove-outline", "Automatic exclusions", "", this._tip("autoskip", ["Automatic exclusions", "Devices that rarely belong on a plan start as skipped. Nothing changes in Home Assistant, and any of them can be restored later."]))}
+      <div class="incsec">${secHead("mdi:access-point-network", "Connection types", this._selTools(f.conns.filter((c) => conns.includes(c)).length, conns.length, "setupall", "setupnone", `data-key="conns"`))}<div class="incchips">${conns.map(cchip).join("")}</div></div>
+      <div class="incsec">${secHead("mdi:filter-remove-outline", "Skipped automatically", "", this._tip("autoskip", ["Skipped automatically", "Devices that rarely belong on a plan start as skipped. Nothing changes in Home Assistant, and any of them can be restored later."]))}
         ${sw("skipVirtual", "Virtual & software devices", "Browser sessions, cloud services and helpers")}
         ${sw("skipClients", "Phones, laptops & network clients", "Seen by your router, not installed in a room")}
         ${sw("skipNoArea", "Devices without an area", "No Home Assistant area assigned")}
         ${sw("skipUnavailable", "Unavailable devices", "Devices that are currently unavailable")}
         ${sw("skipHidden", "Hidden devices", "All associated entities are hidden in HA")}</div>
-      ${ints.length ? `<div class="incsec"><button class="inch tog" data-act="setupints" aria-expanded="${intsOpen}"><ha-icon icon="mdi:puzzle-outline"></ha-icon><h3>Integrations</h3><span style="flex:1"></span><span class="incn">${f.ints.filter((i) => ints.some(([x]) => x === i)).length} of ${ints.length}</span>${SVG.down}</button>
+      ${ints.length ? `<div class="incsec"><div class="inch"><button class="inch tog intog" data-act="setupints" aria-expanded="${intsOpen}"><ha-icon icon="mdi:puzzle-outline"></ha-icon><h3>Integrations</h3></button>${this._selTools(f.ints.filter((i) => ints.some(([x]) => x === i)).length, ints.length, "setupall", "setupnone", `data-key="ints"`)}<button class="small inchev" data-act="setupints" aria-expanded="${intsOpen}" aria-label="${intsOpen ? "Hide" : "Show"} integrations">${SVG.down}</button></div>
         ${intsOpen ? `<div class="incchips">${ints.map(ichip).join("")}</div>` : ""}</div>` : ""}
       <div class="incsec">${secHead("mdi:counter", "Your device selection", `<span class="incn">${devs.length} devices</span>`)}
         <div class="incsum" aria-live="polite"><div class="inct ok"><ha-icon icon="mdi:check-circle-outline"></ha-icon><b>${included}</b><small>Included devices</small></div><div class="inct"><ha-icon icon="mdi:eye-off-outline"></ha-icon><b>${skippedAfter}</b><small>Skipped devices</small></div></div>
         <div class="incbar"><i style="width:${pct}%"></i></div>
         ${again && back ? sw("restore", `Also bring back skipped devices that now match (${back})`, "Off: only more devices are skipped. Devices you skipped one by one stay skipped.") : ""}
         <p class="incwhat">${what}</p></div>
-      <div class="acts incacts">${this._isRecommended(f) ? `<span class="recok" title="${esc(REC_TIP)}">✓ Recommended settings</span>` : `<button class="link" data-act="setupdef" title="${esc(REC_TIP)}">Use recommended settings</button>`}<span style="flex:1"></span>${again ? `<button class="btn" data-act="dlgx">Cancel</button><button class="btn primary" data-act="setupapply" ${willSkip || restore ? "" : "disabled"}>Apply selection</button>` : `<button class="btn primary" data-act="setupdone">Continue</button>`}</div>`;
+      <div class="acts incacts">${this._isRecommended(f) ? `<span class="recok" title="${esc(REC_TIP)}">✓ Recommended settings</span>` : `<button class="link" data-act="setupdef" title="${esc(REC_TIP)}">Use recommended settings</button>`}<span style="flex:1"></span>${again ? `<button class="btn" data-act="dlgx">Cancel</button><button class="btn primary" data-act="setupapply" ${willSkip || restore || changed ? "" : "disabled"}>Apply selection</button>` : `<button class="btn primary" data-act="setupdone">Continue</button>`}</div>`;
     return again
       ? `<div class="modal" data-act="modalbg"><div class="dialog stickyacts incdlg" role="dialog" aria-modal="true" aria-label="Device inclusion">${inner}</div></div>`
       : `<div class="welcome"><div class="dialog stickyacts incdlg">${inner}</div></div>`;
@@ -7075,10 +12802,58 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       && ["skipVirtual", "skipClients", "skipNoArea", "skipUnavailable", "skipHidden"].every((k) => !!f[k]) && !f.restore;
   },
 
+  _ruleOf(f) {
+    const heads = WHAT.map(([h]) => h);
+    const catHead = (c) => (WHAT.find(([, o]) => o.some(([k]) => k === `${c}:`)) || WHAT.find(([, o]) => o.some(([k]) => k.startsWith(`${c}:`))) || WHAT[WHAT.length - 1])[0];
+    const groups = heads.filter((h) => !f.groups.includes(h));
+    const auto = {};
+    for (const k of ["skipVirtual", "skipClients", "skipNoArea", "skipUnavailable", "skipHidden"]) auto[k] = !!f[k];
+    return {
+      groups,
+      conns: CONN_ORDER.filter((c) => !f.conns.includes(c)),
+      ints: f.ints ? ((this._setupOpts || {}).ints || []).filter((i) => !f.ints.includes(i)) : f.intsOff || [],
+      cats: [...new Set(WHAT.flatMap(([, o]) => o.map(([k]) => k.split(":")[0])))].filter((c) => groups.includes(catHead(c))),
+      auto,
+    };
+  },
+
+  _setupFromRule(r) {
+    return { conns: CONN_ORDER.filter((c) => !(r.conns || []).includes(c)), groups: WHAT.map(([h]) => h).filter((h) => !(r.groups || []).includes(h)), ints: null, intsOff: r.ints || [], ...this._setupAuto(), ...(r.auto || {}) };
+  },
+
+  _setupAuto() {
+    return { skipVirtual: true, skipClients: true, skipNoArea: true, skipUnavailable: true, skipHidden: true };
+  },
+
+  async _saveRule(rule) {
+    try {
+      this.inclusion = (await this._ws("setup/rule", { rule })).inclusion || rule;
+    } catch (err) {
+      this._saveError(err);
+    }
+  },
+
+  _ruleOff(d) {
+    const r = this.inclusion;
+    if (!r || d.virtual || (d.loose && !d.physical)) return false;
+    if (!d.loose && (d.conns.length ? d.conns : ["other"]).every((c) => (r.conns || []).includes(c))) return true;
+    return (!!d.integration && (r.ints || []).includes(d.integration)) || (r.groups || []).includes(this._whatHead(d));
+  },
+
+  _ruleSkipNew() {
+    if (!this.setupDone || !this.inclusion) return;
+    this._headCache = null;
+    const placed = this._placedAnywhere();
+    const ids = this.devices.filter((d) => !this.seen.has(d.id) && !this.skipped.has(d.id) && !placed.has(d.id) && !d.split && this._ruleOff(d)).map((d) => d.id);
+    if (!ids.length) return;
+    for (const id of ids) { this.skipped.add(id); this.seen.add(id); }
+    this._ws("devices/skip", { device_ids: ids, skipped: true }).catch((e) => this._saveError(e));
+  },
+
   _setupDefaults() {
     const conns = CONN_ORDER.slice();
     const groups = WHAT.map(([h]) => h).filter((h) => !["Media", "Other"].includes(h));
-    return { conns, groups, ints: null, skipVirtual: true, skipClients: true, skipNoArea: true, skipUnavailable: true, skipHidden: true };
+    return { conns, groups, ints: null, ...this._setupAuto() };
   },
 
   _setupKeep(d, f) {
@@ -7112,11 +12887,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const rows = !p ? [] : [
       ["mdi:ruler", "Floorplan scale", angled ? "Not used on an angled view" : "Measure one wall in Measure", angled || (r ? r.measured : !!this._scale().x), angled ? "–" : "Not measured", angled ? "" : "measure"],
       ["mdi:vector-square", "Room shapes", "Draw accurate room shapes", r ? !r.unshaped.length : true, r ? `${r.unshaped.length} without a shape` : "", "rooms"],
-      ["mdi:link-variant", "Room connections", "Glue connected rooms · overlap only walkable connections · leave gaps where walls are", r ? !r.unconnected.length && !this._gluePending() : true, this._gluePending() ? "Glue pending" : r ? `${r.unconnected.length} not connected` : "", "rooms"],
+      ["mdi:link-variant", "Room connections", "Rooms connect through their openings and the border line", r ? !r.unconnected.length && !this._gluePending() : true, this._gluePending() ? "Glue pending" : r ? `${r.unconnected.length} not connected` : "", "rooms"],
       ["mdi:compass-outline", "Compass orientation", "Set north in Floor settings", p.north != null, "Not set", "settings"],
       ["mdi:map-marker-check-outline", "Device positions", "Confirm physical device positions", !approx, `Review needed · ${approx} approximate`, "approx"],
     ];
-    const okLabel = { "Floorplan scale": angled ? "Not used" : "Configured", "Room connections": "Glued" };
+    const okLabel = { "Floorplan scale": angled ? "Not used" : "Configured", "Room connections": "Connected" };
     const bad = rows.some((x) => !x[3]);
     const prepOpen = d.prep ?? bad;
     const connOpen = d.conn ?? !(rows.find((x) => x[1] === "Room connections") || [0, 0, 0, true])[3];
@@ -7141,20 +12916,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _connGuideHtml(stacked = false) {
-    const A = (x, w) => `<rect x="${x}" y="4" width="${w}" height="32" class="cga"/>`;
-    const B = (x, w) => `<rect x="${x}" y="4" width="${w}" height="32" class="cgb"/>`;
-    const arrow = '<path d="M12 20H58M53 15l5 5-5 5" class="cgarr"/>';
-    const pics = [
-      `${A(2, 40)}${B(30, 40)}<rect x="30" y="4" width="12" height="32" class="cgo"/>${arrow}`,
-      `${A(2, 32)}${B(40, 32)}<path d="M37 4V15M37 25V36" class="cgw"/><rect x="31" y="15" width="12" height="10" class="cgo"/>${arrow}`,
-      `${A(2, 31)}${B(41, 31)}<path d="M37 4V36" class="cgw"/><path d="M34 17l6 6M40 17l-6 6" class="cgx"/>`,
-    ];
-    const rows = [
-      ["Open space", "Overlap the room shapes where rooms are open to each other."],
-      ["Doorway", "Overlap them only at the door opening."],
-      ["Solid wall", "Leave a small gap between the shapes."],
-    ];
-    return `<div class="cguide ${stacked ? "stk" : ""}">${rows.map((r, i) => `<div class="cgrow"><svg viewBox="0 0 74 40" aria-hidden="true">${pics[i]}</svg><span><b>${r[0]}</b><small>${r[1]}</small></span></div>`).join("")}
+    const own = this._ownShapes(), read = Object.keys((this.work && this.work.shapes) || {}).some((k) => this._rdAsRead(k));
+    return `<div class="cguide ${stacked ? "stk" : ""}">${read || !own ? `<p>Instead of overlapping rooms, DF keeps them connected through their openings and the border line.</p>` : ""}${own ? `<p>A room drawn by hand connects by its shape: let it touch the next room at a door, overlap it where the floor is open, and leave a gap where a wall is.</p>` : ""}
       <div class="cgnote"><ha-icon icon="mdi:information-outline"></ha-icon>Correct connections make light stop at walls and give AI assistants the right rooms and routes.</div></div>`;
   },
 
@@ -7178,6 +12941,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _bindRoot() {
     const root = this.shadowRoot;
+    if (this._bound) return;
+    this._bound = true;
     root.addEventListener("click", (e) => this._onClick(e));
     root.addEventListener("change", (e) => this._onChange(e));
     root.addEventListener("dblclick", (e) => {
@@ -7196,6 +12961,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const r = e.target.closest && e.target.closest("[data-hxrow]");
       if (r) hxHi(r.dataset.hxrow);
     });
+    root.addEventListener("pointermove", (e) => {
+      if (this.s.tool !== "doors" || !e.target.closest) return;
+      if (this._dwLastPt && Math.abs(this._dwLastPt[0] - e.clientX) + Math.abs(this._dwLastPt[1] - e.clientY) < 2) return;
+      this._dwLastPt = [e.clientX, e.clientY];
+      const h = e.target.closest("[data-dwhl]"), dv = e.target.closest("[data-dwdev]"), pt = e.target.closest("[data-dwpart]");
+      const v = h ? h.dataset.dwhl : null, k = dv ? dv.dataset.dwdev : null, pa = pt ? pt.dataset.dwpart : null;
+      if (v !== (this.s.dwHl || null) || k !== (this.s.dwHlDev || null) || pa !== (this.s.dwPart || null)) {
+        this.s.dwHl = v;
+        this.s.dwHlDev = k;
+        this.s.dwPart = pa;
+        this._renderOverlay();
+      }
+    });
     root.addEventListener("pointerout", (e) => {
       const r = e.target.closest && e.target.closest("[data-hxrow]");
       if (r && !(e.relatedTarget && r.contains(e.relatedTarget))) hxHi(null);
@@ -7211,12 +12989,29 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     root.addEventListener("dragstart", (e) => this._onDragStart(e));
     root.addEventListener("dragover", (e) => {
       if (!e.target.closest) return;
+      if (this._dwMvDrag) {
+        const g = e.target.closest("[data-dwgrp]");
+        for (const q of this.shadowRoot.querySelectorAll(".dwgrp.over")) if (q !== g) q.classList.remove("over");
+        if (g && this._dwOpEl(g) === this._dwMvDrag.op) {
+          e.preventDefault();
+          g.classList.add("over");
+        }
+        return;
+      }
       if (e.target.closest("[data-vp]")) {
         e.preventDefault();
         if (this._listDrag && this._listDrag.dev) {
           if (!this._listHover || this._listHover.id !== this._listDrag.dev) this._listHover = { id: this._listDrag.dev };
           this._bondHover(this._listHover, e.clientX, e.clientY);
         }
+        if (this._listDrag && this._listDrag.room && !EPTS[this._listDrag.room]) this._rdShow(this._pt(e), e.altKey, this._listDrag.room);
+        if (this._listDrag && this._listDrag.dev && this.s.tool === "doors") {
+          try { e.dataTransfer.dropEffect = "move"; } catch (_e) {  }
+          this._dwDragOver(this._pt(e));
+        }
+      } else {
+        if (this._listDrag && this._listDrag.room) this._rdHide();
+        if (this.s.dwDropOp || this.s.dwDropAt) this._dwDragOver(null);
       }
       const drop = e.target.closest("[data-drop]");
       if (drop) {
@@ -7224,11 +13019,28 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         drop.classList.add("over");
       }
     });
+    root.addEventListener("dragend", () => {
+      if (this._dwMvDrag) {
+        this._dwMvDrag = null;
+        for (const q of this.shadowRoot.querySelectorAll(".dwgrp.over")) q.classList.remove("over");
+      }
+      this._rdHide();
+      if (this.s.dwDropOp || this.s.dwDropAt) this._dwDragOver(null);
+    });
     root.addEventListener("dragleave", (e) => {
       const drop = e.target.closest && e.target.closest("[data-drop]");
       if (drop) drop.classList.remove("over");
     });
     root.addEventListener("drop", (e) => {
+      if (this._dwMvDrag) {
+        const g = e.target.closest && e.target.closest("[data-dwgrp]"), m = this._dwMvDrag;
+        this._dwMvDrag = null;
+        if (g && this._dwOpEl(g) === m.op) {
+          e.preventDefault();
+          this._dwMv(m.op, m.key, g.dataset.dwgrp);
+        }
+        return;
+      }
       const drop = e.target.closest && e.target.closest("[data-drop]");
       if (drop) {
         e.preventDefault();
@@ -7314,6 +13126,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this.s.q = t.value;
       this._fresh = null;
       this._render();
+    } else if (t.id === "dwq") {
+      this.s.dwQ = t.value;
+      this._render();
     } else if (t.id === "ftq") {
       this.s.ftq = t.value;
       this._render();
@@ -7375,14 +13190,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const id = this.s.sel;
     const pos = id && this.work.positions[id];
     if (!pos) return;
-    const v = t.value === "" ? null : Math.min(10, Math.max(0, Math.round(Number(t.value) * 100) / 100));
+    const auto = t.value === "auto";
+    const v = t.value === "" || auto ? null : Math.min(10, Math.max(0, Math.round(Number(t.value) * 100) / 100));
     if (v != null && !Number.isFinite(v)) return;
     const bond = this._bondOf(id);
+    const box = t.dataset.hfor === "box";
     const apply = () => {
-      const recs = t.dataset.hfor === "box" ? [pos.box].filter(Boolean) : (bond ? bond[1] : [id]).map((m) => this.work.positions[m]).filter(Boolean);
+      const recs = box ? [pos.box].filter(Boolean) : (bond ? bond[1] : [id]).map((m) => this.work.positions[m]).filter(Boolean);
       for (const r of recs) {
         if (v == null) delete r.h;
         else r.h = v;
+        if (box) continue;
+        if (v == null && !auto && t.type !== "number") r.h_off = true;
+        else delete r.h_off;
       }
     };
     if (now) return this._change(apply);
@@ -7467,11 +13287,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       });
       return;
     }
-    if (act === "openlink") {
-      const pos = this.work.positions[this.s.sel];
-      if (pos && t.value) this._change(() => (pos.opening = { link: t.value, side: 1 }));
-      return;
-    }
     if (act === "pichl" || act === "pichlcol") {
       const pos = this._bodyRec(this.s.sel);
       if (!pos || !pos.pic) return;
@@ -7502,7 +13317,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       });
     }
     if (act === "what") {
+      this.s.whatOpen = null;
       const key = t.dataset.key;
+      if (t.value === "ident:accept") {
+        this._identSet([key], "accept");
+        return;
+      }
       const [cat, sub] = (t.value || ":").split(":");
       const appl = cat === "appliances" && sub && APPL_KINDS[sub] ? sub : null;
       const kind = sub && !appl ? sub : cat && !appl ? "other" : null;
@@ -7706,10 +13526,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     } else if (act === "aishare") {
       if (this.s.dialog) this.s.dialog.on = t.checked;
       this._render();
-    } else if (act === "guidebox") {
-      this.s.guide = t.checked;
-      lsSet("guide", t.checked);
-      this._render();
     } else if (act === "setupchk") {
       const f = this.s.setup;
       const list = f[t.dataset.key];
@@ -7722,14 +13538,35 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._render();
     } else if (act === "roomdev") {
       this.s.layers = { ...this.s.layers, roomdev: t.checked };
-      lsSet("layers", this.s.layers);
       this._render();
+    } else if (act === "dwfo") {
+      this._dwEdit("fo", t.value, null, null);
+    } else if (act === "dwinto") {
+      this._dwEdit("into", t.value, null, t.closest("[data-dwsug]") ? this._dwOpEl(t) : null);
+    } else if (act === "dwroom") {
+      const id0 = String(this.s.sel || "").slice(3);
+      this._change(() => {
+        const id = this._dwKeep(id0), o = id && this._dwStore()[id];
+        if (!o) return;
+        o[t.dataset.side === "b" ? "b" : "a"] = t.value;
+        this.s.sel = `op:${id}`;
+      });
     }
   },
 });
 Object.assign(DeviceFloorplanPanel.prototype, {
 
   async _onClick(e) {
+    const lnk = e.target && e.target.closest && e.target.closest("a[data-ha]");
+    if (lnk && dfInApp()) {
+      e.preventDefault();
+      return this._navigate(lnk.getAttribute("href"));
+    }
+    if (this.s.itip && !(e.target.closest && e.target.closest(".ipop, .itip"))) {
+      this.s.itip = null;
+      this._render();
+      return;
+    }
     const from = this.s.menu && e.target.closest(".menu") ? this.s.menu : null;
     const before = this.s.dialog;
     const el = e.target.closest && e.target.closest("[data-act]");
@@ -7759,6 +13596,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this.s.rmenu = null;
       if (inert) return this._render();
     }
+    if ((this.s.whatOpen || this.s.idWhy) && !e.target.closest(".iwhat, .idwhy, .idblock, [data-act='whatopen'], [data-act='idwhy']")) {
+      this.s.whatOpen = null;
+      this.s.idWhy = null;
+      if (inert) return this._render();
+    }
     if (this.s.layersOpen && !e.target.closest(".layerctl")) {
       this.s.layersOpen = false;
       if (inert) return this._render();
@@ -7766,7 +13608,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!el) return;
     const act = el.dataset.act;
     if (this.s.menu && e.target.closest(".menu")) this.s.menu = null;
-    if (["colorby", "names", "groupby", "allfloors", "queue", "guidebox", "setupchk", "setupauto", "formimg", "dashkey", "dashwhere", "dashview", "dashplan", "dashscope", "dashside", "replacedev", "bondtap", "bondshow", "phvalue", "phone", "what", "lighttypes", "dashsrc", "aishare", "roomdev"].includes(act)) return;
+    if (["colorby", "names", "groupby", "allfloors", "queue", "setupchk", "setupauto", "formimg", "dashkey", "dashwhere", "dashview", "dashplan", "dashscope", "dashside", "replacedev", "bondtap", "bondshow", "phvalue", "phone", "what", "lighttypes", "dashsrc", "aishare", "roomdev"].includes(act)) return;
     if (act === "modalbg") {
       if (e.target === el && this._downBg && !(this.s.dialog && this.s.dialog.type === "bondask")) this._closeDialog();
       return;
@@ -7776,6 +13618,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     switch (act) {
       case "menu":
         this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+        break;
+      case "pagereload":
+        location.reload();
         break;
       case "reload":
         this._reload();
@@ -7809,6 +13654,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._flushSave();
         break;
       case "plan":
+        if (s.glued && el.dataset.id !== s.planId) {
+          s.dialog = { type: "glueleave", go: { plan: el.dataset.id } };
+          this._render();
+          break;
+        }
         this._openPlan(el.dataset.id);
         this._render();
         break;
@@ -7846,24 +13696,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           this._toast(sum.length ? `Saved · ${sum.join(" · ")}` : "Saved", false);
           await this._load();
         }
-        this._render();
-        break;
-      }
-      case "proplink": {
-        const d = s.dialog;
-        if (!d || d.type !== "prop") break;
-        const pid = (this.shadowRoot.getElementById("proplinkplan") || {}).value;
-        const p = this.plans.find((x) => x.id === pid);
-        if (!p) break;
-        const nm = ((this.shadowRoot.getElementById("proplinkname") || {}).value || "").trim() || p.name;
-        d.linked = [...(d.linked || []), { plan_id: p.id, building: nm.slice(0, 40) }];
-        this._render();
-        break;
-      }
-      case "propunlink": {
-        const d = s.dialog;
-        if (!d || d.type !== "prop") break;
-        d.linked = (d.linked || []).filter((_, i) => i !== Number(el.dataset.v));
         this._render();
         break;
       }
@@ -8103,7 +13935,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "mkhelp":
-        s.dialog = { type: "mkhelp" };
+      case "ophelp":
+        s.dialog = { type: act };
         s.menu = null;
         this._render();
         break;
@@ -8419,11 +14252,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "rbauto":
-        if (s.dialog && s.dialog.type === "robot") this._rbAuto(s.dialog);
+        if (s.dialog && s.dialog.type === "robot") Object.assign(s.dialog, { hand: true }) && this._rbAuto(s.dialog);
         this._render();
         break;
       case "rbop":
-        if (s.dialog && s.dialog.type === "robot") this._rbOp(s.dialog, el.dataset.op, Number(el.dataset.v));
+        if (s.dialog && s.dialog.type === "robot") Object.assign(s.dialog, { hand: true }) && this._rbOp(s.dialog, el.dataset.op, Number(el.dataset.v));
         this._render();
         break;
       case "rbsave":
@@ -8502,6 +14335,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "doexport":
         await this._export(el.dataset.fmt);
         break;
+      case "restore": {
+        s.menu = null;
+        const inp = document.createElement("input");
+        Object.assign(inp, { type: "file", accept: "application/json,.json" });
+        inp.addEventListener("change", () => this._restoreAsk(inp.files && inp.files[0]));
+        inp.click();
+        this._render();
+        break;
+      }
+      case "restoredo":
+        s.dialog = null;
+        this._render();
+        await this._restorePlan();
+        break;
       case "importplan": {
         const inp = this.shadowRoot.getElementById("importfile");
         if (inp) {
@@ -8547,18 +14394,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         await this._addToDashboard();
         break;
       case "opendash":
-        s.dialog = null;
-        this._navigate(el.dataset.path);
+        this._openTab(el.dataset.path);
         break;
       case "opendevice": {
         const p = this._plan();
-        s.dialog = null;
-        if (p && p.device_id) this._navigate(`/config/devices/device/${p.device_id}`);
+        if (p && p.device_id) this._openTab(`/config/devices/device/${p.device_id}`);
         break;
       }
       case "copyyaml":
         try {
-          await navigator.clipboard.writeText(`type: custom:device-floorplan-card\nplan: ${s.planId}`);
+          await navigator.clipboard.writeText(`type: custom:device-floorplan-card\nplan: ${s.planId}\nlive:\n  openings_as: realistic`);
           el.textContent = "Copied ✓";
         } catch (_e) {
           el.textContent = "Select the text above and copy it";
@@ -8569,15 +14414,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "layerreset":
-        s.layers = { refs: true, rooms: true, devices: true };
-        lsSet("layers", s.layers);
+        s.layers = { ...LAYERS_DEFAULT };
         s.layersOpen = true;
         this._render();
         break;
       case "layer":
-        if (["lightshapes", "roomdev"].includes(el.dataset.key)) s.layers = { ...s.layers, [el.dataset.key]: s.layers[el.dataset.key] !== true };
+        if (LAYERS_OPT_IN.includes(el.dataset.key)) s.layers = { ...s.layers, [el.dataset.key]: s.layers[el.dataset.key] !== true };
         else s.layers = { ...s.layers, [el.dataset.key]: s.layers[el.dataset.key] === false };
-        lsSet("layers", s.layers);
         s.layersOpen = true;
         this._render();
         break;
@@ -8672,6 +14515,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       }
+      case "sxopen":
+        await this._sxOpen();
+        break;
+      case "sxsend":
+        await this._sxSend();
+        break;
+      case "sxadopt":
+        await this._sxAdopt();
+        break;
+      case "sxroomstake":
+        s.dialog = null;
+        await this._sxRoomsTake();
+        this._render();
+        break;
+      case "sxundo":
+        await this._sxUndo();
+        break;
       case "closedlg":
         this._closeDialog();
         break;
@@ -8746,16 +14606,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "dodelete":
         await this._deletePlan();
         break;
-      case "resetsetup":
-        await this._flushSave();
-        await this._ws("setup/reset");
-        this.setupDone = false;
-        s.setup = null;
-        s.dialog = null;
-        this._render();
-        break;
       case "whatplan":
-        s.setup = { ...this._setupDefaults(), groups: WHAT.map(([h]) => h), conns: CONN_ORDER.slice(), skipVirtual: true, skipNoArea: false, skipUnavailable: false, skipHidden: false };
+        s.setup = this.inclusion ? this._setupFromRule(this.inclusion) : { ...this._setupDefaults(), groups: WHAT.map(([h]) => h), conns: CONN_ORDER.slice(), skipVirtual: true, skipNoArea: false, skipUnavailable: false, skipHidden: false };
         s.dialog = { type: "whatplan" };
         s.listMenu = null;
         s.setupInts = false;
@@ -8767,19 +14619,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const real = this.devices.filter((d) => !d.loose || d.physical);
         const ids = real.filter((d) => !this._setupKeep(d, f) && !placed.has(d.id) && !this.skipped.has(d.id)).map((d) => d.id);
         const back = f.restore ? real.filter((d) => this._setupKeep(d, f) && this.skipped.has(d.id)).map((d) => d.id) : [];
+        const rule = this._ruleOf(f);
         s.dialog = null;
         s.setup = null;
         if (ids.length || back.length) this._pushUndo();
         if (ids.length) await this._setSkipped(ids, true);
         if (back.length) await this._setSkipped(back, false);
+        await this._saveRule(rule);
         this._render();
-        this._toast(`${back.length ? `${back.length} back on the list · ` : ""}${ids.length} skipped. Devices on a plan were kept.`);
+        this._toast(ids.length || back.length ? `${back.length ? `${back.length} back on the list · ` : ""}${ids.length} skipped. Devices on a plan were kept.` : "Device inclusion saved.", ids.length + back.length > 0);
         break;
       }
       case "setupall":
       case "setupnone": {
         const k = el.dataset.key;
-        s.setup[k] = act === "setupall" ? WHAT.map(([h]) => h) : [];
+        s.setup[k] = act === "setupall" ? [...((this._setupOpts || {})[k] || [])] : [];
         this._render();
         break;
       }
@@ -8803,11 +14657,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "tool":
         this._setTool(el.dataset.tool);
         break;
-      case "guidetog":
-        s.guideOpen = !s.guideOpen;
-        lsSet("guideOpen", s.guideOpen);
-        this._render();
-        break;
       case "planlist": {
         const r = el.getBoundingClientRect();
         s.menu = s.menu && s.menu.type === "plans" ? null : { type: "plans", x: Math.max(8, r.right - 300), y: r.bottom + 6 };
@@ -8815,13 +14664,64 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       }
       case "guide":
-        s.guide = !s.guide;
-        lsSet("guide", s.guide);
+        if (s.qgOpen && s.qgMin) s.qgMin = false;
+        else Object.assign(s, { qgOpen: !s.qgOpen, qgMin: false });
+        Object.assign(s, { qgShow: null, qgDot: false, wn: null });
         this._render();
         break;
+      case "qgclose":
+        if (s.wn) s.wn = null;
+        else s.qgOpen = false;
+        this._render();
+        break;
+      case "qgmin":
+        s.qgMin = !s.qgMin;
+        if (!s.qgMin) s.qgDot = false;
+        this._render();
+        break;
+      case "qgshow":
+        s.qgShow = s.qgShow === el.dataset.id ? null : el.dataset.id;
+        this._render();
+        break;
+      case "wnx":
+        s.wn = null;
+        this._render();
+        break;
+      case "wnitem": {
+        const i = Number(el.dataset.i);
+        s.wnOpen = (s.wnOpen == null ? 0 : s.wnOpen) === i ? -1 : i;
+        this._render();
+        break;
+      }
+      case "wnsec":
+        s.wnSec = { ...(s.wnSec || { n: true }), [el.dataset.k]: !(s.wnSec || { n: true })[el.dataset.k] };
+        this._render();
+        break;
+      case "wnmore": {
+        const sc = this.shadowRoot.getElementById("wnscroll");
+        if (sc) sc.scrollBy({ top: sc.clientHeight * 0.8, behavior: "smooth" });
+        break;
+      }
+      case "wngo":
+        s.wn = null;
+        this._setTool(el.dataset.tool);
+        break;
+      case "whatsnew":
+        lsSet("qgNews", QG_NEWS);
+        Object.assign(s, { menu: null, wn: "menu", wnOpen: 0, wnSec: { n: true } });
+        this._render();
+        break;
+      case "pinx": {
+        this._roomOff(el.dataset.id);
+        break;
+      }
       case "skip1":
         lsSet(`skip1_${s.planId}`, true);
         this._setTool("rooms");
+        break;
+      case "dwskipstep":
+        lsSet(`skip3_${s.planId}`, true);
+        this._setTool("place");
         break;
       case "placingdetails":
         s.sel = s.placing;
@@ -8829,6 +14729,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       case "stopplace":
         Object.assign(s, { placing: null, placingRoom: null, placingBox: null, hover: null });
+        this._rdHide();
         this._render();
         break;
       case "pop":
@@ -8856,11 +14757,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       }
-      case "fdrop":
-        this._fresh = null;
-        s[el.dataset.key] = s[el.dataset.key].filter((x) => x !== el.dataset.val);
-        this._render();
-        break;
       case "listmenu":
         s.listMenu = !s.listMenu;
         s.gmenu = null;
@@ -8901,22 +14797,22 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (!(this.work.shapes || {})[id]) this._change(() => { this.work.shapes = { ...(this.work.shapes || {}), [id]: this._shapeRect(id) }; });
         else this._render();
         break;
-      case "rowskip": {
-        const d = this.byId.get(id);
-        if (!d) break;
-        this._pushUndo();
-        await this._setSkipped([id], true);
-        this._render();
-        this._toast(`${d.name} skipped · Restore it from the Skipped group`);
-        break;
-      }
       case "rowunskip":
         await this._unskip(id);
         break;
       case "optsopen":
-        s.optsHidden = false;
-        s.collapsed["opts:all"] = false;
-        this._scrollOpts = true;
+        if (!s.optsHidden && s.collapsed["opts:all"] === false) {
+          s.collapsed["opts:all"] = true;
+          this._scrollOpts = "top";
+        } else {
+          s.optsHidden = false;
+          s.collapsed["opts:all"] = false;
+          this._scrollOpts = true;
+        }
+        this._render();
+        break;
+      case "nboff":
+        s.nbOff[el.dataset.v] = true;
         this._render();
         break;
       case "optshide":
@@ -8948,18 +14844,166 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s[s.pop] = ["__none__"];
         this._render();
         break;
-      case "fclear":
-        this._fresh = null;
-        s[el.dataset.key] = [];
-        if (s.pop === el.dataset.key) s.pop = null;
-        this._render();
-        break;
       case "tools":
         s.toolsOpen = !s.toolsOpen;
         if (!s.toolsOpen) s.pop = null;
         lsSet("tools", s.toolsOpen);
         this._render();
         break;
+      case "idwhy":
+        s.idWhy = s.idWhy === id ? null : id;
+        this._render();
+        break;
+      case "idaccept":
+        await this._identSet([id], "accept");
+        this._render();
+        break;
+      case "idkeep": {
+        await this._identSet([id], "keep");
+        if (s.dialog && s.dialog.sel) delete s.dialog.sel[`d:${id}`];
+        if (s.dialog && s.dialog.type === "ident" && !this._identAll().length) s.dialog = null;
+        const kd = this.byId.get(id);
+        this._toast(`${kd ? kd.name : "Device"}: kept as it is`, { act: "idkeepundo", id });
+        this._render();
+        break;
+      }
+      case "idkeepundo":
+        s.toast = null;
+        await this._ws("devices/options", { device_id: id, ident: "again" }).catch((err) => this._saveError(err));
+        await this._reloadDevices();
+        this._render();
+        break;
+      case "idsel":
+        if (s.dialog && s.dialog.type === "ident") {
+          const sel = this._identSel(s.dialog);
+          sel[id] = !sel[id];
+          s.dialog.confirm = false;
+          this._render();
+        }
+        break;
+      case "idsecall":
+      case "idsecnone":
+        if (s.dialog && s.dialog.type === "ident") {
+          const sel = this._identSel(s.dialog);
+          for (const x of this._identAll()) if (x.k.startsWith(`${id}:`)) sel[x.k] = act === "idsecall";
+          s.dialog.confirm = false;
+          this._render();
+        }
+        break;
+      case "idwhy2":
+        if (s.dialog) {
+          s.dialog.why = s.dialog.why === id ? null : id;
+          s.dialog.whyAll = false;
+          this._render();
+        }
+        break;
+      case "idwhyall":
+        if (s.dialog) {
+          s.dialog.whyAll = true;
+          this._render();
+        }
+        break;
+      case "idnot": {
+        await this._ws("devices/together", { key: id, no: true }).catch((err) => this._saveError(err));
+        const gone = (this.applSugg || []).find((a) => a.key === id);
+        this.applSugg = (this.applSugg || []).filter((a) => a.key !== id);
+        if (s.dialog && s.dialog.sel) delete s.dialog.sel[`a:${id}`];
+        if (s.dialog && s.dialog.type === "ident" && !this._identAll().length) s.dialog = null;
+        this._toast(`${gone ? gone.name : "Suggestion"}: not suggested again`, { act: "idnotundo", id });
+        this._render();
+        break;
+      }
+      case "idnotundo":
+        s.toast = null;
+        await this._ws("devices/together", { key: id, no: false }).catch((err) => this._saveError(err));
+        await this._reloadDevices();
+        this._render();
+        break;
+      case "idaskall":
+        if (s.dialog) {
+          const sel = this._identSel(s.dialog);
+          for (const x of this._identAll()) sel[x.k] = true;
+          s.dialog.confirm = true;
+          this._render();
+        }
+        break;
+      case "idask":
+        if (s.dialog) {
+          s.dialog.confirm = true;
+          this._render();
+        }
+        break;
+      case "idcancel":
+        if (s.dialog) {
+          s.dialog.confirm = false;
+          this._render();
+        }
+        break;
+      case "idconfirm":
+        await this._identApplySel();
+        break;
+      case "idundo":
+        s.toast = null;
+        this._renderToast();
+        await this._identUndo();
+        break;
+      case "idagain": {
+        const od = this.byId.get(id);
+        const was = od ? this._whatLabel(od.ident_improve ? this._identWhat(od) : this._whatOf(od)) : "";
+        await this._ws("devices/options", { device_id: id, ident: "again" }).catch((err) => this._saveError(err));
+        await this._reloadDevices();
+        const nd = this.byId.get(id);
+        if (nd && nd.ident) {
+          const now = this._whatLabel(nd.ident_improve ? this._identWhat(nd) : this._whatOf(nd));
+          s.idRun = { id, now, was, same: now === was, conf: { high: "High", medium: "Medium", ambiguous: "Ambiguous" }[nd.ident.confidence] || "" };
+        }
+        this._openFor = s.sel;
+        this._render();
+        break;
+      }
+      case "idgoadv":
+        this._setOpen(["adv"], true);
+        this._render();
+        requestAnimationFrame(() => requestAnimationFrame(() => { const b = this.shadowRoot.querySelector(".idblock"); if (!b) return; if (b.scrollIntoView) b.scrollIntoView({ block: "nearest", behavior: "smooth" }); b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 1400); }));
+        break;
+      case "idreview":
+        s.listMenu = false;
+        s.dialog = { type: "ident" };
+        this._render();
+        break;
+      case "iddismiss":
+        lsSet("iddis", this._identAll().map((x) => this._identDisKey(x)));
+        this._render();
+        break;
+      case "mergeoff":
+      case "mergeon": {
+        const ids = act === "mergeon" ? [id, s.sel].filter(Boolean) : [id];
+        for (const x of ids) await this._ws("devices/options", { device_id: x, merge: act === "mergeoff" ? "off" : null }).catch((err) => this._saveError(err));
+        await this._reloadDevices();
+        if (act === "mergeoff") this._toast("Separated: it stays its own device", { act: "mergeon", id });
+        else this._toast("Treated as the same device: one marker", false);
+        this._render();
+        break;
+      }
+      case "keepone": {
+        const other = id;
+        const keep = s.sel;
+        if (!this.work.positions[other]) break;
+        const weak = (x) => !x || x.net_client || !x.entity_count;
+        const kd = this.byId.get(keep), od = this.byId.get(other);
+        this._change(() => {
+          if (keep && this.work.positions[keep] && weak(kd) && !weak(od)) {
+            this.work.positions[other] = this.work.positions[keep];
+            delete this.work.positions[keep];
+          } else delete this.work.positions[other];
+        });
+        clearTimeout(this._saveT);
+        await this._flushSave();
+        await this._reloadDevices();
+        this._toast("One marker: the other entry is now part of it · Undo brings the second marker back", false);
+        this._render();
+        break;
+      }
       case "partown":
       case "partauto":
         await this._ws("devices/options", { device_id: id, part: act === "partown" ? "own" : null }).catch((err) => this._saveError(err));
@@ -8975,7 +15019,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const aid = el.dataset.id;
         if (s.shapeEdit === aid) { s.shapeEdit = null; this._render(); break; }
         s.shapeEdit = aid;
-        if (!(this.work.shapes || {})[aid]) this._change(() => { this.work.shapes = { ...(this.work.shapes || {}), [aid]: this._shapeRect(aid) }; });
+        if (!(this.work.shapes || {})[aid]) this._change(() => { if (!this._rdPropose(aid)) this.work.shapes = { ...(this.work.shapes || {}), [aid]: this._shapeRect(aid) }; });
         else this._render();
         break;
       }
@@ -8983,91 +15027,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (s.shapeEdit) this._change(() => (this.work.shapes[s.shapeEdit] = this._shapeRect(s.shapeEdit)));
         break;
       case "shapedel":
-        if (s.shapeEdit) {
-          const aid = s.shapeEdit;
-          s.shapeEdit = null;
-          this._change(() => delete this.work.shapes[aid]);
-        }
+        if (s.shapeEdit) this._shapeOff(s.shapeEdit);
         break;
-      case "shconn": {
-        const open = el.getAttribute("aria-expanded") !== "true";
-        s.shConn = open;
-        lsSet("shConn", open);
-        this._render();
-        break;
-      }
       case "shapedone":
-        s.shapeEdit = null;
-        lsSet("shConnSeen", true);
-        this._render();
+        this._shapeDone();
         break;
       case "phusesopen":
         s.phUses = s.phUses === el.dataset.id ? null : el.dataset.id;
         this._render();
         break;
-      case "openroll": {
-        const pos = this.work.positions[el.dataset.key];
-        if (pos && pos.opening) this._change(() => (pos.opening.roll = el.dataset.roll));
-        break;
-      }
-      case "openas": {
-        const pos = this.work.positions[s.sel];
-        if (pos) this._change(() => (pos.as = el.dataset.as));
-        break;
-      }
-      case "opendraw": {
-        const pos = this.work.positions[s.sel];
-        if (!pos) break;
-        const W = this._realW();
-        const half = W ? (0.5 / W) * 100 : 3;
-        const c = (v) => Math.round(Math.min(100, Math.max(0, v)) * 1000) / 1000;
-        this._change(() => (pos.opening = { x1: c(pos.x - half), y1: c(pos.y), x2: c(pos.x + half), y2: c(pos.y) }));
-        break;
-      }
-      case "openswap": {
-        const g = this._openGeo(s.sel);
-        if (!g) break;
-        if (g.kind === "own") {
-          const pos = this.work.positions[s.sel];
-          this._change(() => (pos.opening.swap ? delete pos.opening.swap : (pos.opening.swap = true)));
-        } else if (g.kind === "link") {
-          const pos = this.work.positions[s.sel];
-          this._change(() => (pos.opening.side = (pos.opening.side || 1) === 1 ? -1 : 1));
-        } else {
-          const bp = this.work.positions[g.base];
-          this._change(() => (bp.opening.swap ? delete bp.opening.swap : (bp.opening.swap = true)));
-        }
-        break;
-      }
-      case "openmerge": {
-        const g = this._openGeo(s.sel);
-        const pos = this.work.positions[s.sel];
-        if (!g || !pos || g.kind === "own") break;
-        this._change(() => {
-          const side = pos.opening && pos.opening.side === -1 ? -1 : 1;
-          pos.opening = { link: g.base, side };
-          if (!g.merged) pos.opening.merge = true;
-        });
-        break;
-      }
-      case "openownbar": {
-        const g = this._openGeo(s.sel);
-        const pos = this.work.positions[s.sel];
-        if (!g || !pos) break;
-        const W = (this._vpW || 800) * (s.z || 1), H = (this._vpH || 500) * (s.z || 1);
-        const o = g.geo;
-        const dx = ((o.x2 - o.x1) * W) / 100, dy = ((o.y2 - o.y1) * H) / 100;
-        const L = Math.hypot(dx, dy) || 1;
-        const ox = ((-dy / L) * 14 * (g.side || 1) * 100) / W, oy = ((dx / L) * 14 * (g.side || 1) * 100) / H;
-        const c = (v) => Math.round(Math.min(100, Math.max(0, v)) * 1000) / 1000;
-        this._change(() => (pos.opening = { x1: c(o.x1 + ox), y1: c(o.y1 + oy), x2: c(o.x2 + ox), y2: c(o.y2 + oy) }));
-        break;
-      }
-      case "opendel": {
-        const pos = this.work.positions[s.sel];
-        if (pos) this._change(() => delete pos.opening);
-        break;
-      }
       case "airtype": {
         const pos = this.work.positions[s.sel];
         if (!pos) break;
@@ -9091,6 +15059,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         if (pos && pos.light) this._change(() => delete pos.light.color);
         break;
       }
+      case "lightback": {
+        const pos = this.work.positions[el.dataset.id];
+        if (pos && pos.light) this._change(() => { delete pos.light.cx; delete pos.light.cy; });
+        this._render();
+        break;
+      }
       case "splitopen":
         s.splitOpen = s.sel;
         this._render();
@@ -9100,18 +15074,62 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.placing = null;
         this._render();
         break;
-      case "splitdel": {
-        const key = el.dataset.id;
-        const of = this.work.positions[key] && this.work.positions[key].of;
-        this._change(() => delete this.work.positions[key]);
-        const it = this.byId.get(key);
-        if (it && it.split) { this.byId.delete(key); this.devices = this.devices.filter((x) => x !== it); }
-        if (s.sel === key) s.sel = of || null;
-        this._toast("Shown with the device again: it is at the device's spot");
+      case "splitdel":
+        this._toast(this._partsOff([el.dataset.id]) ? "Unsplit: one marker again, with its light" : "Removed from the plan: it stays a part and can be placed again");
+        this._render();
+        break;
+      case "partoff": {
+        const key = id;
+        const part = this.byId.get(key);
+        const of = (this.work.positions[key] || {}).of;
+        const ctl = this.byId.get(of);
+        const one = this._oneToOne(of);
+        if (!el.dataset.ok) {
+          s.dialog = one
+            ? { type: "confirm", act: "partoff", id: key, title: `Unsplit ${ctl ? ctl.name : "this device"}?`, html: `${nm(part ? part.name : "The part")} merges with ${nm(ctl ? ctl.name : "its device")}, as one marker. Nothing changes in Home Assistant.`, ok: "Unsplit" }
+            : { type: "confirm", act: "partoff", id: key, title: `Remove ${part ? part.name : "this part"} from the plan?`, html: `Goes back to ${nm(ctl ? ctl.name : "its device")}'s list of parts, ready to place again. Nothing changes in Home Assistant.`, ok: "Remove from the plan" };
+          this._render();
+          break;
+        }
+        s.dialog = null;
+        this._toast(this._partsOff([key]) ? `Unsplit: ${ctl ? ctl.name : "the device"} is one marker again, with its light` : `${part ? part.name : "The part"} removed from the plan: it stays a part`);
+        this._render();
+        break;
+      }
+      case "partssel":
+        s.partsSel = s.partsSel && s.partsSel.ctrl === (id || s.sel) ? null : { ctrl: id || s.sel, keys: [] };
+        this._render();
+        break;
+      case "partspick": {
+        const P = s.partsSel;
+        if (P) P.keys = P.keys.includes(id) ? P.keys.filter((k) => k !== id) : [...P.keys, id];
+        this._render();
+        break;
+      }
+      case "partspickall":
+      case "partspicknone":
+        if (s.partsSel) s.partsSel.keys = act === "partspickall" ? this._splitSpots(s.partsSel.ctrl) : [];
+        this._render();
+        break;
+      case "partsoffsel": {
+        const P = s.partsSel;
+        const ctl = P && this.byId.get(P.ctrl);
+        if (!P || !P.keys.length) break;
+        const n = P.keys.length, all = n === this._splitSpots(P.ctrl).length && n > 1;
+        if (!el.dataset.ok) {
+          s.dialog = { type: "confirm", act: "partsoffsel", title: `Remove ${all ? `all ${n}` : n} part${n === 1 ? "" : "s"} of ${ctl ? ctl.name : "the controller"} from the plan?`, text: `${n === 1 ? "It stays a part" : "They stay parts"} of it and can be placed again. Nothing changes in Home Assistant.`, ok: n === 1 ? "Remove part" : "Remove parts" };
+          this._render();
+          break;
+        }
+        s.dialog = null;
+        this._partsOff(P.keys);
+        s.partsSel = null;
+        this._toast(`${n} part${n === 1 ? "" : "s"} removed from the plan · they stay parts`);
+        this._render();
         break;
       }
       case "boxadd":
-        s.placingBox = s.sel;
+        s.placingBox = el.dataset.id || s.sel;
         s.placing = null;
         this._render();
         break;
@@ -9120,9 +15138,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "boxdel": {
-        const sel = s.sel;
-        this._change(() => delete this.work.positions[sel].box);
-        this._toast("Box / radio spot removed");
+        const id = el.dataset.id || s.sel;
+        this._change(() => delete this.work.positions[id].box);
+        this._toast(this._bondOf(id) ? "Back on the bond's marker" : "Box / radio spot removed");
         break;
       }
       case "skipint": {
@@ -9138,12 +15156,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       case "clearf":
         this._fresh = null;
-        Object.assign(s, { conn: [], type: [], newOnly: false, pop: null, roomOnly: null });
+        Object.assign(s, { conn: [], type: [], newOnly: false, goneOnly: false, pop: null, roomOnly: null });
         this._render();
         break;
       case "clearall":
         this._fresh = null;
-        Object.assign(s, { conn: [], type: [], newOnly: false, q: "", pop: null, roomOnly: null, allFloors: false });
+        Object.assign(s, { conn: [], type: [], newOnly: false, goneOnly: false, q: "", pop: null, roomOnly: null, allFloors: false });
         this._render();
         break;
       case "view": {
@@ -9166,6 +15184,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       case "newx":
         s.newOnly = false;
+        this._render();
+        break;
+      case "showgone":
+        s.status = ["placed", "approx"];
+        s.viewBy[s.planId] = s.status;
+        Object.assign(s, { goneOnly: true, pop: null, roomOnly: null });
+        this._render();
+        break;
+      case "gonex":
+        s.goneOnly = false;
         this._render();
         break;
       case "qx":
@@ -9191,6 +15219,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "group": {
         const key = el.dataset.key;
         s.collapsed[key] = el.dataset.open === "1";
+        if (/^dw[ro]:/.test(key) && el.dataset.open !== "1" && key.slice(4) !== "-" && key !== "dwr:skip") s.dwFocRoom = key.slice(4);
         this._render();
         break;
       }
@@ -9222,7 +15251,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       }
       case "pickroom":
-        Object.assign(s, { placingRoom: id, placing: null });
+        Object.assign(s, { placingRoom: id, placing: null, shapeEdit: null, roomHl: null, hover: null });
         this._render();
         break;
       case "ignore": {
@@ -9245,25 +15274,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         });
         break;
       case "unpin":
-        if (!el.dataset.ok) {
-          s.rmenu = null;
-          s.dialog = { type: "confirm", act: "unpin", id, title: `Take ${this._areaName(id)}'s pin off the plan?`, text: "Its name leaves the plan; its devices and its shape stay. Drag the room back any time.", ok: "Take the pin off" };
-          this._render();
-          break;
-        }
-        s.dialog = null;
-        this._change(() => delete this.work.anchors[id]);
+        this._roomOff(id);
         break;
       case "rshapedel":
-        if (!el.dataset.ok) {
-          s.rmenu = null;
-          s.dialog = { type: "confirm", act: "rshapedel", id, title: `Remove ${this._areaName(id)}'s shape?`, text: "Light is no longer kept inside the room and devices are auto-placed near its pin. Undo brings the shape back.", ok: "Remove the shape" };
-          this._render();
-          break;
-        }
-        s.dialog = null;
-        if (s.shapeEdit === id) s.shapeEdit = null;
-        this._change(() => delete this.work.shapes[id]);
+        s.rmenu = null;
+        this._shapeOff(id);
         break;
       case "roomhl":
         s.roomHl = s.roomHl === id ? null : id;
@@ -9421,22 +15436,270 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       case "iall": {
         const on = el.dataset.v === "1";
-        this._setOpen(["pos", "show", "light", "air", "open", "looks", "mobile", "adv", "bond", "ph"], on);
+        this._setOpen([...((this._isecSeen && this._isecSeen.get(this._isecItem())) || new Map()).keys()], on);
         this._render();
         break;
       }
+      case "whatopen":
+        s.whatOpen = s.whatOpen === id ? null : id;
+        this._render();
+        break;
+      case "inroom":
+        s.inspRoom = s.inspRoom && s.inspRoom.sel === s.sel && s.inspRoom.aid === id ? null : { sel: s.sel, aid: id };
+        this._render();
+        break;
+      case "kidsopen":
+        s.kidsOpen = s.kidsOpen === s.sel ? null : s.sel;
+        this._render();
+        break;
+      case "dwview":
+        s.dwViewBy = { ...(s.dwViewBy || {}), [s.planId]: el.dataset.v };
+        this._render();
+        break;
+      case "dwgorooms":
+        this._setTool("rooms");
+        break;
+      case "dwrev":
+        s.dwRev = !s.dwRev;
+        this._render();
+        break;
+      case "dwdev": {
+        const row = this._dwDevices().find((x) => x.key === id);
+        if (row && row.on) {
+          s.sel = `op:${row.on}`;
+          s.dwDev = null;
+        } else s.dwDev = s.dwDev === id ? null : id;
+        this._render();
+        break;
+      }
+      case "dwsel":
+        s.sel = `op:${id}`;
+        s.dwNew = null;
+        this._render();
+        break;
+      case "dwchip":
+      case "dwplus": {
+        const opId = act === "dwplus" ? String(s.sel || "").slice(3) : el.dataset.op;
+        const row0 = this._dwRow(id);
+        const dv0 = row0 && (row0.d || row0.of);
+        if (dv0 && this.skipped.has(dv0.id)) await this._setSkipped([dv0.id], false);
+        const from = row0 && row0.on && row0.on !== opId ? this._dwName(this._dwGet(row0.on)) : "";
+        let nid = null;
+        this._change(() => {
+          nid = this._dwConnect(opId, [id]);
+          if (nid) s.sel = `op:${nid}`;
+        });
+        if (nid) this._scrollOpts = "top";
+        if (act !== "dwplus") s.dwDev = null;
+        s.dwHl = null;
+        this._dwToastAssigned(nid, [id], from);
+        break;
+      }
+      case "dwkeepop": {
+        const opId = el.dataset.op, gs = this._dwSugg().filter((q) => q.op.id === opId);
+        if (s.dwDraft && s.dwDraft.op0 === opId) s.dwDraft = null;
+        this._change(() => {
+          const sk = this._dwSkip();
+          for (const g of gs) for (const k of g.keys) {
+            if (g.why === "bar") { if (!sk.bars.includes(k)) sk.bars.push(k); } else if (!sk.sug.includes(`${k}>${opId}`)) sk.sug.push(`${k}>${opId}`);
+          }
+        });
+        s.dwHl = null;
+        this._toast(gs.some((g) => g.why === "bar") ? "Kept as is. Your bars show on your dashboard as before" : "Dismissed. DF won't suggest these again");
+        break;
+      }
+      case "dwaddfor":
+        Object.assign(s, { dwAdd: id, dwNew: null, sel: null, dwDev: null });
+        this._render();
+        break;
+      case "dwskip":
+        this._change(() => {
+          const sk = this._dwSkip();
+          if (!sk.devs.includes(id)) sk.devs.push(id);
+        });
+        if (s.dwDev === id) s.dwDev = null;
+        this._toast("Moved to Not on an opening, at the end of the list");
+        break;
+      case "dwunskip":
+        this._change(() => {
+          const sk = this._dwSkip();
+          sk.devs = sk.devs.filter((k) => k !== id);
+        });
+        break;
+      case "dwkind":
+      case "dwkindq": {
+        const sug = act === "dwkind" && el.closest("[data-dwsug]") && s.dwDraft;
+        if (sug) {
+          if (DW_ICON[el.dataset.k]) Object.assign(s.dwDraft.o, { k: el.dataset.k });
+          this._dwFill(s.dwDraft.o);
+          this._render();
+          break;
+        }
+        const oid = act === "dwkindq" ? el.dataset.op : sug ? this._dwOpEl(el) : String(s.sel || "").slice(3), k = el.dataset.k;
+        if (!DW_ICON[k]) break;
+        this._change(() => {
+          const nid = this._dwKeep(oid);
+          if (nid) {
+            Object.assign(this._dwStore()[nid], { k, kc: 2 });
+            this._dwFill(this._dwStore()[nid]);
+          }
+        });
+        if (act === "dwkindq") {
+          s.toast = null;
+          this._renderToast();
+        } else this._setOpen(["dwkind"], true);
+        break;
+      }
+      case "dwset":
+        this._dwEdit(el.dataset.f, el.dataset.v, null, el.closest("[data-dwsug]") ? this._dwOpEl(el) : null);
+        break;
+      case "dwmv":
+        this._dwMv(this._dwOpEl(el), id, el.dataset.v);
+        break;
+      case "dwswapg":
+        this._dwSwapG(this._dwOpEl(el), el.dataset.v);
+        break;
+      case "dwgoop":
+        this._setTool("doors");
+        s.sel = `op:${id}`;
+        this._render();
+        break;
+      case "dwsugopen":
+        this._dwSugOpen(el.dataset.op);
+        break;
+      case "dwupone": {
+        const opId = el.dataset.op, nm = this._dwName(this._dwGet(opId) || {});
+        const r = this._dwUpgrade(opId);
+        s.dwHl = null;
+        if (!this._dwSugg().length) s.dwRev = false;
+        if (r) this._toast(`${nm} upgraded`, true);
+        else this._render();
+        break;
+      }
+      case "dwrmbars": {
+        const opId = el.dataset.op;
+        if (s.dwDraft && s.dwDraft.op0 === opId) s.dwDraft = null;
+        this._change(() => this._dwRmBars(opId));
+        s.dwHl = null;
+        this._toast("Bars removed", true);
+        break;
+      }
+      case "dwupgo":
+        s.dialog = null;
+        if (s.tool !== "doors") this._setTool("doors");
+        s.dwRev = true;
+        if (s.nbOff) delete s.nbOff.dwsug;
+        this._render();
+        break;
+      case "dwupghelp":
+        s.dialog = { type: "dwupg" };
+        this._render();
+        break;
+      case "dwassign": {
+        const wasBar = !!s.dwDraft && String(s.dwDraft.op0).startsWith("u:"), r = this._dwSugAssign();
+        s.dwHl = null;
+        if (!this._dwSugg().length) s.dwRev = false;
+        if (r && wasBar) this._toast(`${this._dwName(this._dwGet(r[0]) || {})} upgraded`, true);
+        else if (r) this._dwToastAssigned(r[0], r[1]);
+        break;
+      }
+      case "dwprev":
+        s.dwPrev = { id: String(s.sel || "").slice(3), v: el.dataset.v };
+        this._render();
+        break;
+      case "dwren":
+        s.dwRename = String(s.sel || "").slice(3);
+        this._render();
+        setTimeout(() => {
+          const inp = this.shadowRoot.getElementById("dwrenin");
+          if (inp) { inp.focus(); inp.select(); }
+        }, 60);
+        break;
+      case "dwrenok":
+        this._dwRenameSave((this.shadowRoot.getElementById("dwrenin") || {}).value);
+        break;
+      case "dwsnap": {
+        const id0 = String(s.sel || "").slice(3);
+        let ok = false;
+        this._change(() => {
+          const id = this._dwKeep(id0), o = id && this._dwStore()[id];
+          if (!o) return;
+          ok = this._dwSnap(o, 6);
+          if (ok) Object.assign(o, { mv: 1 }, this._dwRooms(o, this._dwDevRoom(o)));
+          this._dwSync(id, true);
+          s.sel = `op:${id}`;
+        });
+        if (!ok) this._toast("No wall close enough. Drag it nearer to its wall first.", false);
+        break;
+      }
+      case "dwinfo": {
+        const row = this._dwRow(id);
+        if (row) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: row.ent.eid }, bubbles: true, composed: true }));
+        break;
+      }
+      case "dwother":
+        s.dwOther = !s.dwOther;
+        s.dwQ = "";
+        this._render();
+        break;
+      case "dwdetach": {
+        const oid = String(s.sel || "").slice(3);
+        this._change(() => this._dwDetach(oid, el.dataset.e));
+        this._toast("Unassigned. The device stays where it is");
+        break;
+      }
+      case "dwremove": {
+        const oid = String(s.sel || "").slice(3);
+        const o = this._dwGet(oid);
+        if (!o) break;
+        this._change(() => {
+          this._dwRemove(oid);
+          s.sel = null;
+        });
+        this._toast(`${this._dwName(o)} removed`);
+        break;
+      }
+      case "dwadd":
+        Object.assign(s, { dwAdd: true, dwNew: null, sel: null, dwDev: null });
+        this._render();
+        break;
+      case "dwaddcancel":
+        s.dwAdd = false;
+        this._render();
+        break;
+      case "dwnewkind":
+        if (s.dwNew && DW_ICON[el.dataset.k]) {
+          s.dwNew.k = el.dataset.k;
+          this._render();
+        }
+        break;
+      case "dwnewcancel":
+        s.dwNew = null;
+        this._render();
+        break;
+      case "dwnewok":
+        this._dwCreate();
+        break;
+      case "reshapeabout":
+        s.dialog = { type: "reshape" };
+        this._render();
+        break;
+      case "partsall": {
+        const d = this.byId.get(s.sel);
+        if (d) this._placeAllParts(d);
+        this._render();
+        break;
+      }
+      case "partsall2":
+        s.partsAll = s.partsAll === id ? null : id;
+        this._render();
+        break;
       case "desel":
         this._fromRow = s.sel;
         s.sel = null;
         s.placing = null;
         this._render();
         break;
-      case "unbond": {
-        const sel = s.sel;
-        this._change(() => this._unbond(sel));
-        this._toast("Unbonded: it has its own marker again");
-        break;
-      }
       case "bondsugg": {
         const ids = String(el.dataset.ids || "").split(",").filter((x) => this.byId.get(x));
         const lead = s.sel;
@@ -9461,7 +15724,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const b = this._bondOf(id);
         const d = this.byId.get(id);
         if (!el.dataset.ok) {
-          s.dialog = { type: "confirm", act: "bout", id, title: `Take ${d ? d.name : "this device"} out?`, text: "It gets its own marker at the same spot. The other devices stay bonded.", ok: "Take out" };
+          const rest = b ? b[1].length - 1 : 0;
+          s.dialog = { type: "confirm", act: "bout", id, title: `Take ${d ? d.name : "this device"} out of the bond?`, text: `It keeps its own marker at the same spot. ${rest > 1 ? `The other ${rest} devices stay bonded.` : "The bond ends: the other device keeps its own marker too."}`, ok: "Take out" };
           this._render();
           break;
         }
@@ -9495,6 +15759,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.dialog = { type: "bondask", a: s.sel, b: id };
         this._render();
         break;
+      case "bondsame":
       case "bondyes": {
         const dl = s.dialog;
         s.dialog = null;
@@ -9504,11 +15769,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._change(() => {
           for (const m of ids) this._bond(m, target);
         });
+        const tb = this._bondOf(target);
+        if (act === "bondsame" && tb) this._change(() => { this.work.bond_meta = { ...(this.work.bond_meta || {}), [tb[0]]: { ...((this.work.bond_meta || {})[tb[0]] || {}), same_device: "1" } }; });
         s.sel = this._bondLeader(target);
         s.memberView = null;
         const n = ((this._bondOf(target) || [null, []])[1]).length;
         this._render();
-        this._toast(`Bonded: ${n} together · one device on the card`);
+        this._toast(act === "bondsame" ? "Same device: one marker on the card" : `Bonded: ${n} together · one device on the card`);
         break;
       }
       case "bondno":
@@ -9560,8 +15827,17 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "applas": {
         const pos = this.work.positions[this._bondLeader(s.sel)];
         if (pos) this._change(() => {
-          pos.as = el.dataset.as;
-          if (el.dataset.as === "none_appl" && pos.light && ["drum", "line"].includes(pos.light.type)) delete pos.light;
+          const off = el.dataset.as === "none_appl";
+          if (off && pos.light && ["drum", "line"].includes(pos.light.type)) delete pos.light;
+          const keep = { as: pos.as, light: pos.light };
+          delete pos.as;
+          delete pos.light;
+          const natural = this._applType(s.sel);
+          if (keep.as !== undefined) pos.as = keep.as;
+          if (keep.light !== undefined) pos.light = keep.light;
+          if (off && !["washer", "dryer", "dishwasher"].includes(natural)) {
+            if (["washer", "dryer", "dishwasher", "none_appl"].includes(pos.as)) delete pos.as;
+          } else pos.as = el.dataset.as;
         });
         break;
       }
@@ -9692,6 +15968,28 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       }
+      case "autoshape": {
+        if (!this._rdNow()) {
+          this._change(() => {
+            const Rd = this._rdState(), sh0 = this.work.shapes || {};
+            Rd.none = this._rdIds().filter((k) => !sh0[k]);
+            Rd.sig = this._rdSig();
+          });
+          this._toast("This plan's picture can't be read here: draw the shapes by hand (Draw shape in the list)", false);
+          break;
+        }
+        let n = 0;
+        this._change(() => (n = this._rdPropose()));
+        s.shaped = { plan: s.planId, n, none: this._rdStand().none, top: this._undo[this._undo.length - 1] };
+        if (!s.qgOpen || s.qgMin) s.qgDot = true;
+        this._render();
+        break;
+      }
+      case "autoundo":
+        this._undoAct();
+        s.shaped = null;
+        this._render();
+        break;
       case "glueundo":
         this._undoAct();
         s.glued = 0;
@@ -9701,6 +15999,18 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.glued = 0;
         this._render();
         break;
+      case "glueleave": {
+        const go = (s.dialog && s.dialog.go) || {};
+        s.dialog = null;
+        if (el.dataset.v === "undo") this._undoAct();
+        s.glued = 0;
+        if (go.plan) {
+          this._openPlan(go.plan);
+          this._render();
+        } else if (go.tool) this._setTool(go.tool);
+        else this._render();
+        break;
+      }
       case "zhabond": {
         const d = this.byId.get(s.sel);
         const mem = this._zhaGroupsOf(d) || [];
@@ -9733,31 +16043,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "remove": {
         const d = this.byId.get(s.sel);
         const sel = s.sel;
-        const wb = this._bondOf(sel);
-        if (wb && s.memberView !== sel) {
-          if (!el.dataset.ok) {
-            s.dialog = { type: "confirm", act: "remove", title: `Remove ${this._bondName(wb)} from the plan?`, text: `All ${wb[1].length} devices leave the plan; they stay in the device list and in Home Assistant.`, ok: "Remove from plan" };
-            this._render();
-            break;
-          }
-          s.dialog = null;
+        if (this._boxHeld(d)) this._removeWithParts(sel);
+        else
           this._change(() => {
-            for (const m of wb[1]) delete this.work.positions[m];
-            delete this.work.bonds[wb[0]];
+            this._unbond(sel);
+            delete this.work.positions[sel];
           });
-          s.sel = null;
-          this._render();
-          this._toast(`${this._bondName(wb)} taken off the plan`);
-          break;
-        }
-        this._change(() => {
-          for (const k of this._splitSpots(sel)) delete this.work.positions[k];
-          this._unbond(sel);
-          delete this.work.positions[sel];
-        });
         s.sel = d ? sel : null;
         this._render();
-        this._toast(`${d ? d.name : "Removed device"} taken off the plan`);
+        this._toast(`${d ? d.name : "Device"} removed from the plan`);
         break;
       }
       case "skipone": {
@@ -9910,11 +16204,24 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return pos ? { x: pos.x, y: pos.y } : null;
   },
 
+  _adoptSamePos() {
+    if (!this.work) return;
+    for (const d of this.devices || []) {
+      const from = d.adopt_pos;
+      if (from && this.work.positions[from] && !this.work.positions[d.id]) {
+        this.work.positions[d.id] = this.work.positions[from];
+        delete this.work.positions[from];
+        this._scheduleSave();
+      }
+    }
+  },
+
   async _reloadDevices() {
     try {
       const [st, dv] = await Promise.all([this._ws("state"), this._ws("devices")]);
       this._applyState(st);
       this._applyDevices(dv);
+      this._ruleSkipNew();
       const plan = this._plan();
       if (plan && this.work) {
         for (const [child, parent] of Object.entries(this.partOf)) {
@@ -9924,6 +16231,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
             this._scheduleSave();
           }
         }
+        this._adoptSamePos();
       }
     } catch (err) {
       this._saveError(err);
@@ -10019,6 +16327,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _openTab(path) {
+    if (dfInApp() && String(path).startsWith("/")) return this._navigate(path);
     const w = window.open(path, "_blank");
     if (w) w.opener = null;
     else this._navigate(path);
@@ -10045,11 +16354,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _placeAt(id, p, approx = false) {
     const d = this.byId.get(id);
+    const fresh = !this.work.positions[id];
     if (!approx) {
       (this._fresh || (this._fresh = new Set())).add(id);
       (this._placedNow || (this._placedNow = new Set())).add(id);
     }
     this._moveTo(id, Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000, approx);
+    if (fresh && d && d.mount === "wall") {
+      const w = this._wallSpot(id);
+      if (w) this._moveTo(id, w.x, w.y, approx);
+    }
     if (d) this._markSeen([id]);
   },
 
@@ -10104,7 +16418,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _roomPoly(aid) {
     const poly = (this.work.shapes || {})[aid];
-    return Array.isArray(poly) && poly.length >= 3 ? poly : null;
+    return Array.isArray(poly) && poly.length >= 3 ? dfFlatShape(poly, this._ratio()) : null;
   },
 
   _freeSpots(aid, want) {
@@ -10123,7 +16437,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return c;
     };
     const own = this._roomPoly(aid);
-    const others = Object.entries(this.work.shapes || {}).filter(([k, p]) => k !== aid && Array.isArray(p) && p.length >= 3).map(([, p]) => p);
+    const others = Object.entries(this.work.shapes || {}).filter(([k, p]) => k !== aid && Array.isArray(p) && p.length >= 3).map(([, p]) => dfFlatShape(p, ratio));
     const pins = Object.entries(this.work.anchors || {}).filter(([k, p]) => k !== aid && p && Number.isFinite(p.x)).map(([, p]) => U(p));
     const a = U(anchor);
     const okAt = (u, v, m) => {
@@ -10241,10 +16555,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 Object.assign(DeviceFloorplanPanel.prototype, {
 
   _onDown(e) {
-    const grip = e.target.closest && e.target.closest("[data-shgrip]");
+    if (this.s.itip && !(e.target.closest && e.target.closest(".ipop, .itip"))) return;
+    if (e.target.closest && e.target.closest(".pinx")) return;
+    const grip = e.target.closest && !e.target.closest("button") && e.target.closest("[data-shgrip]");
     if (grip) {
-      const box = grip.closest(".shbox");
-      this._gesture = { kind: "shbox", start: { x: e.clientX, y: e.clientY }, x0: box.offsetLeft, y0: box.offsetTop, el: box, moved: false };
+      const box = grip.closest(".shbox"), br = box.getBoundingClientRect();
+      this._gesture = { kind: "shbox", start: { x: e.clientX, y: e.clientY }, x0: br.left - this._qgShift(box), y0: br.top, el: box, moved: false };
       e.preventDefault();
       return;
     }
@@ -10278,57 +16594,74 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const phm = !modal && e.target.closest("[data-ph]");
     const lhd = !modal && e.target.closest("[data-lh]");
     const start = { x: e.clientX, y: e.clientY };
+    const dwv = s.tool === "doors" && e.target.closest("[data-dwdiv]");
+    if (dwv) {
+      e.preventDefault();
+      this._gesture = { kind: "dwdiv", i: Number(dwv.dataset.dwdiv), id: String(s.sel || "").slice(3), start, moved: false, snap: this._snap() };
+      try { this._vp.setPointerCapture(e.pointerId); } catch (_e) {  }
+      return;
+    }
+    const dwe = s.tool === "doors" && e.target.closest("[data-dwend]");
+    if (dwe) {
+      e.preventDefault();
+      this._dwEndStart(dwe.dataset.dwend, start);
+      try { this._vp.setPointerCapture(e.pointerId); } catch (_e) {  }
+      return;
+    }
+    if (s.tool === "doors" && s.dwAdd && !e.target.closest("button,input,select")) {
+      e.preventDefault();
+      this._pointers.delete(e.pointerId);
+      this._dwPropose(this._pt(e), typeof s.dwAdd === "string" ? s.dwAdd : null);
+      return;
+    }
+    const opl = s.tool === "doors" && !mk && e.target.closest("[data-op]");
+    if (opl) {
+      e.preventDefault();
+      const isNew = opl.dataset.op === "__new" && s.dwNew, dft = !!s.dwDraft && opl.dataset.op === s.dwDraft.op;
+      if (dft) {
+        const o = s.dwDraft.o;
+        this._gesture = { kind: "dwmove", id: "__draft", p0: this._pt(e), geo: { x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 }, start, moved: false, snap: this._snap() };
+        try { this._vp.setPointerCapture(e.pointerId); } catch (_e) {  }
+        return;
+      }
+      if (!isNew) {
+        s.sel = `op:${opl.dataset.op}`;
+        s.dwNew = null;
+      }
+      s.dwDev = null;
+      const o = isNew ? s.dwNew : this._dwGet(opl.dataset.op);
+      if (o) this._gesture = { kind: "dwmove", id: isNew ? null : opl.dataset.op, p0: this._pt(e), geo: { x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 }, start, moved: false, snap: this._snap() };
+      try { this._vp.setPointerCapture(e.pointerId); } catch (_e) {  }
+      this._render();
+      return;
+    }
     const shc = e.target.closest("[data-shc]");
     const shp = e.target.closest("[data-shp]");
     const she = e.target.closest("[data-she]");
-    if (she && !shc && !shp && s.shapeEdit && (this.work.shapes || {})[s.shapeEdit]) {
+    if (she && !shc && !shp && s.tool === "rooms" && s.shapeEdit && (this.work.shapes || {})[s.shapeEdit]) {
       e.preventDefault();
       const i = Number(she.dataset.she);
       this._gesture = { kind: "she", i, start, p0: this._pt(e), orig: clone(this.work.shapes[s.shapeEdit]), moved: false, snap: this._snap() };
       return;
     }
-    if ((shc || shp) && s.shapeEdit) {
+    if (shp && s.tool === "rooms" && s.shapeEdit) {
       e.preventDefault();
-      const pts = this.work.shapes[s.shapeEdit];
-      const snap = this._snap();
-      let i = shc ? Number(shc.dataset.shc) : Number(shp.dataset.shp) + 1;
-      if (shp) {
-        const a = pts[i - 1];
-        const b = pts[i % pts.length];
-        pts.splice(i, 0, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, ...(a[2] ? [1] : [])]);
-      }
-      this._gesture = { kind: "shc", i, start, moved: !!shp, snap };
-      if (shp) this._render();
+      this._gesture = { kind: "shbend", i: Number(shp.dataset.shp), start, moved: false, snap: this._snap() };
+      return;
+    }
+    if (shc && s.tool === "rooms" && s.shapeEdit) {
+      e.preventDefault();
+      this._gesture = { kind: "shc", i: Number(shc.dataset.shc), start, moved: false, snap: this._snap() };
       return;
     }
     if (!modal && s.tool === "rooms" && !mk && !cl && !pin && !phm && !e.target.closest("[data-shc],[data-shp],.shbox,button,input,select")) {
       const p = this._pt(e);
       const sh = this.work.shapes || {};
       const vis = s.layers.roomshapes !== false;
-      const hit = s.shapeEdit && sh[s.shapeEdit] && ptInPoly(p.x, p.y, sh[s.shapeEdit]) ? s.shapeEdit : vis ? Object.keys(sh).find((k) => ptInPoly(p.x, p.y, sh[k])) : null;
+      const hit = s.shapeEdit && sh[s.shapeEdit] && ptInPoly(p.x, p.y, sh[s.shapeEdit], this._ratio()) ? s.shapeEdit : vis ? Object.keys(sh).find((k) => ptInPoly(p.x, p.y, sh[k], this._ratio())) : null;
       if (hit) {
         e.preventDefault();
         this._gesture = { kind: "shmove", aid: hit, start, p0: p, orig: clone(sh[hit]), moved: false, snap: this._snap() };
-        try { this._vp.setPointerCapture(e.pointerId); } catch (_e) {  }
-        return;
-      }
-    }
-    if (!modal && s.tool === "place" && !mk && !cl && !pin && !phm && !lhd && !e.target.closest("[data-oh],[data-ah],[data-th],button,input,select")) {
-      const p = this._pt(e);
-      const W = (this._vpW || 800) * (s.z || 1), H = (this._vpH || 500) * (s.z || 1);
-      let best = null;
-      for (const [k, q] of Object.entries(this.work.positions)) {
-        const o = q.opening;
-        if (!o || o.x1 == null || !this._openingEnt(k)) continue;
-        const ax = (o.x1 * W) / 100, ay = (o.y1 * H) / 100, bx = (o.x2 * W) / 100, by = (o.y2 * H) / 100, px = (p.x * W) / 100, py = (p.y * H) / 100;
-        const L = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
-        const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L));
-        const d = Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)));
-        if (d < 9 && (!best || d < best.d)) best = { k, d };
-      }
-      if (best) {
-        e.preventDefault();
-        this._gesture = { kind: "obmove", id: best.k, start, p0: p, orig: { ...this.work.positions[best.k].opening }, moved: false, snap: this._snap() };
         try { this._vp.setPointerCapture(e.pointerId); } catch (_e) {  }
         return;
       }
@@ -10339,7 +16672,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     else if (pin) this._gesture = { kind: "pin", id: pin.dataset.pin, el: pin, start, moved: false, snap: this._snap() };
     else if (bx) this._gesture = { kind: "box", id: bx.dataset.box, el: bx, start, moved: false, snap: this._snap() };
     else if (!modal && e.target.closest("[data-ah]")) this._gesture = { kind: "ah", which: e.target.closest("[data-ah]").dataset.ah, id: this.s.sel, start, moved: false, snap: this._snap() };
-    else if (!modal && e.target.closest("[data-oh]")) this._gesture = { kind: "oh", which: e.target.closest("[data-oh]").dataset.oh, id: this.s.sel, start, moved: false, snap: this._snap() };
     else if (!modal && e.target.closest("[data-pich]")) this._gesture = { kind: "pich", which: e.target.closest("[data-pich]").dataset.pich, id: this._bodyId(this.s.sel), start, moved: false, snap: this._snap() };
     else if (!modal && e.target.closest("[data-th]")) this._gesture = { kind: "th", id: this._bodyId(this.s.sel), start, moved: false, snap: this._snap() };
     else if (lhd) this._gesture = { kind: "lh", which: lhd.dataset.lh, id: this._lightLead(this.s.sel), el: lhd, start, moved: false, snap: this._snap() };
@@ -10371,9 +16703,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const g = this._gesture;
     const inside = this._vp.contains(e.target) || (g && g.kind !== "bg");
     if (!g) {
-      if (!inside) return;
+      if (!inside) {
+        if (s.placingRoom) this._rdHide();
+        return;
+      }
       if ((s.placing || s.placingRoom || s.placingBox) && e.pointerType !== "touch") {
-        s.hover = this._pt(e);
+        s.hover = s.placingRoom && !EPTS[s.placingRoom] ? this._rdShow(this._pt(e), e.altKey, s.placingRoom) : this._pt(e);
         const gh = this.shadowRoot.getElementById("ghost");
         if (gh) {
           gh.dataset.x = s.hover.x;
@@ -10381,7 +16716,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           this._layout();
         } else this._renderOverlay();
       } else if (s.tool === "measure" && s.m1 && !s.m2) {
-        s.mh = this._snapPoint(s.m1, this._pt(e), e.shiftKey);
+        s.mh = this._snapPoint(s.m1, this._pt(e), e.altKey);
+        s.mAlt = e.altKey;
         this._renderOverlay();
       }
       return;
@@ -10392,7 +16728,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (g.kind === "rh") {
       const r = this.work.refs[g.i];
       const other = g.end === "a" ? { x: r.bx, y: r.by } : { x: r.ax, y: r.ay };
-      const p = this._snapPoint(other, this._pt(e), e.shiftKey);
+      const p = this._snapPoint(other, this._pt(e), e.altKey);
       if (g.end === "a") Object.assign(r, { ax: p.x, ay: p.y });
       else Object.assign(r, { bx: p.x, by: p.y });
       s.refSel = null;
@@ -10447,31 +16783,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._renderOverlay();
       return;
     }
-    if (g.kind === "oh") {
-      let p = this._pt(e);
-      const pos = this.work.positions[g.id];
-      if (!pos || !pos.opening) return;
-      const o = pos.opening;
-      const other = g.which === "1" ? [o.x2, o.y2] : [o.x1, o.y1];
-      if (!e.altKey) {
-        const R = this._ratio();
-        if (Math.abs(p.x - other[0]) < Math.abs(p.y - other[1]) / R) p = { x: other[0], y: p.y };
-        else p = { x: p.x, y: other[1] };
-      }
-      if (!e.altKey) {
-        const W = (this._vpW || 800) * (this.s.z || 1), H = (this._vpH || 500) * (this.s.z || 1);
-        const horiz = Math.abs(p.y - other[1]) < 1e-6;
-        for (const [k, q] of Object.entries(this.work.positions)) {
-          if (k === g.id || !q.opening || q.opening.x1 == null) continue;
-          for (const [ex, ey] of [[q.opening.x1, q.opening.y1], [q.opening.x2, q.opening.y2]]) {
-            if (horiz && Math.abs((ex - p.x) * W) / 100 < 10) p = { x: ex, y: p.y };
-            else if (!horiz && Math.abs((ey - p.y) * H) / 100 < 10) p = { x: p.x, y: ey };
-          }
-        }
-      }
-      const c = (v) => Math.round(Math.min(100, Math.max(0, v)) * 1000) / 1000;
-      if (g.which === "1") Object.assign(o, { x1: c(p.x), y1: c(p.y) });
-      else Object.assign(o, { x2: c(p.x), y2: c(p.y) });
+    if (g.kind === "dwend") {
+      g.alt = e.altKey;
+      this._dwEndMove(g, this._pt(e), e.altKey);
+      this._renderOverlay();
+      return;
+    }
+    if (g.kind === "dwmove") {
+      if (!g.moved && Math.hypot(e.clientX - g.start.x, e.clientY - g.start.y) < 4) return;
+      g.alt = e.altKey;
+      this._dwLineMove(g, this._pt(e), e.altKey);
+      this._renderOverlay();
+      return;
+    }
+    if (g.kind === "dwdiv") {
+      this._dwDivMove(g, this._pt(e));
       this._renderOverlay();
       return;
     }
@@ -10532,31 +16858,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return;
     }
     if (g.kind === "shbox") {
-      const x = g.x0 + e.clientX - g.start.x;
-      const y = g.y0 + e.clientY - g.start.y;
-      g.el.style.left = `${x}px`;
-      g.el.style.right = "auto";
-      g.el.style.top = `${y}px`;
-      s.shapeBox = { x, y };
+      s.qgBox = { x: g.x0 + e.clientX - g.start.x, y: g.y0 + e.clientY - g.start.y };
+      this._qgPlace();
       return;
     }
-    if (g.kind === "shmove" || g.kind === "obmove") {
+    if (g.kind === "shmove") {
       const p = this._pt(e);
       let dx = p.x - g.p0.x, dy = p.y - g.p0.y;
       const r3 = (v) => Math.round(v * 1000) / 1000;
-      if (g.kind === "shmove") {
-        const xs = g.orig.map((q) => q[0]), ys = g.orig.map((q) => q[1]);
-        dx = Math.max(-Math.min(...xs), Math.min(100 - Math.max(...xs), dx));
-        dy = Math.max(-Math.min(...ys), Math.min(100 - Math.max(...ys), dy));
-        this.work.shapes[g.aid] = g.orig.map((q) => [r3(q[0] + dx), r3(q[1] + dy), ...(q[2] ? [1] : [])]);
-        this._render();
-      } else {
-        const o = g.orig;
-        dx = Math.max(-Math.min(o.x1, o.x2), Math.min(100 - Math.max(o.x1, o.x2), dx));
-        dy = Math.max(-Math.min(o.y1, o.y2), Math.min(100 - Math.max(o.y1, o.y2), dy));
-        Object.assign(this.work.positions[g.id].opening, { x1: r3(o.x1 + dx), y1: r3(o.y1 + dy), x2: r3(o.x2 + dx), y2: r3(o.y2 + dy) });
-        this._renderOverlay();
-      }
+      const xs = g.orig.map((q) => q[0]), ys = g.orig.map((q) => q[1]);
+      dx = Math.max(-Math.min(...xs), Math.min(100 - Math.max(...xs), dx));
+      dy = Math.max(-Math.min(...ys), Math.min(100 - Math.max(...ys), dy));
+      this.work.shapes[g.aid] = g.orig.map((q) => [r3(q[0] + dx), r3(q[1] + dy), ...dfPtRest(q)]);
+      this._render();
       return;
     }
     if (g.kind === "she") {
@@ -10576,7 +16890,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const mx = (d * nx) / k;
       const my = d * ny;
       const r3 = (v) => Math.round(Math.min(100, Math.max(0, v)) * 1000) / 1000;
-      for (const j of [g.i, (g.i + 1) % n]) pts[j] = [r3(g.orig[j][0] + mx), r3(g.orig[j][1] + my), ...(g.orig[j][2] ? [1] : [])];
+      for (const j of [g.i, (g.i + 1) % n]) pts[j] = [r3(g.orig[j][0] + mx), r3(g.orig[j][1] + my), ...dfPtRest(g.orig[j])];
+      this._render();
+      return;
+    }
+    if (g.kind === "shbend") {
+      const pts = this.work.shapes[s.shapeEdit];
+      if (!pts || !g.moved) return;
+      const P = pts[g.i], Q = pts[(g.i + 1) % pts.length];
+      const R = this._ratio() || 1;
+      const p = this._pt(e);
+      const dx = Q[0] - P[0], dy = (Q[1] - P[1]) / R;
+      const c = Math.hypot(dx, dy) || 1;
+      const d = ((p.x - (P[0] + Q[0]) / 2) * -dy + ((p.y - (P[1] + Q[1]) / 2) / R) * dx) / c;
+      const px = (Math.abs(d) * (this._vpW || 800) * (this.s.z || 1)) / 100;
+      const b = px < 8 ? 0 : Math.max(-1, Math.min(1, d / (c / 2)));
+      pts[g.i] = [P[0], P[1], ...(b ? [P[2] ? 1 : 0, Math.round(b * 1000) / 1000] : P[2] ? [1] : [])];
+      this._shSnapped = !b;
       this._render();
       return;
     }
@@ -10584,7 +16914,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const pts = this.work.shapes[s.shapeEdit];
       if (!pts) return;
       const p = this._shapeSnap(pts, g.i, this._pt(e), e.altKey);
-      pts[g.i] = [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000, ...(pts[g.i][2] ? [1] : [])];
+      pts[g.i] = [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000, ...dfPtRest(pts[g.i])];
       this._render();
       return;
     }
@@ -10607,7 +16937,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       g.el.classList.remove("approx");
       this._layout();
     } else if (g.kind === "pin") {
-      const p = this._pt(e);
+      const p = EPTS[g.id] ? this._pt(e) : this._rdShow(this._pt(e), e.altKey, g.id);
+      g.el.style.opacity = ".45";
+      g.el.classList.add("drag");
       this.work.anchors[g.id] = { x: p.x, y: p.y };
       g.el.dataset.x = p.x;
       g.el.dataset.y = p.y;
@@ -10615,7 +16947,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     } else if (g.kind === "mh") {
       const p = this._pt(e);
       const other = g.which === "a" ? s.m2 : s.m1;
-      const sp = this._snapPoint(other, p, e.shiftKey);
+      const sp = this._snapPoint(other, p, e.altKey);
       if (g.which === "a") s.m1 = sp;
       else s.m2 = sp;
       this._renderOverlay();
@@ -10670,7 +17002,35 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return;
     }
     clearTimeout(this._bondT);
-    if (g.kind === "ah" || g.kind === "lh" || g.kind === "oh" || g.kind === "th" || g.kind === "pich") {
+    if (g.kind === "dwdiv") {
+      if (g.moved) {
+        this._pushUndo(g.snap);
+        this._scheduleSave();
+      }
+      this._render();
+      return;
+    }
+    if (g.kind === "dwend" || g.kind === "dwmove") {
+      if (g.id === "__draft") {
+        if (g.moved && s.dwDraft) s.dwDraft.mv = true;
+        this._render();
+        return;
+      }
+      if (g.moved && !s.dwNew) {
+        const st = this._dwStore()[g.id];
+        if (st) Object.assign(st, { mv: 1 }, this._dwRooms(st, this._dwDevRoom(st)));
+        this._dwSync(g.id, true);
+        this._pushUndo(g.snap);
+        this._scheduleSave();
+      } else if (g.kept && !g.moved) this._restore(clone(g.snap));
+      this._render();
+      return;
+    }
+    if (g.kind === "ah" || g.kind === "lh" || g.kind === "th" || g.kind === "pich") {
+      if (g.kind === "lh" && g.which === "c" && g.moved) {
+        const pos = this.work.positions[g.id], l = pos && pos.light;
+        if (l && Number.isFinite(l.cx) && this._lightAway(pos) < 18) { delete l.cx; delete l.cy; this._toast("The light is on its marker again: they move together"); }
+      }
       if (g.moved) {
         this._pushUndo(g.snap);
         this._scheduleSave();
@@ -10722,6 +17082,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     this._clearDrop();
     if ((g.kind === "mk" || g.kind === "pin") && g.moved && g.out) {
+      this._rdHide();
       this._dropHint(null);
       this._restore(clone(g.snap));
       if (g.side) {
@@ -10734,13 +17095,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           const d = this.byId.get(g.id);
           this._scheduleSave();
           this._render();
-          this._toast(`${d ? d.name : "Device"} removed from plan`);
+          this._toast(`${d ? d.name : "Device"} removed from the plan`);
         } else {
           delete this.work.anchors[g.id];
+          if (this.work.shapes) delete this.work.shapes[g.id];
+          if (s.shapeEdit === g.id) s.shapeEdit = null;
+          if (s.roomHl === g.id) s.roomHl = null;
           const a = this.areaById.get(g.id);
           this._scheduleSave();
           this._render();
-          this._toast(EPTS[g.id] ? `${EPTS[g.id][0]} taken off the plan` : `${a ? a.name : "Room"} pin taken off the plan`);
+          this._toast(EPTS[g.id] ? `${EPTS[g.id][0]} removed from the plan` : `${a ? a.name : "Room"} removed from the plan`);
         }
       } else this._render();
       return;
@@ -10762,17 +17126,28 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       return;
     }
-    if (g.kind === "shmove" || g.kind === "obmove") {
+    if (g.kind === "shmove") {
       if (g.moved) {
         this._pushUndo(g.snap);
         this._scheduleSave();
-      } else if (g.kind === "shmove") s.shapeEdit = g.aid;
-      else s.sel = g.id;
+      } else Object.assign(s, { shapeEdit: g.aid, roomHl: null });
       this._render();
       return;
     }
     if (g.kind === "shbox") return;
-    if (g.kind === "shc" || g.kind === "she") {
+    if (g.kind === "shbend" && !g.moved) {
+      const pts = this.work.shapes[s.shapeEdit];
+      if (!pts) return;
+      const P = pts[g.i], Q = pts[(g.i + 1) % pts.length];
+      const m = dfSideMid(P, Q, this._ratio());
+      this._pushUndo(g.snap);
+      pts[g.i] = [P[0], P[1], ...(P[2] ? [1] : [])];
+      pts.splice(g.i + 1, 0, [Math.round(m[0] * 1000) / 1000, Math.round(m[1] * 1000) / 1000, ...(P[2] ? [1] : [])]);
+      this._scheduleSave();
+      this._render();
+      return;
+    }
+    if (g.kind === "shc" || g.kind === "she" || g.kind === "shbend") {
       if (g.moved) {
         this._pushUndo(g.snap);
         this._scheduleSave();
@@ -10790,9 +17165,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return;
     }
     if (g.kind === "pin") {
+      this._rdHide();
+      if (g.el) g.el.style.opacity = "";
       if (g.moved) {
         this._pushUndo(g.snap);
+        this._rdPinned(g.id);
         this._scheduleSave();
+        this._render();
+      } else if (s.tool === "rooms" && !EPTS[g.id] && !s.shapeEdit) {
+        s.roomHl = s.roomHl === g.id ? null : g.id;
         this._render();
       }
       return;
@@ -10811,6 +17192,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (g.kind === "bg") {
       this._vp.classList.remove("panning");
       if (g.moved && s.z > 1) return;
+      if (!g.moved && s.tool === "rooms" && !s.placingRoom && !s.placingBox && (s.roomHl || s.shapeEdit)) {
+        this._shapeDone();
+        return;
+      }
       this._bgClick(e);
     }
   },
@@ -10870,18 +17255,22 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const p = this._pt(e);
     if (s.placingRoom) {
       const room = s.placingRoom;
+      const q = EPTS[room] ? p : this._rdShow(p, e.altKey, room);
+      this._rdHide();
       this._change(() => {
-        this.work.anchors[room] = { x: p.x, y: p.y };
+        this.work.anchors[room] = { x: q.x, y: q.y };
+        this._rdPinned(room);
       });
       const next = !EPTS[room] && this._roomsForPlan().find((r) => !r.pos && !r.ignored && r.area_id !== room);
-      s.placingRoom = s.queue && next ? next.area_id : null;
+      s.placingRoom = next ? next.area_id : null;
+      s.hover = null;
       this._render();
       return;
     }
     if (s.placingBox) {
       const [id, eid] = s.placingBox.split("|");
       const pt = { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 };
-      if (this.work.positions[id] && eid) this._change(() => (this.work.positions[`entity:${eid}`] = { ...pt, of: id }));
+      if (this.work.positions[id] && eid) this._change(() => (this.work.positions[`entity:${eid}`] = { ...pt, of: id, ...this._partLight(id, eid) }));
       else if (this.work.positions[id]) this._change(() => (this.work.positions[id].box = pt));
       s.placingBox = null;
       this._render();
@@ -10904,7 +17293,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
       if (!s.m1 || s.m2) Object.assign(s, { m1: p, m2: null, mh: null, ask: false, skipAuto: false, lenInput: "" });
       else {
-        Object.assign(s, { m2: this._snapPoint(s.m1, p, e.shiftKey), mh: null });
+        Object.assign(s, { m2: this._snapPoint(s.m1, p, e.altKey), mh: null });
         const est = this._scale().x ? this._distM(s.m1, s.m2) : null;
         s.lenInput = est ? est.toFixed(2) : "";
       }
@@ -10952,6 +17341,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _onDragStart(e) {
+    const mv = e.target.closest && e.target.closest("[data-dwmv]");
+    if (mv) {
+      this._dwMvDrag = { key: mv.dataset.dwmv, op: this._dwOpEl(mv) };
+      try {
+        e.dataTransfer.setData("text/plain", mv.dataset.dwmv);
+        e.dataTransfer.effectAllowed = "move";
+      } catch (_e) {  }
+      return;
+    }
     const row = e.target.closest && e.target.closest("[data-dev],[data-room]");
     if (!row) return;
     this._listDrag = row.dataset.dev ? { dev: row.dataset.dev } : { room: row.dataset.room };
@@ -10984,13 +17382,22 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _onDrop(e) {
     if (!this._vp || !e.target.closest || !e.target.closest("[data-vp]") || !this._listDrag) return;
     e.preventDefault();
-    const p = this._pt(e);
     const ld = this._listDrag;
+    const p = ld.room && !EPTS[ld.room] ? this._rdShow(this._pt(e), e.altKey, ld.room) : this._pt(e);
+    this._rdHide();
     this._listDrag = null;
     if (ld.room) {
       this._change(() => {
         this.work.anchors[ld.room] = { x: p.x, y: p.y };
+        this._rdPinned(ld.room);
       });
+      return;
+    }
+    if (this.s.tool === "doors") {
+      this._listHover = null;
+      this.s.dwDropOp = null;
+      this.s.dwDropAt = null;
+      this._dwDrop(ld.dev, p);
       return;
     }
     const d = this.byId.get(ld.dev);
@@ -11033,6 +17440,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!this.isConnected || !this.work) return;
     const path = e.composedPath ? e.composedPath() : [];
     const t = path[0] || e.target;
+    if (t && t.id === "dwrenin" && (e.key === "Enter" || e.key === "Escape")) {
+      e.preventDefault();
+      if (e.key === "Enter") this._dwRenameSave(t.value);
+      else {
+        this.s.dwRename = null;
+        this._render();
+      }
+      return;
+    }
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) {
       if (e.key === "Escape" && t.blur) t.blur();
       return;
@@ -11054,7 +17470,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (this._gesture && this._gesture.snap) {
         this._restore(this._gesture.snap);
         this._gesture = null;
-      } else if (s.menu) s.menu = null;
+      } else if (s.itip) s.itip = null;
+      else if (s.menu) s.menu = null;
       else if (s.layersOpen) s.layersOpen = false;
       else if (s.refSel !== null && s.refSel !== undefined) s.refSel = null;
       else if (s.dialog && s.dialog.stMenu) s.dialog.stMenu = null;
@@ -11062,8 +17479,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         Object.assign(s.dialog, { scaleOpen: false }, s.dialog.scaleSnap || { k: 1, fit: null, floorsFix: null });
         this._scaleSet(s.dialog);
       } else if (s.dialog) return this._closeDialog();
-      else if (s.placing || s.placingRoom || s.placingBox) Object.assign(s, { placing: null, placingRoom: null, placingBox: null, hover: null });
+      else if (s.placing || s.placingRoom || s.placingBox) { Object.assign(s, { placing: null, placingRoom: null, placingBox: null, hover: null }); this._rdHide(); }
       else if (s.tool === "measure" && s.m1) Object.assign(s, { m1: null, m2: null, mh: null, ask: false });
+      else if (s.dwNew || s.dwAdd) Object.assign(s, { dwNew: null, dwAdd: false });
+      else if (s.whatOpen) s.whatOpen = null;
+      else if (s.idWhy) s.idWhy = null;
       else if (s.pop) s.pop = null;
       else if (s.fan) s.fan = null;
       else if (s.roomHl && s.tool === "rooms") s.roomHl = null;
@@ -11081,12 +17501,53 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._toast(`${r.dir === "h" ? "Horizontal" : "Vertical"} measurement deleted`);
       return;
     }
+    if ((e.key === "Delete" || e.key === "Backspace") && s.tool === "doors" && String(s.sel || "").startsWith("op:")) {
+      e.preventDefault();
+      const o = this._dwGet(s.sel.slice(3));
+      if (!o) return;
+      this._change(() => {
+        this._dwRemove(o.id);
+        s.sel = null;
+      });
+      this._toast(`${this._dwName(o)} removed`);
+      return;
+    }
     if ((e.key === "Delete" || e.key === "Backspace") && s.sel && this.work.positions[s.sel]) {
       e.preventDefault();
       const d = this.byId.get(s.sel);
       const sel = s.sel;
+      const b = this._bondOf(sel);
+      if (b && s.memberView !== sel) {
+        s.dialog = { type: "confirm", act: "unbondall", title: `Unbond all ${b[1].length} devices?`, text: "Each device gets its own marker at the same spot.", ok: "Unbond all devices" };
+        this._render();
+        return;
+      }
+      if (b) {
+        this._change(() => this._unbond(sel));
+        if (!this._bondOf(sel)) s.memberView = null;
+        this._render();
+        this._toast(`${d ? d.name : "Device"} left the bond · same spot, its own device`);
+        return;
+      }
+      if (this._boxHeld(d)) {
+        const a = this._partsOffAct(d);
+        if (a.act === "partoff") {
+          const part = this.byId.get(a.id);
+          s.dialog = { type: "confirm", act: "partoff", id: a.id, title: `Unsplit ${d.name}?`, html: `${nm(part ? part.name : "The part")} merges with ${nm(d.name)}, as one marker. Nothing changes in Home Assistant.`, ok: "Unsplit" };
+          this._render();
+          return;
+        }
+        this._removeWithParts(sel);
+        this._render();
+        this._toast(`${d ? d.name : "Device"} removed from the plan`);
+        return;
+      }
+      if (sel.startsWith("entity:") && this.work.positions[sel].of) {
+        this._toast(this._partsOff([sel]) ? "Unsplit: one marker again, with its light" : `${d ? d.name : "The part"} removed from the plan: it stays a part`);
+        this._render();
+        return;
+      }
       this._change(() => {
-        this._unbond(sel);
         delete this.work.positions[sel];
       });
       this._toast(`${d ? d.name : "Device"} removed from the plan`);
@@ -11159,6 +17620,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const body = { name, image_type: img };
     const northEl = root.getElementById("fnorth");
     if (northEl && mode === "settings") body.north = northEl.value === "" ? null : Number(northEl.value);
+    const omEl = root.getElementById("fopmask");
+    if (omEl && mode === "settings") body.op_mask = omEl.value;
     const ceilEl = root.getElementById("fceiling");
     if (ceilEl && ceilEl.value !== "" && Number(ceilEl.value) >= 1.8) body.ceiling = Number(ceilEl.value);
     if (where === "view") Object.assign(body, { kind: "view", floor_id: null, level: null });
@@ -11318,8 +17781,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const f = this.s.setup;
     const real = this.devices.filter((d) => !d.loose || d.physical);
     const skip = real.filter((d) => !this._setupKeep(d, f)).map((d) => d.id);
+    const rule = this._ruleOf(f);
     const st = await this._ws("setup/complete", { skip_ids: skip, seen_ids: real.map((d) => d.id) });
     this._applyState(st);
+    await this._saveRule(rule);
     this.s.setup = null;
     this.s.form = null;
     if (this.plans.length) this._openPlan(this.s.planId && this.plans.find((p) => p.id === this.s.planId) ? this.s.planId : this.plans[0].id);
@@ -11645,7 +18110,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     const src = d.src && (d.srcCards || []).find((x) => x.key === d.src);
     const { type: _t, plan: _p, plans: _ps, card_id: _c, grid_options: _g, view_layout: _v, ...look } = (src && src.cfg) || {};
-    const card = { type: "custom:device-floorplan-card", ...look, ...this._dashPlansCfg(d, ids) };
+    const card = { type: "custom:device-floorplan-card", ...look, live: { openings_as: "realistic", ...(look.live || {}) }, ...this._dashPlansCfg(d, ids) };
     const viewName = d.scope !== "prop" && ids.length === 1 ? (this.plans.find((x) => x.id === ids[0]) || plan).name : d.name || "Floorplan";
     const title = (d.name || "").trim() || "Floorplan";
     let index;
@@ -11779,7 +18244,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return this._render();
     }
     const pc = this._dashPlansCfg(d, ids);
-    const card = { type: "custom:device-floorplan-card", ...pc };
+    const card = { type: "custom:device-floorplan-card", live: { openings_as: "realistic" }, ...pc };
     const mob = d.scope === "prop" ? {} : { plans: ids, ...(pc.property === false ? { scope: "selected" } : {}) };
     const config = d.mobile
       ? { strategy: { type: "custom:device-floorplan-mobile", ...(source ? { source } : {}), ...mob } }
@@ -11826,28 +18291,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         fr.readAsDataURL(blob);
       });
     }
+    const work = clone(Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, this.work[k] ?? PLAN_WORK[k]])));
+    const devices = {}, areas = {};
+    const note = (v) => {
+      if (typeof v !== "string") return;
+      const d = this.byId.get(v);
+      if (d) devices[v] = { name: d.name || null, ieee: d.ieee || null, mac: d.mac || null };
+      const a = this.areaById.get(v);
+      if (a) areas[v] = a.name || v;
+    };
+    JSON.stringify(work, (k, v) => (note(k), note(v), v));
     const out = {
       format: "device_floorplan_plan",
-      version: 1,
+      version: 2,
       exported: new Date().toISOString(),
-      plan: {
-        name: plan.name,
-        kind: plan.kind,
-        floor_id: plan.floor_id,
-        level: plan.level,
-        image_type: plan.image_type,
-        width: plan.width,
-        height: plan.height,
-        north: plan.north ?? null,
-        frame: plan.frame || null,
-        refs: this.work.refs,
-        hidden_rooms: this.work.hidden_rooms.map((a) => ({ area_id: a, name: (this.areaById.get(a) || {}).name || a })),
-        anchors: Object.entries(this.work.anchors).map(([a, p]) => ({ area_id: a, name: (this.areaById.get(a) || {}).name || a, x: p.x, y: p.y })),
-        devices: this._planRows().map((r) => ({ device_id: r.id, name: r.d ? r.d.name : null, ieee: r.d ? r.d.ieee : null, mac: r.d ? r.d.mac : null, area: r.d ? r.d.area_name : null, x: r.pos.x, y: r.pos.y, approx: !!r.pos.approx, z: r.pos.z || 0, ...(r.pos.box ? { box: r.pos.box } : {}), ...(r.pos.light ? { light: r.pos.light } : {}), ...(r.pos.of ? { of: r.pos.of } : {}), ...(r.pos.as ? { as: r.pos.as } : {}), ...(r.pos.air ? { air: r.pos.air } : {}), ...(r.pos.label ? { label: r.pos.label } : {}), ...(r.pos.opening ? { opening: r.pos.opening } : {}) })),
-        shapes: Object.entries(this.work.shapes || {}).map(([a, pts]) => ({ area_id: a, name: (this.areaById.get(a) || {}).name || a, points: pts })),
-        bonds: Object.entries(this.work.bonds || {}).map(([id, m]) => ({ id, members: m, ...((this.work.bond_meta || {})[id] || {}) })),
-        phantoms: Object.entries(this.work.phantoms || {}).map(([id, ph]) => ({ id, ...ph })),
-      },
+      plan: { id: plan.id, name: plan.name, kind: plan.kind, floor_id: plan.floor_id, level: plan.level, width: plan.width, height: plan.height, ...Object.fromEntries(PLAN_SETTINGS.filter((k) => plan[k] !== undefined).map((k) => [k, clone(plan[k])])), work, devices, areas },
       image,
     };
     return out;
@@ -12011,72 +18469,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const ext = blob.type || "image/png";
         await this._uploadFile(plan, new File([blob], `plan.${ext.split("/")[1] || "png"}`, { type: ext }), true);
       }
-      const positions = {};
-      const idMap = {};
-      let matched = 0;
-      let missing = 0;
-      const extra = (dv) => ({ ...(dv.approx ? { approx: true } : {}), ...(dv.z ? { z: dv.z } : {}), ...(dv.box ? { box: dv.box } : {}), ...(dv.light ? { light: dv.light } : {}), ...(dv.as ? { as: dv.as } : {}), ...(dv.air ? { air: dv.air } : {}), ...(dv.label ? { label: dv.label } : {}), ...(dv.opening ? { opening: dv.opening } : {}) });
-      const spots = [];
-      for (const dv of P.devices || []) {
-        if (String(dv.device_id).startsWith("entity:")) {
-          if (this._hass && this._hass.states[dv.device_id.slice(7)]) spots.push(dv);
-          else missing++;
-          continue;
-        }
-        let d = this.byId.get(dv.device_id);
-        if (!d && dv.ieee) d = this.devices.find((x) => x.ieee === dv.ieee);
-        if (!d && dv.mac) d = this.devices.find((x) => x.mac === dv.mac);
-        if (!d && dv.name) d = this.devices.find((x) => x.name === dv.name);
-        if (!d) {
-          missing++;
-          continue;
-        }
-        matched++;
-        idMap[dv.device_id] = d.id;
-        positions[d.id] = { x: dv.x, y: dv.y, ...extra(dv) };
-      }
-      for (const dv of spots) {
-        const of = dv.of ? idMap[dv.of] : null;
-        if (dv.of && !of) {
-          missing++;
-          continue;
-        }
-        matched++;
-        positions[dv.device_id] = { x: dv.x, y: dv.y, ...(of ? { of } : {}), ...extra(dv) };
-      }
-      for (const pos of Object.values(positions)) if (pos.opening && pos.opening.link) {
-        const to = String(pos.opening.link).startsWith("entity:") ? pos.opening.link : idMap[pos.opening.link];
-        if (to && positions[to]) pos.opening.link = to;
-        else delete pos.opening;
-      }
-      const bonds = {};
-      const bondMeta = {};
-      for (const b of P.bonds || []) {
-        const m = (b.members || []).map((x) => idMap[x]).filter(Boolean);
-        if (m.length < 2) continue;
-        bonds[b.id] = m;
-        const meta = {};
-        for (const k of ["name", "icon", "tap", "show"]) if (b[k]) meta[k] = b[k];
-        if (Object.keys(meta).length) bondMeta[b.id] = meta;
-      }
-      const phantoms = {};
-      for (const ph of P.phantoms || []) {
-        const { id, ...rest } = ph;
-        phantoms[id] = { ...rest, members: (ph.members || []).map((x) => idMap[x]).filter(Boolean), ...(ph.one ? { one: idMap[ph.one] } : {}) };
-      }
-      const areaFor = (a) => (this.areaById.get(a.area_id) ? a.area_id : (this.areas.find((x) => x.name === a.name) || {}).area_id);
-      const anchors = {};
-      for (const a of P.anchors || []) {
-        const id = areaFor(a);
-        if (id) anchors[id] = { x: a.x, y: a.y };
-      }
-      const hidden = (P.hidden_rooms || []).map(areaFor).filter(Boolean);
-      const shapes = {};
-      for (const a of P.shapes || []) {
-        const id = areaFor(a);
-        if (id && Array.isArray(a.points)) shapes[id] = a.points;
-      }
-      const res = await this._ws("plan/update", { plan_id: plan.id, positions, anchors, shapes, refs: (P.refs || []).slice(0, 2), hidden_rooms: hidden, bonds, bond_meta: bondMeta, phantoms, ...(P.frame ? { frame: P.frame } : {}), ...(P.north != null ? { north: P.north } : {}) });
+      const { body: upd, matched, missing } = this._backupBody(P);
+      const res = await this._ws("plan/update", { plan_id: plan.id, ...upd });
       Object.assign(plan, res);
       this.plans.sort((a, b) => this._planOrder(a) - this._planOrder(b));
       this.s.dialog = null;
@@ -12085,6 +18479,147 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this.s.tool = "place";
       this._render();
       return { name, matched, missing };
+    }
+  },
+
+  _backupBody(P) {
+    if (P.work) {
+      const idMap = {};
+      let matched = 0, missing = 0;
+      for (const [id, dv] of Object.entries(P.devices || {})) {
+        const d = this.byId.get(id) || (dv.ieee && this.devices.find((x) => x.ieee === dv.ieee)) || (dv.mac && this.devices.find((x) => x.mac === dv.mac)) || (dv.name && this.devices.find((x) => x.name === dv.name));
+        if (d) (idMap[id] = d.id), matched++;
+        else missing++;
+      }
+      const aMap = {};
+      for (const [aid, nm] of Object.entries(P.areas || {})) aMap[aid] = this.areaById.get(aid) ? aid : (this.areas.find((x) => x.name === nm) || {}).area_id || null;
+      const DROP = {}, hs = (this._hass && this._hass.states) || {};
+      const sw = (v) => {
+        if (typeof v !== "string") return v;
+        if (P.devices && v in P.devices) return idMap[v] || DROP;
+        if (P.areas && v in P.areas) return aMap[v] || DROP;
+        if (v.startsWith("entity:") && !hs[v.slice(7)]) return DROP;
+        return v;
+      };
+      const walk = (v) => {
+        if (Array.isArray(v)) {
+          const m = v.map(walk);
+          return v.every((x) => typeof x === "string" || (x && typeof x === "object")) ? m.filter((x) => x !== DROP) : m.includes(DROP) ? DROP : m;
+        }
+        if (v && typeof v === "object") {
+          const o = {};
+          for (const [k, x] of Object.entries(v)) {
+            const nk = sw(k), nx = walk(x);
+            if (nk !== DROP && nx !== DROP) o[nk] = nx;
+          }
+          return o;
+        }
+        return sw(v);
+      };
+      const body = { ...walk(P.work), ...Object.fromEntries(PLAN_SETTINGS.filter((k) => P[k] !== undefined && P[k] !== null).map((k) => [k, P[k]])) };
+      return { body, matched, missing };
+    }
+    const positions = {};
+    const idMap = {};
+    let matched = 0;
+    let missing = 0;
+    const extra = (dv) => ({ ...(dv.approx ? { approx: true } : {}), ...(dv.z ? { z: dv.z } : {}), ...(dv.box ? { box: dv.box } : {}), ...(dv.light ? { light: dv.light } : {}), ...(dv.as ? { as: dv.as } : {}), ...(dv.air ? { air: dv.air } : {}), ...(dv.label ? { label: dv.label } : {}), ...(dv.opening ? { opening: dv.opening } : {}) });
+    const spots = [];
+    for (const dv of P.devices || []) {
+      if (String(dv.device_id).startsWith("entity:")) {
+        if (this._hass && this._hass.states[dv.device_id.slice(7)]) spots.push(dv);
+        else missing++;
+        continue;
+      }
+      let d = this.byId.get(dv.device_id);
+      if (!d && dv.ieee) d = this.devices.find((x) => x.ieee === dv.ieee);
+      if (!d && dv.mac) d = this.devices.find((x) => x.mac === dv.mac);
+      if (!d && dv.name) d = this.devices.find((x) => x.name === dv.name);
+      if (!d) {
+        missing++;
+        continue;
+      }
+      matched++;
+      idMap[dv.device_id] = d.id;
+      positions[d.id] = { x: dv.x, y: dv.y, ...extra(dv) };
+    }
+    for (const dv of spots) {
+      const of = dv.of ? idMap[dv.of] : null;
+      if (dv.of && !of) {
+        missing++;
+        continue;
+      }
+      matched++;
+      positions[dv.device_id] = { x: dv.x, y: dv.y, ...(of ? { of } : {}), ...extra(dv) };
+    }
+    for (const pos of Object.values(positions)) if (pos.opening && pos.opening.link) {
+      const to = String(pos.opening.link).startsWith("entity:") ? pos.opening.link : idMap[pos.opening.link];
+      if (to && positions[to]) pos.opening.link = to;
+      else delete pos.opening;
+    }
+    const bonds = {};
+    const bondMeta = {};
+    for (const b of P.bonds || []) {
+      const m = (b.members || []).map((x) => idMap[x]).filter(Boolean);
+      if (m.length < 2) continue;
+      bonds[b.id] = m;
+      const meta = {};
+      for (const k of ["name", "icon", "tap", "show"]) if (b[k]) meta[k] = b[k];
+      if (Object.keys(meta).length) bondMeta[b.id] = meta;
+    }
+    const phantoms = {};
+    for (const ph of P.phantoms || []) {
+      const { id, ...rest } = ph;
+      phantoms[id] = { ...rest, members: (ph.members || []).map((x) => idMap[x]).filter(Boolean), ...(ph.one ? { one: idMap[ph.one] } : {}) };
+    }
+    const areaFor = (a) => (this.areaById.get(a.area_id) ? a.area_id : (this.areas.find((x) => x.name === a.name) || {}).area_id);
+    const anchors = {};
+    for (const a of P.anchors || []) {
+      const id = areaFor(a);
+      if (id) anchors[id] = { x: a.x, y: a.y };
+    }
+    const hidden = (P.hidden_rooms || []).map(areaFor).filter(Boolean);
+    const shapes = {};
+    for (const a of P.shapes || []) {
+      const id = areaFor(a);
+      if (id && Array.isArray(a.points)) shapes[id] = a.points;
+    }
+    return { body: { positions, anchors, shapes, refs: (P.refs || []).slice(0, 2), hidden_rooms: hidden, bonds, bond_meta: bondMeta, phantoms, ...(P.frame ? { frame: P.frame } : {}), ...(P.north != null ? { north: P.north } : {}) }, matched, missing };
+  },
+
+  async _restoreAsk(file) {
+    const p = this._plan();
+    if (!file || !p) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (data.format !== "device_floorplan_plan" || !data.plan) throw new Error("This is not a Device Floorplan plan file");
+      const when = data.exported ? new Date(data.exported).toLocaleString() : "";
+      this._restoreData = data;
+      this.s.dialog = { type: "confirm", act: "restoredo", ok: "Restore", title: `Restore “${p.name}” from this backup?`, text: `Everything on this plan is replaced by the backup${data.plan.name && data.plan.name !== p.name ? ` of “${data.plan.name}”` : ""}${when ? ` from ${when}` : ""}: rooms, measurements, devices, doors and windows, and its settings. The picture stays. This can't be undone.` };
+    } catch (err) {
+      this._toast(`Restore failed: ${errText(err)}`);
+    }
+    this._render();
+  },
+
+  async _restorePlan() {
+    const p = this._plan(), data = this._restoreData;
+    this._restoreData = null;
+    if (!p || !data) return;
+    try {
+      await this._flushSave();
+      const { body, matched, missing } = this._backupBody(data.plan);
+      const res = await this._ws("plan/update", { plan_id: p.id, ...body });
+      Object.assign(p, res);
+      this._openPlan(p.id);
+      if (Object.keys(this.work.openings || {}).length) {
+        this.s.save = "busy";
+        await this._flushSave();
+      }
+      this._render();
+      this._toast(`“${p.name}” restored: ${matched} device${matched === 1 ? "" : "s"} matched${missing ? `, ${missing} not found here` : ""}.`, false);
+    } catch (err) {
+      this._toast(`Restore failed: ${errText(err)}`);
     }
   },
 
@@ -12900,10 +19435,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const handles = d.measured && d.scaleOpen ? ["tl", "tr", "bl", "br"].map((c) => `<i class="sch ${c}" data-sch="1"></i>`).join("") : "";
     const split = d.measured && d.scaleOpen;
     const hn = esc(d.houseName || this._houseName());
-    const lead = `<p class="fhelp allead">Building alignment places <b>${hn}</b> on <b>${esc(name(d.site))}</b>: where it stands and which way it faces. <b>${esc(name(d.main))}</b>, the main floor, is the reference. Floors lined up to ${esc(name(d.main))} follow it.</p>`;
-    return `${lead}<div class="proprow"><span>Drag <b>${esc(name(d.main))}</b> onto the house on <b>${esc(name(d.site))}</b>, then turn it until the outer walls match.</span></div>
+    const lead = `<p class="fhelp allead">Building alignment places <b>${hn}</b> on ${nm(name(d.site))}: where it stands and which way it faces. ${nm(name(d.main))}, the main floor, is the reference. Floors lined up to ${esc(name(d.main))} follow it.</p>`;
+    return `${lead}<div class="proprow"><span>Drag ${nm(name(d.main))} onto the house on ${nm(name(d.site))}, then turn it until the outer walls match.</span></div>
       <div class="${split ? "alsplit" : ""}"><div class="alleft">
-      <div class="frstage alstage" id="sitestage" style="--ar:${ar}">
+      <div class="frstage alstage" id="sitestage" style="--ar:${ar};--sh:clamp(200px, calc(100vh - 500px), 45vh)">
         <img class="alref" src="${esc(this._imgSrc(site) || "")}" alt="" style="left:0;top:0;width:100%;height:100%" draggable="false">
         <div class="alimgw" data-siteimg="1" style="${pos}"><img class="alimg" src="${esc(this._imgSrc(main) || "")}" alt="" draggable="false">${handles}</div>
       </div>
@@ -12942,7 +19477,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return `<p class="prolead">Each room belongs to one floorplan of the property. Where a room is marked on both, choose its floorplan: the room and the devices in it go there when you finish.</p>
       <div class="pasum"><span><b>${areas.length}</b> HA areas</span><span class="ok"><b>${nOk}</b> on one floorplan</span>${dup.length ? `<span class="warn"><b>${dup.length}</b> on two</span>` : ""}</div>
       <div class="pacards">${cards}</div>
-      ${dup.length ? `<h3 class="proph">${WARN}Rooms on two floorplans</h3><div class="paconf">${conflicts}</div>` : `<div class="propinfo">${this._stat("ok", "Every room has one floorplan")}</div>`}`;
+      ${dup.length ? `<h3 class="proph">${WARN}Rooms on two floorplans</h3><div class="paconf">${conflicts}</div>` : `<div class="propinfo">${this._stat("ok", "Every room has one floorplan")}</div>`}
+      <p class="fhelp">To move a room to another floorplan, delete it from the floorplan it is on and draw it on the other one, later in the Floorplan Editor.</p>`;
   },
 
   _stState(d) {

@@ -1,8 +1,8 @@
-import {makeInitial,buildPayload,clone,DEFAULT_CARD,AREA_NAMES,STATIC,migratePresentation} from './demo-data.js';
+import {makeInitial,buildPayload,clone,DEFAULT_CARD,AREA_NAMES,STATIC,migratePresentation,COVER_SIM,DB_REVISION} from './demo-data.js';
 import {ensureRobot,RobotSim} from './demo-robot.js';
 const KEY='device-floorplan-demo-data-v5';
 export class DemoHome {
- constructor(){try{this.db=JSON.parse(localStorage.getItem(KEY));}catch{}if(!this.db||this.db.revision!==5)this.db=makeInitial();if(migratePresentation(this.db))this.persist();if(ensureRobot(this.db))this.persist();this.robot=new RobotSim(this);this.listeners=new Set();this.subscribers=new Set();this.dark=false;this.hass=this.makeHass();}
+ constructor(){try{this.db=JSON.parse(localStorage.getItem(KEY));}catch{}if(!this.db||this.db.revision!==DB_REVISION)this.db=makeInitial();if(migratePresentation(this.db))this.persist();if(ensureRobot(this.db))this.persist();this.robot=new RobotSim(this);this.listeners=new Set();this.subscribers=new Set();this.dark=false;this.hass=this.makeHass();}
  persist(){try{localStorage.setItem(KEY,JSON.stringify(this.db));}catch(e){console.warn('Demo changes could not be persisted',e.message)}}
  subscribe(fn){this.listeners.add(fn);return()=>this.listeners.delete(fn)}
  emit(){this.hass=this.makeHass();this.persist();for(const f of this.listeners)f(this.hass)}
@@ -16,7 +16,7 @@ export class DemoHome {
  formatState(s){if(!s)return'';let st=s.state,dc=s.attributes.device_class;if(st==='unavailable')return'Unavailable';if(st==='unknown')return'Unknown';if(st==='on'||st==='off'){if(['window','door','opening'].includes(dc))return st==='on'?'Open':'Closed';if(['motion','occupancy','presence'].includes(dc))return st==='on'?'Detected':'Clear';if(dc==='moisture')return st==='on'?'Wet':'Dry';return st==='on'?'On':'Off'}return String(st)+(s.attributes.unit_of_measurement?' '+s.attributes.unit_of_measurement:'')}
  async callWS(m){let result,changed=false;const db=this.db;const getPlan=()=>{let p=db.plans.find(p=>p.id===m.plan_id);if(!p)throw Error('Plan not found');return p};
  switch(m.type){
- case 'device_floorplan/state':return clone({plans:db.plans,skipped:db.skipped,seen:db.seen,main_entity:db.main_entity,device_opts:db.device_opts,setup_done:db.setup_done,ai_share:false,property:db.property||null,version:'0.15.0'});
+ case 'device_floorplan/state':return clone({plans:db.plans,skipped:db.skipped,seen:db.seen,main_entity:db.main_entity,device_opts:db.device_opts,setup_done:db.setup_done,ai_share:false,property:db.property||null,version:'0.16.0'});
  case 'device_floorplan/devices':return clone({devices:db.devices,areas:Object.entries(AREA_NAMES).map(([area_id,name])=>({area_id,name,floor_id:'demo_floor'})),floors:[{floor_id:'demo_floor',name:'Demo apartment',level:0}],loose:[],merged_into:{},part_of:{}});
  case 'device_floorplan/payload':return clone(buildPayload(getPlan(),db));
  case 'device_floorplan/plan/update':{let p=getPlan();for(const[k,v]of Object.entries(m))if(!['id','type','plan_id'].includes(k))p[k]=clone(v);result=p;changed=true;break;}
@@ -44,9 +44,27 @@ case 'recorder/statistics_during_period':{const d=new Date();d.setHours(0,0,0,0)
  }
  if(changed)queueMicrotask(()=>this.emit());return clone(result??{});
  }
+
+ // 0.16 demo: covers move like real ones. A shutter reports its position as it goes; a curtain robot or a blind
+ // says only "opening" / "closing" and gives its position at the end (COVER_SIM in demo-data.js).
+ moveCover(id,s,service,data){const sim=COVER_SIM[id]||{},live=sim.report!=='end',ms=sim.ms||120,mv=(this.moving=this.moving||{}),now=Date.now();
+ const stamp=c=>{s.last_updated=new Date().toISOString();if(c)s.last_changed=s.last_updated;};
+ let pos=Number(s.attributes.current_position??(s.state==='open'?100:0));const m=mv[id];
+ if(m){clearInterval(m.t);pos=m.p0+m.dir*(now-m.t0)/ms;pos=m.dir>0?Math.min(pos,m.to):Math.max(pos,m.to);delete mv[id];}
+ const settle=v=>{s.attributes={...s.attributes,current_position:Math.round(v)};s.state=Math.round(v)===0?'closed':'open';stamp(true);};
+ if(service==='stop_cover'){settle(pos);return;}
+ const to=service==='open_cover'?100:service==='close_cover'?0:Math.max(0,Math.min(100,Number(data.position)));
+ if(Math.round(pos)===to){settle(to);return;}
+ const dir=to>pos?1:-1,p0=pos,t0=now;s.state=dir>0?'opening':'closing';if(live)s.attributes={...s.attributes,current_position:Math.round(pos)};stamp(true);
+ const t=setInterval(()=>{const p=p0+dir*(Date.now()-t0)/ms;if(dir>0?p>=to:p<=to){clearInterval(t);delete mv[id];settle(to);this.emit();return;}
+  if(live){s.attributes={...s.attributes,current_position:Math.round(p)};stamp(false);this.emit();}},live?500:250);
+ mv[id]={t,t0,p0,dir,to};}
+ turnLock(s,service){const to=service==='lock'?'locked':'unlocked';s.state=service==='lock'?'locking':'unlocking';s.last_updated=s.last_changed=new Date().toISOString();
+ setTimeout(()=>{s.state=to;s.last_updated=s.last_changed=new Date().toISOString();this.emit();},1500);}
  async callService(domain,service,data={}){if(domain==='vacuum'){this.robot.service(service,data);return{};}const ids=Array.isArray(data.entity_id)?data.entity_id:[data.entity_id].filter(Boolean);for(const id of ids){let s=this.db.states[id];if(!s)continue;let dom=id.split('.')[0];if(['toggle','turn_on','turn_off'].includes(service)){s.state=service==='toggle'?(s.state==='on'?'off':'on'):service==='turn_on'?'on':'off';if(dom==='light'){s.attributes={...s.attributes,brightness:data.brightness??(data.brightness_pct!=null?Math.round(data.brightness_pct*2.55):s.state==='on'?190:0),...(data.rgb_color?{rgb_color:data.rgb_color}:{}),...(data.color_temp_kelvin?{color_temp_kelvin:data.color_temp_kelvin}:{})};}}
  if(service==='set_temperature')s.attributes={...s.attributes,temperature:data.temperature};if(service==='set_hvac_mode'){s.state=data.hvac_mode;s.attributes={...s.attributes,hvac_action:data.hvac_mode==='off'?'off':data.hvac_mode==='cool'?'cooling':data.hvac_mode==='heat'?'heating':'idle'}};
- if(['open_cover','close_cover','set_cover_position'].includes(service)){s.attributes={...s.attributes,current_position:service==='open_cover'?100:service==='close_cover'?0:Number(data.position)};s.state=s.attributes.current_position===0?'closed':'open';}
+ if(dom==='cover'&&['open_cover','close_cover','set_cover_position','stop_cover'].includes(service)){this.moveCover(id,s,service,data);continue;}
+ if(dom==='lock'&&['lock','unlock','open'].includes(service)){this.turnLock(s,service);continue;}
  if(service==='media_pause')s.state='paused';if(service==='media_play')s.state='playing';s.last_updated=new Date().toISOString();s.last_changed=s.last_updated;}
  this.emit();return{};
  }

@@ -24,30 +24,32 @@
 
 const SEEN_KEY = "device_floorplan_intro_seen_v1";
 
+// 0.15.16 (PLAN H18): the four steps of today's DF, pictured on one real home (the same crop in all four); DF terms
+// semibold (UI rule 25). Texts agreed with John 10-11 Dec.
 const STEPS = [
   {
     img: "step-1.webp",
-    title: "Add your plan",
+    title: "Add your floorplan",
     text: "Upload a picture of your home, or start from one of our sample plans.",
-    alt: "The Device Floorplan editor with a floorplan loaded",
+    alt: "A floorplan of a home, as uploaded",
   },
   {
     img: "step-2.webp",
-    title: "Choose your devices",
-    text: "Pick which kinds of devices to show – we preselect the usual ones.",
-    alt: "The device list with filters on top of the floorplan",
+    title: "Define your home",
+    text: '<b class="dft">Measure</b> your plan and <b class="dft">Mark rooms</b>. <b class="dft">Auto-Shape</b> draws their shapes from your floorplan.',
+    alt: "The same floorplan with its rooms marked and named",
   },
   {
     img: "step-3.webp",
-    title: "Place them",
-    text: "Drag devices from the list onto the plan, or use Auto-place for a quick start, then fine-tune.",
-    alt: "A device being placed on the floorplan",
+    title: "Place your devices",
+    text: 'Place your devices where they really are, or start with <b class="dft">Auto-place</b>. Assign sensors, shutters and locks to their doors and windows.',
+    alt: "The same floorplan with its devices placed",
   },
   {
     img: "step-4.webp",
-    title: "See it live",
-    text: "Add the card to your dashboard and watch your home update in real time.",
-    alt: "The live card showing humidity, motion, light and temperature on the plan",
+    title: "Experience it live",
+    text: "Explore, monitor and control your home through interactive dashboards.",
+    alt: "The same home live on a wall panel dashboard, lights on",
   },
 ];
 
@@ -153,7 +155,7 @@ header {
 @keyframes rise-step { from { opacity: 0; transform: translateY(10px) } }
 
 .shot {
-  position: relative; aspect-ratio: 4 / 3; border-radius: var(--dfi-radius);
+  position: relative; aspect-ratio: 16 / 10; border-radius: var(--dfi-radius);
   overflow: hidden; background: var(--dfi-surface);
   border: 1px solid var(--dfi-divider);
   box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.08);
@@ -179,6 +181,9 @@ header {
 }
 .step h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .step p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--dfi-muted); }
+.dft { font-weight: 600; color: var(--dfi-text); }
+.brand img { width: 26px; height: 26px; }
+.brand b { font-weight: 700; }
 
 .reassure {
   display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -317,7 +322,7 @@ class DeviceFloorplanIntro extends HTMLElement {
     const steps = STEPS.map((s, i) => `
       <li class="step">
         <div class="shot-wrap">
-          <div class="shot"><img src="${base}${s.img}" alt="${s.alt}" decoding="async" width="640" height="480"></div>
+          <div class="shot"><img src="${base}${s.img}" alt="${s.alt}" decoding="async" width="1200" height="750"></div>
           <span class="arrow">${ICON.arrow}</span>
         </div>
         <span class="num">0${i + 1}</span>
@@ -330,13 +335,13 @@ class DeviceFloorplanIntro extends HTMLElement {
       <div class="scrim" part="scrim"></div>
       <div class="dialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="dfi-title" part="dialog">
         <header>
-          <div class="brand">${ICON.logo}<span>Device Floorplan</span></div>
+          <div class="brand"><img src="${base}../logo.png" alt="" onerror="this.remove()"><span><b>D</b>evice <b>F</b>loorplan</span></div>
           <button class="icon-btn" data-action="later" aria-label="Close">${ICON.close}</button>
         </header>
         <div class="body">
           <div class="hero">
-            <h1 id="dfi-title">See every device where it really is.</h1>
-            <p>Place your devices on your floorplan and bring them to life on your dashboard.</p>
+            <h1 id="dfi-title">Your home. Brought to life.</h1>
+            <p>See every device where it really is, live on your dashboard.</p>
           </div>
           <ol class="steps">${steps}</ol>
           <div class="reassure">${ICON.check}<span>Everything saves automatically. Leave anytime and pick up where you left off.</span></div>
@@ -345,10 +350,12 @@ class DeviceFloorplanIntro extends HTMLElement {
             <ul>${TIPS.map((t) => `<li>${t.replace("{guide}", guide)}</li>`).join("")}</ul>
           </details>
         </div>
-        <footer>
-          <button class="btn ghost" data-action="later">Maybe later</button>
+        <footer>${this.hasAttribute("returning")
+          // 0.15.16 (H18): opened from the menu by someone who already has plans: nothing to start, only Close
+          ? `<button class="btn primary" data-action="later" style="margin-left:auto">Close</button>`
+          : `<button class="btn ghost" data-action="later">Maybe later</button>
           <button class="btn secondary" data-action="sample">Try a sample plan</button>
-          <button class="btn primary" data-action="start">Add your first plan ${ICON.arrow}</button>
+          <button class="btn primary" data-action="start">Add your first plan ${ICON.arrow}</button>`}
         </footer>
       </div>`;
 
