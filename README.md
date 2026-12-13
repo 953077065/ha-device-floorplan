@@ -1,15 +1,64 @@
-<p align="center"><img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/icon.png" width="96" alt="Device Floorplan icon"></p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/icon.png" width="96" alt="Device Floorplan icon">
+</p>
 
-# <b>D</b>evice <b>F</b>loorplan
-
-[![Release](https://img.shields.io/github/manifest-json/v/JohnKotrolos/ha-device-floorplan?filename=custom_components%2Fdevice_floorplan%2Fmanifest.json&label=release&color=4CAF50)](https://github.com/JohnKotrolos/ha-device-floorplan/releases)
-[![Marketplace: default](https://img.shields.io/badge/Marketplace-default-41BDF5)](#install)
-[![Docs](https://img.shields.io/badge/docs-guide-blue)](https://johnkotrolos.github.io/ha-device-floorplan/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/JohnKotrolos/ha-device-floorplan/blob/main/LICENSE)
+<h1 align="center"><b>D</b>evice <b>F</b>loorplan</h1>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/hero.webp" width="100%" alt="Device Floorplan with Home Replay: Live, Cleaning, Comfort, Energy and Network on one floorplan, replayed at Yesterday 20:30">
+  <a href="https://github.com/JohnKotrolos/ha-device-floorplan/releases">
+    <img src="https://img.shields.io/github/manifest-json/v/JohnKotrolos/ha-device-floorplan?filename=custom_components%2Fdevice_floorplan%2Fmanifest.json&label=release&color=4CAF50" alt="Release">
+  </a>
+  <a href="#install">
+    <img src="https://img.shields.io/badge/Marketplace-default-41BDF5" alt="Marketplace">
+  </a>
+  <a href="https://johnkotrolos.github.io/ha-device-floorplan/">
+    <img src="https://img.shields.io/badge/docs-guide-blue" alt="Documentation">
+  </a>
+  <a href="https://github.com/JohnKotrolos/ha-device-floorplan/blob/main/LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
+  </a>
 </p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/hero.webp" width="100%" alt="Device Floorplan with Home Replay: Live, Cleaning, Comfort, Energy and Network on one floorplan">
+</p>
+
+<h3 align="center">
+  Put your real devices on your floorplan and bring your smart home to life.
+</h3>
+
+<p align="center">
+  No YAML. No SVG editing. No programming required.
+</p>
+
+<p align="center">
+<!-- ha-marketplace:exclude-start -->
+  <a href="#install"><img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/icons/download.svg" width="20" align="middle"> Install</a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+<!-- ha-marketplace:exclude-end -->
+  <a href="https://johnkotrolos.github.io/ha-device-floorplan/demo/"><img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/icons/circle-play.svg" width="20" align="middle"> Live demo</a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://johnkotrolos.github.io/ha-device-floorplan/"><img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/icons/book-open.svg" width="20" align="middle"> Documentation</a>
+</p>
+
+<br>
+
+<p align="center">
+  <a href="https://github.com/JohnKotrolos/ha-device-floorplan/releases/latest">
+    <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/release-15.webp" width="100%" alt="Device Floorplan latest release">
+  </a>
+</p>
+
+Device Floorplan (DF) transforms your own floorplan into an interactive Home Assistant dashboard for **desktop, wall panel and mobile**.
+
+Watch your lights glow in their real colours, doors swing, shutters roll, curtains move, air conditioners blow and your robot vacuum clean. See who's home, what's running, what needs your attention and how your home changes throughout the day.
+
+**Your home. Your devices. Your floorplan.**
+
+## What makes it different
+
+### Your home, alive on the plan
+
 <p align="center"><img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/release-15.webp" width="100%" alt="Device Floorplan Release 15"></p>
 
 With Device Floorplan (DF), put your Home Assistant devices on **your own floorplan** and see your home alive:
