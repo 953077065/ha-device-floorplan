@@ -59,6 +59,11 @@ Watch your lights glow in their real colours, doors swing, shutters roll, curtai
 
 ## More than a floorplan
 
+**It all starts with a floorplan image.**
+
+With just a few guided steps, your existing Home Assistant devices
+and a floorplan image become a living, interactive home.
+
 What makes Device Floorplan different?
 
 <table width="100%">
@@ -98,6 +103,20 @@ What makes Device Floorplan different?
       <p>See who's home, where they are and which rooms are occupied, using your Home Assistant presence sensors.</p>
     </td>
   </tr>
+
+  <tr>
+    <td width="50%" valign="top">
+      <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/icons/feature-property.svg" width="32" height="32" align="middle" alt="">
+      <strong>Your whole property, connected</strong>
+      <p>Bring your house, multiple floors, garages, gardens and other buildings together in one connected property.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/icons/feature-ai.svg" width="32" height="32" align="middle" alt="">
+      <strong>Give your AI spatial awareness</strong>
+      <p>Let your AI assistant understand where devices are, how far apart they are, how rooms connect and how to navigate your home.</p>
+    </td>
+  </tr>
+
 </table>
 
 
@@ -233,6 +252,33 @@ and side views together as one **property**. The **Property Builder** works from
 floorplans you already have; the cards then move through all of it, and the site plan
 shows the house with its devices in place.
 [More about Property](https://johnkotrolos.github.io/ha-device-floorplan/using/property).
+
+
+## Give your AI a spatial understanding of your home
+
+**From device information to spatial intelligence.**
+
+Device Floorplan gives compatible AI assistants more than device names and states. It helps them understand where your devices are physically located, how far apart they are, how your rooms connect and how to navigate between them.
+
+Ask your assistant naturally, just as you would ask someone who knows your home.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/JohnKotrolos/ha-device-floorplan/main/docs/public/readme/ai-spatial-conversation.webp" width="960" alt="A real AI conversation using Device Floorplan spatial information to locate a temperature sensor near a window and retrieve live temperature readings.">
+</p>
+
+<p align="center">
+  <em>A real conversation using spatial information from Device Floorplan and live Home Assistant data.</em>
+</p>
+
+**Try asking your assistant:**
+
+- Which Zigbee devices are closest to my coordinator?
+- Which temperature sensor is nearest to the window?
+- Which rooms are connected to the living room?
+- How do I get from the master bedroom to the kitchen?
+
+**You control what you share.** Spatial information sharing is optional and supports compatible local and cloud AI assistants. With a locally hosted assistant, your home's layout can remain within your home network.
+
 
 ## The Floorplan Editor
 
