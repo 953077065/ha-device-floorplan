@@ -131,7 +131,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
    * remembers how it opened; leaving it changed asks first. Its fields (text, choices) And its draft count. */
   _dlgSig(d) {
     const skip = new Set(["step", "max", "stMenu", "stForm", "scaleOpen", "scaleSnap", "chk", "chkFor", "err", "ret", "back", "_snap", "_leave", "saved", "moved", "busy", "w0", "measured", "hl", "hsel"]);
-    return JSON.stringify(Object.keys(d).filter((k) => !skip.has(k) && typeof d[k] !== "function").sort().map((k) => [k, d[k]]));
+    // Keys starting with "_" are the window's own working state (its zoom and pan, the snapshot): never a change
+    return JSON.stringify(Object.keys(d).filter((k) => !skip.has(k) && k[0] !== "_" && typeof d[k] !== "function").sort().map((k) => [k, d[k]]));
   },
 
   _dlgDirty(d) {
@@ -147,7 +148,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const dlg = this.s.dialog;
     if (dlg && !dlg._leave && (dlg.type === "prop" || dlg.type === "sitedisp") && this._dlgDirty(dlg)) {
       const wiz = dlg.type === "prop" && !dlg.single && !(this.property && this.property.done);
-      const title = { name: "Property settings", floors: "Buildings & floors", align: "Building alignment" }[dlg.single] || (dlg.type === "sitedisp" ? "Site plan display" : "Build your property");
+      const title = { name: "Property settings", floors: "Buildings & floors", align: "Building alignment", north: "Property orientation" }[dlg.single] || (dlg.type === "sitedisp" ? "Site plan display" : "Build your property");
       this.s.dialog = wiz
         ? { type: "confirm", act: "dlgleave", ok: "Leave", no: "Keep editing", title: "Leave without finishing?", text: `Your property isn't set up until you press Finish.${dlg.cut ? ` ${dlg.hname || "House"} stays as its own floorplan.` : ""}`, ret: dlg }
         : { type: "confirm", act: "dlgleave", ok: "Discard", no: "Keep editing", title: "Discard changes?", text: `Your changes in ${title} aren't saved.`, ret: dlg };
@@ -163,9 +164,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     const back = this.s.dialog && this.s.dialog.back;
     const ret = this.s.dialog && this.s.dialog.ret; // 0.15: a step opened from the Property wizard goes back to it
+    const rf = this.s.dialog && this.s.dialog._retForm; // …or Floor settings, with what was typed there
     this.s.dialog = ret || null;
     if (back) this.s.menu = back;
-    this.s.form = null;
+    this.s.form = rf || null;
     this._render();
   },
 

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.16.1 · Housekeeping and True North
+
+### New
+- **True North for your property:** set it once in Property orientation, by **Align on map** (lay your site plan over the map and match a wall) or **Use compass**; every floorplan of the property shares it, and AI assistants understand directions such as "the north side of the garden". The Property Builder has an Orientation step to place and turn each building on the site.
+- **Lighting boundaries**, per floor (floor's menu → General → Lighting boundaries): **Automatic** (room shapes where you have them, detected walls elsewhere), or **Walls and room shapes** (light also stops at detected walls inside your room shapes).
+- **Something not right?** at the end of every Quick Guide: answers to the common problems of the step, and links to Discussions and Issues.
+
+### Improved
+- DF reads the walls of your floorplan more precisely: light stops right at them and passes through doorways.
+- More realistic nights: lamps light the night smoothly, without rings where they meet, and walls no longer glow in the dark. A **Night** slider in **Layers** sets how dark the night gets on each screen.
+- Door and window popup: the state next to the name, then the shutter and the curtains or blinds, each by its name; a shutter whose own sensor disagrees with its motor shows in red; with two shutters or two curtains, drag each one and use one row of buttons for both; sliding shutters, doors and gates slide sideways.
+- Without room shapes, the walls of your home tell which side of a door or window faces outside.
+- Auto-Shape gives better shapes for room pins placed before 0.16.
+- The site plan's picture, plot size and background colour are edited from Buildings & floors.
+- Measure shows your home's size from its outer walls; Adjust / Reset proportions sit under Scale difference in the Measurements panel.
+- The Quick Guide and What's New open just below the step row.
+- A room placed on another plan is no longer counted twice.
+
+### Fixed
+- Home Assistant froze for several seconds on every plan edit with child devices, such as UniFi switch ports (#33, thanks @kairoer).
+- A light's "When it is off" setting had no effect in Live (#4).
+- Restoring some backups failed with "not a valid option at 'reader.sig'".
+- A shutter or curtain assigned with "+" was not drawn.
+- The card's "New in…" note still mentioned 0.15.
+- Shutters, windows and other items could not be tapped in the mobile card's landscape view.
+- Dragging curtains and sliding shutters in the popup did not move them.
+- The night darkened coloured walls.
+- Zoomed in, an appliance's message moved off screen.
+
 ## 0.16.0 · Doors & windows, a floorplan DF understands, Auto-Shape, a guided Editor
 
 **Your home. More alive than ever.** Doors swing, shutters roll and curtains move on your dashboard, light stops at the walls and passes through the doors, and the Floorplan Editor guides you through four steps.

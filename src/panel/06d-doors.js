@@ -259,6 +259,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return list;
   },
 
+  /** OS-1 (John 15 Dec 13:11): an opening from the old door and window bars with one room and its other side empty,
+   *  on the house's outer wall (the walls say one side is outside): its other side is Outside. Rooms chosen in its card
+   *  are not touched. True when one changed (the caller saves). */
+  _dwOuterFix() {
+    const r = this._rdRead();
+    if (!this.work || !r || !r.ins) return false;
+    let n = 0;
+    for (const o of Object.values(this._dwStore())) {
+      // jn: the rooms were chosen in its card (its "—" stays)
+      if (o.src !== "bar" || o.jn || o.k === "passage" || !o.a || o.a === "out" || o.b) continue;
+      if (this._dwOutSide(o)) { o.b = "out"; n++; }
+    }
+    return n > 0;
+  },
+
   /** The outdoor rooms (terraces, balconies: almost no wall on their outer sides). */
   _dwOutdoor() {
     this._dwFound();
@@ -699,6 +714,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const rows = this._dwDevices();
     for (const k of keys) this._dwAttach(id, k, rows.find((x) => x.key === k) || this._dwRow(k));
     const o = this._dwStore()[id];
+    // F-1 (John 13 Dec 12:00): the shape follows the devices here too, as when sorting them: each new device goes to its
+    // likely group (a shutter motor to Shutter, a curtain robot to Inside), the others keep theirs; then the shutter or
+    // covering it needs is added
+    const items = this._dwItems({ ...o, id });
+    for (const x of items) if (keys.includes(x.key)) x.slot = { p: "pw", s: "s0", c: "c0", l: "l" }[this._dwGroupOf(o, x.eid, x.role, x.key)] || x.slot;
+    this._dwFollow(o, items);
+    this._dwPut(o, items, id);
     this.s.dwLast = { ...(this.s.dwLast || {}), [o.a || "-"]: id, [o.b || "-"]: id };
     // D-8: the result shows where the user looks: the opening and the new rows flash green
     this.s.dwFlash = { op: id, keys };
@@ -1482,7 +1504,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const onW = this._dwOnWall(o);
     const posRow = onW == null ? "" : `<div class="dwpos"><span class="dwposl">${onW ? `<span class="onwall">${SVG.check}On the wall</span>` : `<span class="dwoff">Not on a wall</span><small>Snap this ${kindW} to the wall for proper visualisations in your cards and dashboards.</small>`}</span>${onW ? "" : `<button class="btn" data-act="dwsnap" title="Move it into the middle of the nearest wall">${SVG.magnet}Snap to wall</button>`}</div>`;
     // D-30: the rooms it joins, changeable (a select per side, Outside included)
-    const opts = (v) => [["", "—"], ...this._dwShaped().map((r) => [r, this._roomName(r)]), ["out", "Outside"]].map(([k, l]) => `<option value="${esc(k)}" ${k === (v || "") ? "selected" : ""}>${esc(l)}</option>`).join("");
+    // JN-1 (John 15 Dec 13:04): a room kept here that has no shape (now) stays in the list, so it never shows as "—"
+    const shp = this._dwShaped(), kept = [o.a, o.b].filter((r, i, l) => r && r !== "out" && !shp.includes(r) && l.indexOf(r) === i);
+    const opts = (v) => [["", "—"], ...shp.map((r) => [r, this._roomName(r)]), ...kept.map((r) => [r, `${this._roomName(r)} (no shape)`]), ["out", "Outside"]].map(([k, l]) => `<option value="${esc(k)}" ${k === (v || "") ? "selected" : ""}>${esc(l)}</option>`).join("");
     const roomRow = o.id.startsWith("u:") ? "" : `<div class="dwrooms"><span>Joins</span><select data-act="dwroom" data-side="a" aria-label="First room">${opts(o.a)}</select><span aria-hidden="true">↔</span><select data-act="dwroom" data-side="b" aria-label="Second room">${opts(o.b)}</select></div>`;
     // S-1 (P3): assigned one at a time, DF's guess of what it is waits for the user: "Looks right" confirms it
     const okRow = (o.c || []).length && !this._dwDone1(o) && known && o.k !== "passage" ? `<div class="dwok1"><span>Is this right?</span><button class="btn primary" data-act="dwset" data-f="ok">Looks right</button></div>` : "";

@@ -253,6 +253,7 @@ function screenPoly(x, y, x2, y2, r, a, ratio, tx, ty) {
 }
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 const PLAN_WORK = { positions: {}, anchors: {}, refs: [], hidden_rooms: [], bonds: {}, bond_meta: {}, phantoms: {}, shapes: {}, reader: {}, openings: {}, op_skip: {}, op_legacy: {} };
+const SITE_COLOURS = [["#eeebe3", "Light ground"], ["#d7e3c8", "Grass"], ["#dcdcd8", "Paving"], ["#2b2f33", "Dark", true]];
 const PLAN_SETTINGS = ["image_type", "frame", "north", "ceiling", "op_mask", "robots", "pace", "pace_default", "anchors_centered"];
 
 const dfInApp = () => /Home ?Assistant\//i.test(navigator.userAgent || "") || !!(window.externalApp || (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.getExternalAuth));
@@ -494,6 +495,10 @@ main { flex:1; min-height:0; display:flex; gap:12px; padding:12px 0 12px 16px; o
 .propopts { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:12px; }
 .propopt { display:flex; flex-direction:column; gap:8px; text-align:left; padding:16px; border:1px solid var(--df-div); border-radius:12px; background: var(--df-card); color: var(--primary-text-color); font: inherit; font-size:13px; line-height:1.45; cursor:pointer; }
 .propopt.on { border:2px solid var(--df-primary); padding:15px; }
+.sitecols { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.sitecols small { color: var(--secondary-text-color); margin-right:2px; }
+.sitesw { width:32px; height:32px; border-radius:50%; border:1px solid var(--df-div); padding:0; cursor:pointer; }
+.sitesw.on { outline:2px solid var(--df-primary); outline-offset:2px; }
 .propopt[disabled] { opacity:.55; cursor:not-allowed; }
 .propopt b { font-size:16px; font-weight:500; }
 .propopt small { color: var(--df-sec); font-size:13px; }
@@ -1596,6 +1601,22 @@ button.newbar ha-icon { color: var(--df-primary); }
 .mcard.unset { border-style:dashed; }
 .mdims { border-top:1px solid var(--df-div); padding-top:10px; display:flex; flex-direction:column; gap:8px; }
 .mdims > small { color: var(--df-sec); font-size:12px; }
+.roomafl { padding: 8px 14px; }
+/* 0.16.1: the home's size as an architect's dimensions: lines with end ticks in a margin above and left of the picture */
+.mdwrap { padding: 26px 4px 4px 28px; }
+.mdpic { position:relative; width:100%; }
+.mdpic > img { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; border-radius:6px; }
+.mdline { position:absolute; display:flex; align-items:center; justify-content:center; }
+.mdline.h { top:-16px; height:0; border-top:1.5px solid var(--df-primary); }
+.mdline.v { left:-16px; width:0; border-left:1.5px solid var(--df-primary); }
+.mdline.h::before, .mdline.h::after, .mdline.v::before, .mdline.v::after { content:""; position:absolute; width:9px; height:1.5px; background: var(--df-primary); transform: rotate(-45deg); }
+.mdline.h::before { left:-4.5px; top:-1.5px; } .mdline.h::after { right:-4.5px; top:-1.5px; }
+.mdline.v::before { top:-0.75px; left:-5.25px; } .mdline.v::after { bottom:-0.75px; left:-5.25px; }
+.mdline b { background: var(--df-bg, var(--card-background-color)); color: var(--df-primary); font-size:13px; font-weight:600; padding:0 6px; line-height:1.3; white-space:nowrap; transform: translateY(-1px); }
+.mdline.v b { transform: rotate(-90deg); }
+.mdx, .mdy { position:absolute; pointer-events:none; }
+.mdx { top:-16px; height:16px; border-left:1px dashed var(--df-primary); border-right:1px dashed var(--df-primary); opacity:.55; }
+.mdy { left:-16px; width:16px; border-top:1px dashed var(--df-primary); border-bottom:1px dashed var(--df-primary); opacity:.55; }
 .mdgrid { display:grid; grid-template-columns: 28px 1fr; grid-template-rows: auto auto; gap:6px; }
 .mdh, .mdv { display:flex; align-items:center; gap:6px; color: var(--df-primary); }
 .mdh i { flex:1; height:0; border-top:2px solid var(--df-primary); position:relative; }
@@ -3975,6 +3996,11 @@ class DeviceFloorplanPanel extends HTMLElement {
   }
 
   _inScope(d) {
+    const p = this._plan();
+    if (p && p.site && this.property && !this.s.allFloors && d.area_id) {
+      const a = this.areaById.get(d.area_id);
+      return !a || this._placedHere(d.area_id) || this._siteRoom(a);
+    }
     const f = this._scopeFloor();
     if (!f) return true;
     return !d.area_id || !d.floor_id || d.floor_id === f;
@@ -4075,17 +4101,32 @@ class DeviceFloorplanPanel extends HTMLElement {
     return word || null;
   }
 
+  _isView(p = this._plan()) {
+    return !!p && p.kind === "view" && !p.site;
+  }
+
+  _siteRoom(a) {
+    if (!a.floor_id) return true;
+    return !this.plans.some((o) => o.kind === "floor" && o.floor_id === a.floor_id && !this._containerSrc(o));
+  }
+
+  _placedOn(aid) {
+    return this.plans.find((o) => o.id !== this.s.planId && ((o.anchors || {})[aid] || (o.shapes || {})[aid])) || null;
+  }
+
   _roomsForPlan(withEmpty = false) {
     const f = this._scopeFloor();
+    const p = this._plan(), site = !!(p && p.site && this.property), view = this._isView(p), all = this.s.allFloors;
+    const mine = (a) => (site && !all ? this._siteRoom(a) : !f || a.floor_id === f || !a.floor_id);
     const counts = {};
     for (const d of this.devices) {
       if ((d.loose && !d.physical) || !d.area_id || this.skipped.has(d.id) || !this._inScope(d)) continue;
       counts[d.area_id] = (counts[d.area_id] || 0) + 1;
     }
     return this.areas
-      .filter((a) => this._placedHere(a.area_id) || ((withEmpty || counts[a.area_id]) && (!f || a.floor_id === f || !a.floor_id)))
+      .filter((a) => this._placedHere(a.area_id) || ((withEmpty || counts[a.area_id]) && (view || all || (mine(a) && !this._placedOn(a.area_id)))))
       .map((a) => {
-        const mate = this._levelMates(this._plan()).find((p) => (p.anchors || {})[a.area_id] || (p.shapes || {})[a.area_id]);
+        const mate = this._placedHere(a.area_id) ? null : this._placedOn(a.area_id);
         const away = f && a.floor_id && a.floor_id !== f ? (this.floors.find((x) => x.floor_id === a.floor_id) || {}).name || "another floor" : null;
         return { ...a, count: counts[a.area_id] || 0, pos: this.work ? this.work.anchors[a.area_id] : null, ignored: this._ignoredRooms().includes(a.area_id), mate: mate ? mate.name : null, away };
       });
@@ -4130,16 +4171,24 @@ class DeviceFloorplanPanel extends HTMLElement {
     return this.s.img[plan.image_url] || null;
   }
 
-  _scale() {
-    const p = this._plan();
-    if (!p || !p.width || !p.height || !this.work) return { x: null, y: null, refs: [] };
+  _scale(of = null) {
+    const p = of || this._plan();
+    const refs = of && of.id !== this.s.planId ? of.refs || [] : this.work ? this.work.refs : [];
+    if (!p || !p.width || !p.height || (!of && !this.work)) return { x: null, y: null, refs: [] };
     const per = {};
-    for (const r of this.work.refs) {
+    for (const r of refs) {
       const px = Math.hypot(((r.bx - r.ax) * p.width) / 100, ((r.by - r.ay) * p.height) / 100);
       if (px > 0) per[r.dir] = r.length / px;
     }
     const one = per.h || per.v || null;
-    return { x: per.h || one, y: per.v || one, h: per.h, v: per.v, refs: this.work.refs };
+    return { x: per.h || one, y: per.v || one, h: per.h, v: per.v, refs };
+  }
+
+  _houseSize(p) {
+    const sc = this._scale(p);
+    if (!p || !sc.x || !p.width) return null;
+    const hb = this._houseBox(p);
+    return { w: ((hb ? hb.x1 - hb.x0 : 100) / 100) * p.width * sc.x, h: ((hb ? hb.y1 - hb.y0 : 100) / 100) * p.height * sc.y, walls: !!hb };
   }
 
   _roomM2(aid) {
@@ -5479,6 +5528,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const m2 = this._roomM2(s.shapeEdit);
         ico = "mdi:vector-polygon"; b = `Editing ${esc(this._areaName(s.shapeEdit))}${m2 ? ` · <span id="shm2">${m2}</span>` : ""}`; sm = "Drag corners and walls on the plan.";
         btn = `<button class="btn" data-act="shapereset" title="Back to a rectangle around the room's pin"><ha-icon icon="mdi:restore"></ha-icon>Reset</button><button class="btn danger" data-act="shapedel" title="Remove this room's shape"><ha-icon icon="mdi:trash-can-outline"></ha-icon>Remove</button><button class="btn primary" data-act="shapedone">Done</button>`;
+      } else if (x.norooms && this._plan().site && this.property && !s.allFloors) {
+        ico = "mdi:information-outline"; b = "No rooms to place on the site plan.";
+        sm = "Your house's rooms are on its floors. A room with no floor in Home Assistant (a garden, a driveway) is placed here; All floors shows every room.";
+        btn = `<a class="btn" href="/config/areas/dashboard" target="_blank" rel="noopener" data-ha>Open areas</a>`;
       } else if (x.norooms) {
         const any = this._roomsForPlan(true).length > 0;
         ico = "mdi:information-outline"; b = "No rooms to place yet.";
@@ -6605,9 +6658,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     const plan = this._plan();
     const src = this._imgSrc(plan);
-    const dims = sc.x && plan.width ? `<div class="mdims"><small>Calculated image dimensions</small>
+    const hb = plan.width ? this._houseBox(plan) : null;
+    let dims = "";
+    if (hb && src) {
+      const hs = this._houseSize(plan), mw = hs ? hs.w : null, mh = hs ? hs.h : null;
+      const L = `left:${hb.x0}%;width:${hb.x1 - hb.x0}%`, T = `top:${hb.y0}%;height:${hb.y1 - hb.y0}%`;
+      dims = `<div class="mdims"><small>${sc.x ? "Your home's size, from its outer walls" : "Measure something you know to see your home's size"}</small>
+        <div class="mdwrap"><div class="mdpic" style="aspect-ratio:${plan.width} / ${plan.height}"><img src="${esc(src)}" alt="">
+          <span class="mdx" style="${L}"></span><span class="mdy" style="${T}"></span>
+          <span class="mdline h" style="${L}"><b>${mw != null ? `${mw.toFixed(1)} m` : "? m"}</b></span>
+          <span class="mdline v" style="${T}"><b>${mh != null ? `${mh.toFixed(1)} m` : "? m"}</b></span></div></div></div>`;
+    } else if (sc.x && plan.width) {
+      dims = `<div class="mdims"><small>Calculated image dimensions</small>
       <div class="mdgrid"><span></span><span class="mdh"><i></i><b>${(plan.width * sc.x).toFixed(1)} m</b><i></i></span>
-      <span class="mdv"><i></i><b>${(plan.height * sc.y).toFixed(1)} m</b><i></i></span><span class="mthumb" style="aspect-ratio:${plan.width} / ${plan.height}">${src ? `<img src="${esc(src)}" alt="">` : ""}</span></div></div>` : "";
+      <span class="mdv"><i></i><b>${(plan.height * sc.y).toFixed(1)} m</b><i></i></span><span class="mthumb" style="aspect-ratio:${plan.width} / ${plan.height}">${src ? `<img src="${esc(src)}" alt="">` : ""}</span></div></div>`;
+    }
     const done = refs.length === 2;
     return `<aside class="side" aria-label="Measurements"><div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:ruler"></ha-icon></span><h2>Measurements</h2>${this._tip("measure")}<span style="flex:1"></span><span class="mcount ${done ? "ok" : ""}">${refs.length}/2</span></div>
@@ -6621,7 +6686,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const rooms = allRooms.filter((r) => r.count && !(r.ignored && !r.pos));
     const hidden = allRooms.filter((r) => r.ignored && !r.pos);
     const empty = allRooms.filter((r) => !r.count && !(r.ignored && !r.pos));
-    const left = rooms.filter((r) => !r.pos && !r.mate).length;
+    const view = this._isView();
+    const left = view ? 0 : rooms.filter((r) => !r.pos && !r.mate).length;
     const shapes = this.work.shapes || {};
     const tile = (r) => {
       const c = this._roomCol(r.area_id);
@@ -6650,7 +6716,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const none = isNone(r);
       const uns = isUnsure(r) ? unsure[r.area_id] : null;
       const why = !uns ? "" : uns[0] === "outside" ? "Mostly outside the walls, so its border is a guess." : `One open space with ${esc(uns.slice(1).map((k) => this._areaName(k)).join(", "))}: the border between them is a guess.`;
-      const state = on ? (shp ? `${uns ? "Check the shape" : "On plan"}${m2 ? ` · ${m2}` : ""}${!uns && this._rdAsRead(r.area_id) ? " · Auto-Shape" : ""}` : none ? "No shape found" : "✓ Pin placed") : active ? "Click on the plan" : r.mate ? `On ${esc(r.mate)}` : "Not placed";
+      const state = on ? (shp ? `${uns ? "Check the shape" : "On plan"}${m2 ? ` · ${m2}` : ""}${!uns && this._rdAsRead(r.area_id) ? " · Auto-Shape" : ""}` : none ? "No shape found" : "✓ Pin placed") : active ? "Click on the plan" : r.mate ? `On ${esc(r.mate)}` : view ? "" : "Not placed";
       const c = rc.get(r.area_id);
       const cnt = !devOn ? "" : c && (c.left || c.placed || c.skipped) ? `<span class="rdot">${this._cntHtml(c.left, c.placed, c.skipped, true)}</span>` : r.count ? "" : `<span class="rdot">no devices yet</span>`;
       const hl = s.roomHl === r.area_id;
@@ -6688,10 +6754,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const pcR = (v) => (placedN + left ? (v / (placedN + left)) * 100 : 0);
     const head = `<div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:view-grid-outline"></ha-icon></span><h2>Rooms ${scope}</h2>${this._tip("rooms", mates.length ? ["Rooms", `${TIP_TEXT.rooms[1]} Rooms already on ${mates.map((p) => p.name).join(", ")} are marked; drag one here too if it is on both.`] : null)}</div>
-        <div class="prog" title="Rooms on the plan, and how many of them have a shape"><span><span class="ok">${placedN} placed</span><span class="cnt2"> · ${shapedN} shaped</span></span><span class="${left ? "rem" : "ok"}">${left ? `${left} to place` : "✓ All placed"}</span></div>
+        <div class="prog" title="Rooms on the plan, and how many of them have a shape"><span><span class="ok">${placedN} placed</span><span class="cnt2"> · ${shapedN} shaped</span></span>${view ? "" : `<span class="${left ? "rem" : "ok"}">${left ? `${left} to place` : "✓ All placed"}</span>`}</div>
         <div class="pbar" role="progressbar" aria-valuenow="${Math.round(pcR(placedN))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pcR(shapedN)}%"></i><i class="ppin" style="width:${pcR(placedN - shapedN)}%"></i></div>${glue}${lvl}
         <label class="incsw roomdevsw" title="Devices show faded here, so the rooms stay in front and markers can't be moved by mistake. Place them in Place devices."><ha-icon icon="mdi:map-marker-outline"></ha-icon><span class="ist"><b>Show devices</b><small>Markers and placement counts</small></span><input type="checkbox" role="switch" data-act="roomdev" ${devOn ? "checked" : ""}><span class="swt" aria-hidden="true"></span></label></div>`;
-    const list = sorted.map(roomRow).join("")
+    const pl = this._plan(), afl = (pl.kind === "floor" && pl.floor_id) || (pl.site && this.property) ? `<div class="roomafl"><label class="afl"><input type="checkbox" data-act="allfloors" ${s.allFloors ? "checked" : ""}> All floors</label></div>` : "";
+    const list = sorted.map(roomRow).join("") + afl
       + (hidden.length ? grp("rooms:hidden", "mdi:eye-off-outline", "Hidden rooms", `${hidden.length} · not on this plan`, () => hidden.map(hiddenRow).join("")) : "")
       + (empty.length ? grp("rooms:empty", "mdi:view-grid-outline", "Empty rooms", `${empty.length} · no devices assigned yet`, () => empty.slice().sort((a, b) => a.name.localeCompare(b.name)).map(roomRow).join("")) : "");
     return `<aside class="side" aria-label="Rooms" data-droptext="Drop to remove from the plan"><div class="stick">${head}</div>
@@ -6749,7 +6816,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const goneN = s.goneOnly || s.nbOff.gone ? 0 : this.devices.filter((d) => this.work.positions[d.id] && this._inScope(d) && this._isGone(d)).length;
     const goneBar = goneN ? this._noticeHtml({ act: "showgone", lead: `<span class="nbi"><ha-icon icon="mdi:alert-circle-outline"></ha-icon></span>`, title: `${goneN} device${goneN > 1 ? "s" : ""} no longer in Home Assistant`, sub: "Their integration was removed or isn't loading. If they are gone, remove them from the plan.", go: "Review ›", xv: "gone", xt: "Close for now. It is back the next time you open the Editor." }) : "";
     const upgBar = !s.wn && !s.nbOff.upg && this._dwBarGroups().length ? this._noticeHtml({ act: "dwupghelp", lead: `<span class="nbi"><ha-icon icon="mdi:door"></ha-icon></span>`, title: "Your doors and windows are ready for an upgrade", sub: "Discover the new opening experience while keeping your existing dashboard style.", go: "Explore ›", xv: "upg", xt: "Close for now. It is back the next time you open the Editor." }) : "";
-    const grp = `<label class="gby">Group by <select data-act="groupby"><option value="room" ${s.groupBy === "room" ? "selected" : ""}>Room</option><option value="type" ${s.groupBy === "type" ? "selected" : ""}>Type</option><option value="conn" ${s.groupBy === "conn" ? "selected" : ""}>Connection</option></select></label>${plan.kind === "floor" && plan.floor_id ? `<label class="afl"><input type="checkbox" data-act="allfloors" ${s.allFloors ? "checked" : ""}> All floors</label>` : ""}`;
+    const grp = `<label class="gby">Group by <select data-act="groupby"><option value="room" ${s.groupBy === "room" ? "selected" : ""}>Room</option><option value="type" ${s.groupBy === "type" ? "selected" : ""}>Type</option><option value="conn" ${s.groupBy === "conn" ? "selected" : ""}>Connection</option></select></label>${(plan.kind === "floor" && plan.floor_id) || (plan.site && this.property) ? `<label class="afl"><input type="checkbox" data-act="allfloors" ${s.allFloors ? "checked" : ""}> All floors</label>` : ""}`;
     const hidChips = s.toolsOpen ? "" : this._hiddenChipsHtml(plan);
     const controls = s.toolsOpen ? `<div class="controls">
         <label class="sbox"><ha-icon icon="mdi:magnify"></ha-icon><input class="search" id="q" type="search" placeholder="Name, room, model or entity…" value="${esc(s.q)}" aria-label="Search devices and entities"></label>
@@ -6765,7 +6832,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           <span class="lmwrap"><button class="small" data-act="listmenu" aria-label="Device Explorer menu" aria-expanded="${!!s.listMenu}" title="Device Explorer menu">⋯</button>${menu}</span>
           <button class="small" data-act="sidehide" title="Hide the side panel" aria-label="Hide the side panel">${SVG.panel}</button>
           <button class="small tgl ${s.toolsOpen ? "on" : ""}" data-act="tools" title="${s.toolsOpen ? "Hide search and filters" : "Show search and filters"}" aria-label="${s.toolsOpen ? "Hide search and filters" : "Show search and filters"}" aria-pressed="${s.toolsOpen}"><ha-icon icon="mdi:tune-variant"></ha-icon></button></div>
-        ${total ? `<div class="prog" title="${total} included devices${s.allFloors ? "" : " on this floor"} · skipped devices and other floors are not counted">${progTxt}<span class="rem">${left ? lk("unplaced", "rem", `${left} to place`) : "all placed"}</span></div><div class="pbar" role="progressbar" aria-valuenow="${Math.round(pc(done))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pc(done - apx)}%"></i>${apx ? `<i class="pap" style="width:${pc(apx)}%"></i>` : ""}</div>` : ""}
+        ${total ? `<div class="prog" title="${total} included devices${s.allFloors ? "" : " on this floor"} · skipped devices and other floors are not counted">${progTxt}${this._isView() ? "" : `<span class="rem">${left ? lk("unplaced", "rem", `${left} to place`) : "all placed"}</span>`}</div><div class="pbar" role="progressbar" aria-valuenow="${Math.round(pc(done))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pc(done - apx)}%"></i>${apx ? `<i class="pap" style="width:${pc(apx)}%"></i>` : ""}</div>` : ""}
         ${searching ? this._viewNavHtml(sCands, statuses, sCount) : this._viewNavHtml(scoped, statuses, { left, done, apx })}</div>`;
     const ov = this._overlayPts(searching);
     const skippedDevs = searching || s.status.length || s.roomOnly ? [] : scoped.filter((d) => ["skipped", "hiddenroom"].includes(statuses.get(d.id)) && (!d.loose || d.physical));
@@ -6833,7 +6900,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if ((s.q || "").trim()) chip("qx", `\u201c${s.q.trim()}\u201d`);
     if (s.type.length) chip("typex", `Type: ${few(s.type, (x) => x) || "none"}`);
     if (s.conn.length) chip("connx", `Connection: ${few(s.conn, (x) => (CONN[x] || {}).label || x) || "none"}`);
-    if (s.allFloors && plan && plan.kind === "floor" && plan.floor_id) chip("allflx", "All floors");
+    if (s.allFloors && plan && ((plan.kind === "floor" && plan.floor_id) || (plan.site && this.property))) chip("allflx", "All floors");
     if (s.newOnly) chip("newx", "New only");
     if (s.goneOnly) chip("gonex", "No longer in Home Assistant");
     if (s.roomOnly) chip("gonlyx", `Only ${(this.areaById.get(s.roomOnly) || {}).name || "this room"}`);
@@ -9229,6 +9296,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const rows = this._dwDevices();
     for (const k of keys) this._dwAttach(id, k, rows.find((x) => x.key === k) || this._dwRow(k));
     const o = this._dwStore()[id];
+    const items = this._dwItems({ ...o, id });
+    for (const x of items) if (keys.includes(x.key)) x.slot = { p: "pw", s: "s0", c: "c0", l: "l" }[this._dwGroupOf(o, x.eid, x.role, x.key)] || x.slot;
+    this._dwFollow(o, items);
+    this._dwPut(o, items, id);
     this.s.dwLast = { ...(this.s.dwLast || {}), [o.a || "-"]: id, [o.b || "-"]: id };
     this.s.dwFlash = { op: id, keys };
     clearTimeout(this._dwFlT);
@@ -10260,7 +10331,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!this.work || this._rdT) return;
     const need = () => !!this.work && this._rdIds().length > 0 && !this._rdWallsOk();
     const walls = () => { if (need() && this._rd && this._rd.read && !this._rd.wallsTried) { this._rd.wallsTried = true; if (this._rdWalls()) this._scheduleSave(); } };
-    if (!["rooms", "doors"].includes(this.s.tool) && !need()) return;
+    if (!["rooms", "doors", "measure"].includes(this.s.tool) && !need()) return;
     const img = this.shadowRoot && this.shadowRoot.getElementById("planimg");
     if (!img) return;
     if (!img.complete) { img.addEventListener("load", () => this._rdWarm(), { once: true }); return; }
@@ -10268,6 +10339,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     this._rdT = setTimeout(() => {
       this._rdT = null;
       if (this._rdNow()) walls();
+      if (this.s.tool === "measure") this._render();
     }, 400);
   },
 
@@ -10475,6 +10547,44 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._wallsPic = null;
       return true;
     } catch (_e) { return false; }
+  },
+
+  _houseBox(p) {
+    if (!p) return null;
+    const open = !!this.work && p.id === this.s.planId;
+    const wl = open ? (this.work.reader || {}).walls : (p.reader || {}).walls;
+    let W = 0, H = 0, m = null, key = "";
+    if (wl && wl.d && wl.w && wl.h) {
+      key = wl.d;
+      if (this._hbox && this._hbox.key === key) return this._hbox.box;
+      try { m = wlUnpack(wl); W = wl.w; H = wl.h; } catch (_e) { m = null; }
+    }
+    if (!m && open) {
+      const r = this._rdRead();
+      if (r && r.wall) { key = `${this._rd.src}#read`; if (this._hbox && this._hbox.key === key) return this._hbox.box; m = r.wall; W = r.W; H = r.H; }
+    }
+    if (!m || !W || !H) return null;
+    const seen = new Uint8Array(W * H), st = new Int32Array(W * H);
+    let best = null, bestN = 0;
+    for (let i0 = 0; i0 < W * H; i0++) {
+      if (!m[i0] || seen[i0]) continue;
+      let n = 0, sp = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+      st[sp++] = i0;
+      seen[i0] = 1;
+      while (sp) {
+        const i = st[--sp], x = i % W, y = (i / W) | 0;
+        n++;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) if (j >= 0 && m[j] && !seen[j]) { seen[j] = 1; st[sp++] = j; }
+      }
+      if (n > bestN) { bestN = n; best = [x0, y0, x1 + 1, y1 + 1]; }
+    }
+    const box = best && (best[2] - best[0]) / W >= 0.2 && (best[3] - best[1]) / H >= 0.2 ? { x0: (best[0] / W) * 100, y0: (best[1] / H) * 100, x1: (best[2] / W) * 100, y1: (best[3] / H) * 100 } : null;
+    this._hbox = { key, box };
+    return box;
   },
 
   _rdPicId() {
@@ -13759,12 +13869,37 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           d.stIn = (d.stIn || []).filter((x) => x.id !== id);
         }
         if (act === "stform") d.stForm = { k: el.dataset.k, id, b: el.dataset.b != null ? el.dataset.b : ((d.linked || []).find((x) => x.plan_id === id) || {}).building || "" };
+        if (act === "stform" && el.dataset.k === "site") {
+          const site = this.plans.find((p) => p.id === d.site), cur = d.stSite || this._siteKind(site);
+          Object.assign(d, { mk: cur.mk, pw: cur.pw || null, pd: cur.pd || null, col: cur.col || null, colWas: d.stSite ? null : cur.col || null, file: cur.file || null, err: null });
+          if (!cur.col && cur.mk === "plain" && site) this._siteColour(site).then((c) => { if (c && d.stForm && d.stForm.k === "site" && !d.col) { d.col = c; d.colWas = c; this._render(); } });
+        }
         if (act === "stformx") d.stForm = null;
         if (act === "strepmove" && d.stForm) d.stForm.move = el.dataset.v;
         if (act === "stcreate") {
           this._structRet = { d, b: el.dataset.b || "" };
           s.dialog = { type: "create" };
           s.form = null;
+          this._render();
+          break;
+        }
+        if (act === "stformok" && d.stForm && d.stForm.k === "site") {
+          this._propRead(d);
+          const site = this.plans.find((p) => p.id === d.site), was = this._siteKind(site);
+          if (d.mk === "plain" && !(d.pw >= 2 && d.pw <= 2000 && d.pd >= 2 && d.pd <= 2000)) {
+            d.err = "Enter the width and the depth of the plot in metres (2 to 2000).";
+            this._render();
+            break;
+          }
+          if (d.mk === "image" && !d.file && was.mk !== "image") {
+            d.err = "Choose an image of your plot.";
+            this._render();
+            break;
+          }
+          const same = d.mk === "image" ? !d.file : was.mk === "plain" && +d.pw === +was.pw && +d.pd === +was.pd && (d.col || null) === (d.colWas || null);
+          d.stSite = same ? null : { mk: d.mk, pw: d.pw, pd: d.pd, col: d.col || SITE_COLOURS[0][0], file: d.file || null };
+          d.stForm = null;
+          d.err = null;
           this._render();
           break;
         }
@@ -14030,6 +14165,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "propopt":
         if (s.dialog && s.dialog.type === "prop") s.dialog.opt = Number(el.dataset.v);
         this._render();
+        break;
+      case "propcol":
+        if (s.dialog && s.dialog.type === "prop") {
+          this._propRead(s.dialog);
+          s.dialog.col = el.dataset.v;
+          this._render();
+        }
         break;
       case "propmk":
         if (s.dialog && s.dialog.type === "prop" && !e.target.closest("input,label.btn")) {
@@ -17824,14 +17966,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return new File([blob], `turned.${type.split("/")[1]}`, { type });
   },
 
-  async _uploadFile(plan, file, quiet = false, turn = 0) {
+  async _uploadFile(plan, file, quiet = false, turn = 0, scale = "") {
     if (!file || !plan) return null;
     try {
       const url0 = URL.createObjectURL(file);
       const size = await this._imageSize(url0).finally(() => URL.revokeObjectURL(url0));
       this.s.save = "busy";
       this._renderSave();
-      const url = `/api/${WS}/upload?plan_id=${encodeURIComponent(plan.id)}&width=${size.w}&height=${size.h}${turn ? `&turn=${turn}` : ""}`;
+      const url = `/api/${WS}/upload?plan_id=${encodeURIComponent(plan.id)}&width=${size.w}&height=${size.h}${turn ? `&turn=${turn}` : ""}${scale ? `&scale=${scale}` : ""}`;
       const init = { method: "POST", body: file, headers: { "Content-Type": file.type } };
       const resp = this._hass.fetchWithAuth ? await this._hass.fetchWithAuth(url, init) : await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${this._hass.auth.data.access_token}` } });
       if (!resp.ok) {
@@ -18292,6 +18434,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       });
     }
     const work = clone(Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, this.work[k] ?? PLAN_WORK[k]])));
+    if (this.work) work.reader = clone(this._rdTidy());
     const devices = {}, areas = {};
     const note = (v) => {
       if (typeof v !== "string") return;
@@ -18914,7 +19057,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     };
     const k = this._propKey(d);
     if (k === "name" && v("propname") != null) d.name = v("propname").trim();
-    if (k === "create") {
+    if (k === "create" || (d.stForm || {}).k === "site") {
       if (v("propw") != null) d.pw = Number(v("propw"));
       if (v("propd") != null) d.pd = Number(v("propd"));
     }
@@ -18953,6 +19096,54 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     this._render();
   },
 
+  async _sitePlain(pw, pd, col) {
+    const W = 1600;
+    const H = Math.max(100, Math.round((W * pd) / pw));
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const g = c.getContext("2d");
+    const sw = SITE_COLOURS.find((x) => x[0] === col) || SITE_COLOURS[0];
+    g.fillStyle = sw[0];
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = sw[2] ? "rgba(255,255,255,.08)" : "rgba(0,0,0,.08)";
+    g.lineWidth = 1;
+    const step = (W / pw) * 5;
+    for (let x = step; x < W; x += step) g.strokeRect(Math.round(x) + 0.5, -1, 0, H + 2);
+    for (let y = step; y < H; y += step) g.strokeRect(-1, Math.round(y) + 0.5, W + 2, 0);
+    const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+    return new File([blob], "site.png", { type: "image/png" });
+  },
+
+  async _siteColour(p) {
+    const src = this._imgSrc(p);
+    if (!src) return null;
+    try {
+      const img = await new Promise((res, rej) => {
+        const im = new Image();
+        im.crossOrigin = "anonymous";
+        im.onload = () => res(im);
+        im.onerror = rej;
+        im.src = src;
+      });
+      const c = document.createElement("canvas");
+      c.width = c.height = 1;
+      const g = c.getContext("2d");
+      g.drawImage(img, 2, 2, 1, 1, 0, 0, 1, 1);
+      const [r, gg, b] = g.getImageData(0, 0, 1, 1).data;
+      const near = (hex) => { const n = parseInt(hex.slice(1), 16); return Math.abs((n >> 16) - r) + Math.abs(((n >> 8) & 255) - gg) + Math.abs((n & 255) - b); };
+      return SITE_COLOURS.reduce((best, x) => (near(x[0]) < near(best[0]) ? x : best))[0];
+    } catch (_e) {
+      return null;
+    }
+  },
+
+  _siteKind(p) {
+    const r = (p && p.refs) || [];
+    const h = r.find((x) => x.dir === "h" && x.ax === 0 && x.bx === 100), v = r.find((x) => x.dir === "v" && x.ay === 0 && x.by === 100);
+    return r.length === 2 && h && v ? { mk: "plain", pw: h.length, pd: v.length } : { mk: "image" };
+  },
+
   async _propMakeSite(d) {
     let file = null;
     let mpp = null;
@@ -18961,22 +19152,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         d.err = "Enter the width and the depth of the plot in metres (2 to 2000).";
         return false;
       }
-      const W = 1600;
-      const H = Math.max(100, Math.round((W * d.pd) / d.pw));
-      const c = document.createElement("canvas");
-      c.width = W;
-      c.height = H;
-      const g = c.getContext("2d");
-      g.fillStyle = "#eeebe3";
-      g.fillRect(0, 0, W, H);
-      g.strokeStyle = "rgba(0,0,0,.08)";
-      g.lineWidth = 1;
-      const step = (W / d.pw) * 5;
-      for (let x = step; x < W; x += step) g.strokeRect(Math.round(x) + 0.5, -1, 0, H + 2);
-      for (let y = step; y < H; y += step) g.strokeRect(-1, Math.round(y) + 0.5, W + 2, 0);
-      const blob = await new Promise((res) => c.toBlob(res, "image/png"));
-      file = new File([blob], "site.png", { type: "image/png" });
-      mpp = d.pw / W;
+      file = await this._sitePlain(d.pw, d.pd, d.col);
+      mpp = d.pw / 1600;
     } else if (d.mk === "image") {
       file = d.file;
       if (!file) {
@@ -19189,6 +19366,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._applyState(st);
       }
       if (done) await this._propScaleApply(d);
+      if (done && d.stSite) await this._siteApply(d);
       d.saved = true;
       d.moved = res.moved || [];
       return true;
@@ -19336,13 +19514,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return `<div class="propchosen"><span class="ptimg">${this._imgSrc(sp) ? `<img src="${esc(this._imgSrc(sp))}" alt="" draggable="false">` : ""}</span><span><b>${esc(sp.name)}</b><small>Your site plan · made in this wizard</small></span></div>
         <p class="fhelp">Next, choose the main floor of your house and line it up on it.</p>`;
     }
-    const card = (k, icon, title, body) => `<div class="propopt pmk ${d.mk === k ? "on" : ""}" data-act="propmk" data-v="${k}" role="button" tabindex="0"><span class="pok"><ha-icon icon="${icon}"></ha-icon></span><b>${title}</b>${body}</div>`;
     return `<p class="prolead">Your site plan is the overview of the whole plot: the house, the garden and anything else on it. Make it from an image of the plot, or from a plain background of its size.</p>
-      <div class="propopts two">
-      ${card("image", "mdi:image-outline", "An image of your plot", `<span>An aerial photo, a screenshot of a map or a drawing of the plot.</span>${d.mk === "image" ? `<label class="btn"><input type="file" id="propfile" accept="image/png,image/jpeg,image/webp" hidden>${d.file ? esc(d.file.name) : "Choose an image…"}</label>` : ""}`)}
-      ${card("plain", "mdi:texture-box", "A plain background", `<span>A light background of the plot's size, with a line every 5 m. Its size is set, so the house fits in at the right size if it's measured.</span>${d.mk === "plain" ? `<span class="proprow"><label class="f">Width (m)<input type="number" id="propw" min="2" max="2000" step="0.5" value="${d.pw || ""}"></label><label class="f">Depth (m)<input type="number" id="propd" min="2" max="2000" step="0.5" value="${d.pd || ""}"></label></span>` : ""}`)}
-      </div>
+      ${this._siteCards(d)}
       <p class="fhelp">It's added to your plans as “Site plan” when you press Next. You can rename it later.</p>`;
+  },
+
+  _siteCards(d, cur = null) {
+    const card = (k, icon, title, body) => `<div class="propopt pmk ${d.mk === k ? "on" : ""}" data-act="propmk" data-v="${k}" role="button" tabindex="0"><span class="pok"><ha-icon icon="${icon}"></ha-icon></span><b>${title}</b>${body}</div>`;
+    const sw = SITE_COLOURS.map((c) => `<button class="sitesw ${(d.col || SITE_COLOURS[0][0]) === c[0] ? "on" : ""}" data-act="propcol" data-v="${c[0]}" style="background:${c[0]}" title="${c[1]}" aria-label="${c[1]}" aria-pressed="${(d.col || SITE_COLOURS[0][0]) === c[0]}"></button>`).join("");
+    const pick = cur && cur.mk === "image" ? "Choose another image…" : "Choose an image…";
+    return `<div class="propopts two">
+      ${card("image", "mdi:image-outline", "An image of your plot", `<span>An aerial photo, a screenshot of a map or a drawing of the plot.</span>${d.mk === "image" ? `<label class="btn"><input type="file" id="propfile" accept="image/png,image/jpeg,image/webp" hidden>${d.file ? esc(d.file.name) : pick}</label>` : ""}`)}
+      ${card("plain", "mdi:texture-box", "A plain background", `<span>A background of the plot's size, with a line every 5 m. Its size is set, so the house fits in at the right size if it's measured.</span>${d.mk === "plain" ? `<span class="proprow"><label class="f">Width (m)<input type="number" id="propw" min="2" max="2000" step="0.5" value="${d.pw || ""}"></label><label class="f">Depth (m)<input type="number" id="propd" min="2" max="2000" step="0.5" value="${d.pd || ""}"></label></span><span class="sitecols"><small>Background</small>${sw}</span>` : ""}`)}
+      </div>`;
   },
 
   _propStepHouse(d, _name) {
@@ -19550,7 +19734,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         ${plans.map((p) => row(p, inHouse, inHouse ? "" : title)).join("")}${ro ? "" : this._stFormHtml(d, b) + adders(b)}</div>`;
     const site = this.plans.find((p) => p.id === d.site);
     const siteRooms = ro && site ? Object.keys(site.anchors || {}).filter((k) => !k.startsWith("__")).map((k) => (this.areaById.get(k) || {}).name || k) : [];
-    const siteRow = site ? `<div class="strow site"><span class="rdlv ic"><ha-icon icon="mdi:map-outline"></ha-icon></span><span class="stn"><b>${esc(site.name)}</b><small>Site plan${siteRooms.length ? ` · ${siteRooms.length} room${siteRooms.length === 1 ? "" : "s"}: ${siteRooms.map(esc).join(", ")}` : ""}</small></span></div>` : "";
+    const sk = d.stSite || this._siteKind(site);
+    const what = sk.mk === "plain" ? `Plain background · ${+sk.pw} × ${+sk.pd} m` : "Picture";
+    const siteRow = site ? `<div class="stcard"><div class="strow site"><span class="rdlv ic"><ha-icon icon="mdi:map-outline"></ha-icon></span><span class="stn"><b>${esc(site.name)}</b><small>${what}${d.stSite ? " · changed when you press Save" : ""}${siteRooms.length ? ` · ${siteRooms.length} room${siteRooms.length === 1 ? "" : "s"}: ${siteRooms.map(esc).join(", ")}` : ""}</small></span>${ro ? "" : `<button class="small" data-act="stform" data-k="site" data-b="__site" title="Edit ${esc(site.name)}" aria-label="Edit ${esc(site.name)}"><ha-icon icon="mdi:pencil"></ha-icon></button>`}</div>${ro ? "" : this._stFormHtml(d, "__site")}</div>` : "";
     const VK = DF_VIEWS_KEY;
     const vfree = free.filter((p) => !Number.isFinite(p.level));
     const vrow = (p) => {
@@ -19588,6 +19774,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (b === DF_VIEWS_KEY) return `<div class="stform"><b>Add a view</b><label class="f">Floorplan${sel("stasg", free.filter((x) => !Number.isFinite(x.level)))}</label><p class="fhelp">Only plans without a floor level (side views) can be added here.</p>${acts("Add")}</div>`;
       return `<div class="stform"><b>Assign a plan to ${esc(b ? b : d.houseName || this._houseName())}</b><label class="f">Floorplan${sel("stasg", free)}</label>${acts("Assign")}</div>`;
     }
+    if (f.k === "site") {
+      const site = this.plans.find((x) => x.id === d.site);
+      const main = this.plans.find((x) => x.id === this._stState(d).main), hs = this._houseSize(main);
+      const hline = !main ? "" : hs ? `<p class="fhelp">${esc(main.name)}: ${hs.w.toFixed(1)} × ${hs.h.toFixed(1)} m${hs.walls ? ", from its outer walls" : ", the whole picture"}.</p>` : `<p class="fhelp">${esc(main.name)} isn't measured yet, so it's placed on the plot by eye. Measure it in Measure to fit it at its real size.</p>`;
+      return `<div class="stform"><b>Edit ${esc((site && site.name) || "Site plan")}</b>${this._siteCards(d, this._siteKind(site))}${d.mk === "plain" ? hline : ""}
+        <p class="fhelp">Everything on the site plan keeps its place in metres when the plot size changes. A new image keeps everything where it is on the picture.</p>${d.err ? `<p class="fhelp warn">${esc(d.err)}</p>` : ""}${acts("Apply")}</div>`;
+    }
     if (f.k === "rename") {
       const cur = b ? b : d.houseName || this._houseName();
       return `<div class="stform"><b>Rename ${esc(cur)}</b><label class="f">Name<input type="text" id="strn" maxlength="40" value="${esc(cur)}"></label>${acts("Rename")}</div>`;
@@ -19616,6 +19809,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     for (const id of d.stOut || []) out.push(`${nm(id)} removed`);
     for (const x of d.stIn || []) out.push(`${nm(x.id)} added`);
     if (d.houseName && d.houseName !== this._houseName()) out.push(`${this._houseName()} renamed ${d.houseName}`);
+    if (d.stSite) out.push(d.stSite.mk === "plain" ? `${nm(d.site)}: ${+d.stSite.pw} × ${+d.stSite.pd} m` : `${nm(d.site)}: new image`);
     return out;
   },
 
@@ -19633,6 +19827,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     for (const id of d.stOut || []) if (!(d.linked || []).some((b) => b.plan_id === id) && !(d.views || []).includes(id)) await up(id, { own: true });
     for (const r of d.stRep || []) await up(r.old, { own: true });
+  },
+
+  async _siteApply(d) {
+    const site = this.plans.find((p) => p.id === d.site), was = this._siteKind(site), nw = d.stSite;
+    d.stSite = null;
+    if (!site || !nw) return;
+    if (this.s.planId === site.id) await this._flushSave();
+    const plain = nw.mk === "plain";
+    const file = plain ? await this._sitePlain(nw.pw, nw.pd, nw.col) : nw.file;
+    if (!file) return;
+    const scale = plain && was.mk === "plain" ? `${(was.pw / nw.pw).toFixed(6)},${(was.pd / nw.pd).toFixed(6)}` : "";
+    await this._uploadFile(site, file, true, 0, scale);
+    const refs = plain ? [{ ax: 0, ay: 50, bx: 100, by: 50, length: nw.pw, dir: "h" }, { ax: 50, ay: 0, bx: 50, by: 100, length: nw.pd, dir: "v" }] : was.mk === "plain" ? [] : null;
+    if (refs) Object.assign(site, await this._ws("plan/update", { plan_id: site.id, refs }));
+    this._signImage(site);
+    this._applyState(await this._ws("state"));
+    if (this.s.planId === site.id) this._openPlan(site.id);
   },
 
   _propCut() {

@@ -23,5 +23,5 @@
   "issue_tracker": "https://github.com/JohnKotrolos/ha-device-floorplan/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.16.0"
+  "version": "0.16.1"
 }

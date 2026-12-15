@@ -57,6 +57,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (dlg.type === "align") return this._alignHtml(dlg, wrap);
     if (dlg.type === "prop") return this._propHtml(dlg, wrap);
     if (dlg.type === "sitedisp") return this._siteDispHtml(dlg, wrap);
+    if (dlg.type === "lightb") return this._lightBoundsHtml(dlg, wrap);
     if (dlg.type === "props") return this.property && this.property.done ? this._propsHtml(wrap) : "";
     if (dlg.type === "propadd") return this._propAddHtml(dlg, wrap);
     if (dlg.type === "dupchoice") return this._dupChoiceHtml(dlg, wrap);
@@ -267,37 +268,35 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const title = p ? (p.kind === "view" ? "Plan settings" : "Floor settings") : inline ? "Create your first plan" : "New plan";
     const intro = !p ? `<p>A plan is one floor of your home, or any other view (garden, a single room…). A floor can have several plans (the house and its garden, or the two halves of a big floor): on the card ◀ ▶ go between them. ${inline ? "Start with one floor: you can add more floors later." : ""}</p>` : "";
     let imageBlock;
-    if (p && p.image_url && !f.changeImage && !f.image) {
+    // A plan that already has its picture: the picture and the perspective as one-line rows (14 Dec, John): the
+    // thumbnail with Replace, and the chosen perspective that opens to change it
+    const compact = !!(p && p.image_url && !f.changeImage && !f.image);
+    if (compact) {
+      const src = this._imgSrc(p);
+      imageBlock = `${src ? `<img class="fthumb" src="${esc(src)}" alt="" title="${esc(p.image_source === "ha" ? `Linked to ${p.image_url} (a backup copy is kept)` : "Stored by Device Floorplan")}">` : ""}<button class="btn" data-act="changeimg">Replace</button>`;
+    } else if (p && p.image_url && !f.changeImage && !f.image) {
       const src = this._imgSrc(p);
       imageBlock = `<div class="chosen">${src ? `<img src="${esc(src)}" alt="">` : ""}<div class="t"><b>Floorplan preview</b>${p.image_source === "ha" ? `Linked to ${esc(p.image_url)} (a backup copy is kept)` : "Stored by Device Floorplan"}</div><button class="btn" data-act="changeimg">Replace</button></div>`;
     } else imageBlock = this._imageChooserHtml("form", p && p.image_url ? p : null);
     const refsN = p && this.work && p.id === this.s.planId ? (this.work.refs || []).length : 0;
-    const typeBlock = hasImage
+    const perspOpen = !compact || f.perspOpen || (p && img !== (p.image_type || "top"));
+    const perspTip = this._tip("persp", ["Plan perspective", "Top-down: a plan seen from above; you can measure it, and distances work (AI assistants, the card). Angled: a 3D-style or perspective picture; place devices where they appear; measuring is off."]);
+    const perspHead = compact ? `<div class="fsrow"><div class="fsh"><ha-icon icon="mdi:axis-arrow"></ha-icon><b>Plan perspective</b>${perspTip}</div><button class="fsval" data-act="perspopen" aria-expanded="${!!perspOpen}">${img === "angled" ? "Angled view" : "Top-down plan"}<ha-icon icon="mdi:chevron-${perspOpen ? "up" : "down"}"></ha-icon></button></div>` : "";
+    const typeBlock = hasImage && compact
+      ? `<div class="fsec">${perspHead}${perspOpen ? `<div class="pcards">
+        ${opt("top", "Top-down plan", "Measurements & distances", TOPSVG)}
+        ${opt("angled", "Angled view", "Perspective · No measurements", ANGSVG)}</div>
+        ${p.image_type !== "angled" && img === "angled" && refsN ? `<div class="fnote">Your measurements are kept, but not used while the view is angled.</div>` : ""}` : ""}</div>`
+      : hasImage
       ? `<div class="fsec"><div class="fsh"><ha-icon icon="mdi:axis-arrow"></ha-icon><b>Plan perspective</b>${this._tip("persp", ["Plan perspective", "Top-down: a plan seen from above; you can measure it, and distances work (AI assistants, the card). Angled: a 3D-style or perspective picture; place devices where they appear; measuring is off."])}</div><div class="pcards">
         ${opt("top", "Top-down plan", "Measurements & distances", TOPSVG)}
         ${opt("angled", "Angled view", "Perspective · No measurements", ANGSVG)}</div>
         ${p && p.image_type !== "angled" && img === "angled" && refsN ? `<div class="fnote">Your measurements are kept, but not used while the view is angled.</div>` : ""}</div>`
       : "";
     // 0.13.9.5: where north is on the picture, for compass words (AI assistants, actions). Optional.
-    const nv = p ? (f.north !== undefined ? f.north : p.north) : null;
-    const dirs = [["0", "↑ Up"], ["45", "↗ Up right"], ["90", "→ Right"], ["135", "↘ Down right"], ["180", "↓ Down"], ["225", "↙ Down left"], ["270", "← Left"], ["315", "↖ Up left"]];
-    const nset = nv != null && nv !== "";
-    const ang = nset ? Math.round(Number(nv)) % 360 : 0;
-    // 0.14.9.11: a light dial with ticks, 8 clickable arrows outside it (the chosen one a blue badge),
-    // a simple two-colour needle, and an upright "N" at the needle's tip.
-    const pt = (deg, r) => { const a = (deg * Math.PI) / 180; return [(Math.sin(a) * r).toFixed(1), (-Math.cos(a) * r).toFixed(1)]; };
-    const ticks = dirs.map(([v]) => { const [x1, y1] = pt(Number(v), Number(v) % 90 ? 36 : 34); const [x2, y2] = pt(Number(v), 39); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="ctk"/>`; }).join("");
-    const arrows = dirs.map(([v, t]) => { const [x, y] = pt(Number(v), 55); const on = nset && ang === Number(v); return `<g class="carw ${on ? "on" : ""}" data-act="compass" data-v="${v}" transform="translate(${x} ${y})"><title>North ${t.slice(2)}</title><circle r="10" class="cb"/><g transform="rotate(${v})"><path d="M0 5V-5M-3.5 -1.5L0 -5L3.5 -1.5" class="ca"/></g></g>`; }).join("");
-    const [nx, ny] = pt(ang, 28);
-    const compass = `<svg class="compass ${nset ? "" : "unset"}" viewBox="-70 -70 140 140" role="group" aria-label="North on the plan: click a direction">
-      <circle r="39" class="cr"/>${ticks}
-      <g transform="rotate(${ang})"><path d="M0 -21L5 0L-5 0Z" class="cn"/><path d="M0 21L5 0L-5 0Z" class="cs"/></g><circle r="3" class="cc"/>
-      ${nset ? `<text x="${nx}" y="${ny}" class="ct">N</text>` : ""}${arrows}</svg>`;
-    const northBlock = p ? `<div class="fsec north"><div class="fsh"><ha-icon icon="mdi:compass-outline"></ha-icon><b>Plan orientation</b>${this._tip("north", ["North on the plan", "Optional. Where north is on this picture: AI assistants can then say “the north side of the kitchen” or which way a window faces. Click a direction on the compass, or choose it in the list."])}</div>
-      <div class="fnrow">${compass}<label class="f" style="flex:1">North on the plan<select id="fnorth"><option value="" ${!nset ? "selected" : ""}>Not set</option>${dirs.map(([v, t]) => `<option value="${v}" ${nset && ang === Number(v) ? "selected" : ""}>${t}</option>`).join("")}</select><small class="fhelp">Optional: compass words for AI assistants.</small></label></div></div>` : "";
-    // 0.15.17 (openings design v1, decision 8): DF draws the doors and windows you set over the plan's own drawing of them
-    const om = (p && p.op_mask) || "auto";
-    const opBlock = p ? `<div class="fsec"><div class="fsh"><ha-icon icon="mdi:door"></ha-icon><b>Doors and windows</b></div><label class="f">Cover the plan's own drawing<select id="fopmask">${[["auto", "Automatic (colours from your picture)"], ["light", "Light"], ["dark", "Dark"], ["off", "Off"]].map(([v, t]) => `<option value="${v}" ${om === v ? "selected" : ""}>${t}</option>`).join("")}</select><small class="fhelp">DF draws each door and window you set. This hides the picture's own lines under it.</small></label></div>` : "";
+    // Property orientation v1: one north for the site and the house; a building follows the site or has its own.
+    const northBlock = p ? this._northBlock(p, f, compact) : "";
+    // The Realistic doors and windows always cover the picture's own drawing; Classic shows it (14 Dec: no setting)
     const importLink = !p ? `<div style="font-size:13px;color:var(--df-sec)">Have a backup? <button class="link" data-act="importplan">Import a plan from a file (.json)</button><input type="file" id="importfile" accept="application/json,.json" hidden></div>` : "";
     const fl = p && p.floor_id && this.floors.find((x) => x.floor_id === p.floor_id);
     const sub = p ? `${esc(p.name)}${fl && fl.level != null ? ` · Level ${fl.level}` : p.site ? " · the site plan" : p.kind === "view" ? " · a view" : ""}` : "";
@@ -310,9 +309,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       ${where === "level" ? `<label class="f" title="0 = ground floor, 1 = first floor, −1 = basement">Level<input type="number" id="flevel" value="${esc(level)}" step="1"></label>` : ""}
       ${p ? `<label class="f" title="Devices set to “Ceiling” follow it; AI assistants say “on the ceiling” near it">Ceiling height (m)<input type="number" id="fceiling" value="${esc(f.ceiling ?? (p.ceiling || 2.6))}" min="1.8" max="8" step="0.05"></label>` : ""}</div>
       ${where === "level" ? `<small class="fhelp">Level: 0 = ground floor, 1 = first floor, −1 = basement.</small>` : ""}</div>
-      <div class="fsec"><div class="fsh"><ha-icon icon="mdi:image-outline"></ha-icon><b>Floorplan image</b>${this._tip("imgbg", ["Floorplan image", imgTip])}</div>${imageBlock}
+      <div class="fsec ${compact ? "fline" : ""}"><div class="fsh"><ha-icon icon="mdi:image-outline"></ha-icon><b>Floorplan image</b>${this._tip("imgbg", ["Floorplan image", imgTip])}</div>${imageBlock}
       ${f.opaque ? `<div class="imgtip warn"><b>This image has a solid background.</b> ${imgTip}</div>` : ""}</div>
-      ${typeBlock}${northBlock}${opBlock}${importLink}<div class="err" id="formerr">${esc(f.err || "")}</div>
+      ${typeBlock}${northBlock}${p ? this._basemapBlock(p, f) : ""}${importLink}<div class="err" id="formerr">${esc(f.err || "")}</div>
       <div class="acts">${inline ? "" : `<button class="btn" data-act="closedlg">Cancel</button>`}<button class="btn primary" data-act="saveform" ${f.busy ? "disabled" : ""}>${f.busy ? "Saving…" : p ? (f.image ? "Save with new image" : "Save") : "Create plan"}</button></div></div>`;
   },
 

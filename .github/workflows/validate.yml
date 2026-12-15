@@ -43,3 +43,4 @@ jobs:
       - run: npx eslint custom_components
       - run: node tools/build.mjs --check
       - run: node tools/i18n.mjs
+      - run: node tools/geo-test.mjs

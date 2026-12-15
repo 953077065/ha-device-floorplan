@@ -48,6 +48,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
   _zoomApply(smooth = false) {
     const box = this.shadowRoot && this.shadowRoot.querySelector(".box");
     if (!box) return;
+    clearTimeout(this._bmZT);
+    this._bmZT = setTimeout(() => this._bmCard(this._bmA), 200); // zoomed in: the map's sharper tiles
     box.style.transition = smooth ? "transform .25s ease" : "";
     const z = this._zm || { z: 1, x: 0, y: 0 };
     if (z.z > 1.001) {

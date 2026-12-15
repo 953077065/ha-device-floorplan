@@ -8,9 +8,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   // own floorplan. Option 2: an existing site plan + the main house floorplan, lined up; every HA area on one plan
   // of the property. Option 3: house floorplans only; a site plan is made first. The other floors follow the main.
   _propFlows: {
-    1: [["name", "Property"], ["site", "Site plan"], ["house", "House"], ["manage", "Manage"], ["floors", "Floors"], ["review", "Review"]],
-    2: [["name", "Property"], ["select", "Select"], ["align", "Align"], ["areas", "Areas"], ["floors", "Floors"], ["review", "Review"]],
-    3: [["name", "Property"], ["create", "Site plan"], ["select", "Main floor"], ["align", "Align"], ["floors", "Floors"], ["review", "Review"]],
+    1: [["name", "Property"], ["site", "Site plan"], ["house", "House"], ["manage", "Manage"], ["floors", "Floors"], ["north", "Orientation"], ["review", "Review"]],
+    2: [["name", "Property"], ["select", "Select"], ["align", "Align"], ["areas", "Areas"], ["floors", "Floors"], ["north", "Orientation"], ["review", "Review"]],
+    3: [["name", "Property"], ["create", "Site plan"], ["select", "Main floor"], ["align", "Align"], ["floors", "Floors"], ["north", "Orientation"], ["review", "Review"]],
   },
 
   _propFlow(d) {
@@ -309,7 +309,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     };
     const k = this._propKey(d);
     if (k === "name" && v("propname") != null) d.name = v("propname").trim();
-    if (k === "create") {
+    if (k === "create" || (d.stForm || {}).k === "site") {
       if (v("propw") != null) d.pw = Number(v("propw"));
       if (v("propd") != null) d.pd = Number(v("propd"));
     }
@@ -352,6 +352,58 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   /** Option 3: make the site plan: a plain background of the plot's size, or the user's own image. */
+  /** F-9: a plain background of the plot (width × depth in metres, a line every 5 m), in one of the site colours. */
+  async _sitePlain(pw, pd, col) {
+    const W = 1600;
+    const H = Math.max(100, Math.round((W * pd) / pw));
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const g = c.getContext("2d");
+    const sw = SITE_COLOURS.find((x) => x[0] === col) || SITE_COLOURS[0];
+    g.fillStyle = sw[0];
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = sw[2] ? "rgba(255,255,255,.08)" : "rgba(0,0,0,.08)";
+    g.lineWidth = 1;
+    const step = (W / pw) * 5; // a line every 5 m
+    for (let x = step; x < W; x += step) g.strokeRect(Math.round(x) + 0.5, -1, 0, H + 2);
+    for (let y = step; y < H; y += step) g.strokeRect(-1, Math.round(y) + 0.5, W + 2, 0);
+    const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+    return new File([blob], "site.png", { type: "image/png" });
+  },
+
+  /** F-9: the colour of a plain site background (its corner), as one of the site colours. */
+  async _siteColour(p) {
+    const src = this._imgSrc(p);
+    if (!src) return null;
+    try {
+      const img = await new Promise((res, rej) => {
+        const im = new Image();
+        im.crossOrigin = "anonymous";
+        im.onload = () => res(im);
+        im.onerror = rej;
+        im.src = src;
+      });
+      const c = document.createElement("canvas");
+      c.width = c.height = 1;
+      const g = c.getContext("2d");
+      g.drawImage(img, 2, 2, 1, 1, 0, 0, 1, 1);
+      const [r, gg, b] = g.getImageData(0, 0, 1, 1).data;
+      const near = (hex) => { const n = parseInt(hex.slice(1), 16); return Math.abs((n >> 16) - r) + Math.abs(((n >> 8) & 255) - gg) + Math.abs((n & 255) - b); };
+      return SITE_COLOURS.reduce((best, x) => (near(x[0]) < near(best[0]) ? x : best))[0];
+    } catch (_e) {
+      return null;
+    }
+  },
+
+  /** F-9: how a site plan was made: a plain background when its two measurements are the picture's full width and
+   *  height (as the Builder and the site edit draw them), then its plot size; else a picture. */
+  _siteKind(p) {
+    const r = (p && p.refs) || [];
+    const h = r.find((x) => x.dir === "h" && x.ax === 0 && x.bx === 100), v = r.find((x) => x.dir === "v" && x.ay === 0 && x.by === 100);
+    return r.length === 2 && h && v ? { mk: "plain", pw: h.length, pd: v.length } : { mk: "image" };
+  },
+
   async _propMakeSite(d) {
     let file = null;
     let mpp = null;
@@ -360,22 +412,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         d.err = "Enter the width and the depth of the plot in metres (2 to 2000).";
         return false;
       }
-      const W = 1600;
-      const H = Math.max(100, Math.round((W * d.pd) / d.pw));
-      const c = document.createElement("canvas");
-      c.width = W;
-      c.height = H;
-      const g = c.getContext("2d");
-      g.fillStyle = "#eeebe3";
-      g.fillRect(0, 0, W, H);
-      g.strokeStyle = "rgba(0,0,0,.08)";
-      g.lineWidth = 1;
-      const step = (W / d.pw) * 5; // a line every 5 m
-      for (let x = step; x < W; x += step) g.strokeRect(Math.round(x) + 0.5, -1, 0, H + 2);
-      for (let y = step; y < H; y += step) g.strokeRect(-1, Math.round(y) + 0.5, W + 2, 0);
-      const blob = await new Promise((res) => c.toBlob(res, "image/png"));
-      file = new File([blob], "site.png", { type: "image/png" });
-      mpp = d.pw / W;
+      file = await this._sitePlain(d.pw, d.pd, d.col);
+      mpp = d.pw / 1600;
     } else if (d.mk === "image") {
       file = d.file;
       if (!file) {
@@ -586,7 +624,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         // A finished property stays finished on the in-between save (0.14.9.29): only Finish applies a new
         // choice of where the house is managed, and only Remove property removes it.
         ...(d.opt === 1 && (done || !was ? d.manage : was.manage) ? { manage: done || !was ? d.manage : was.manage } : {}),
-        linked: (d.linked || []).map((b) => { const r = done && (d.stRep || []).find((x) => x.old === b.plan_id); return r ? { ...b, plan_id: r.nw } : b; }).filter((b) => b.plan_id !== d.site && b.plan_id !== d.main && !(done && (d.stOut || []).includes(b.plan_id))),
+        linked: this._propPlaces(d, d.linked || []).map((b) => { const r = done && (d.stRep || []).find((x) => x.old === b.plan_id); return r ? { ...b, plan_id: r.nw } : b; }).filter((b) => b.plan_id !== d.site && b.plan_id !== d.main && !(done && (d.stOut || []).includes(b.plan_id))),
         ...(d.houseName ? { house_name: d.houseName } : {}),
         // The house's floors are exactly the ones Buildings & floors / Review show.
         ...(done ? { house: this._stState(d).house.map((p) => p.id) } : {}),
@@ -607,6 +645,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._applyState(st);
       }
       if (done) await this._propScaleApply(d); // Measurements only on Finish / Save
+      if (done && d.stSite) await this._siteApply(d);
+      if (done) await this._propNorthApply(d); // one north for the property (Orientation step)
       d.saved = true;
       d.moved = res.moved || [];
       return true;
@@ -650,9 +690,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _propHtml(d, wrap) {
     if (d.single) {
       const key = d.single;
-      const title = { name: "Property settings", floors: "Buildings & floors", align: "Building alignment" }[key];
+      const title = { name: "Property settings", floors: "Buildings & floors", align: "Building alignment", north: "Property orientation" }[key];
       const name = (id) => (this.plans.find((p) => p.id === id) || {}).name || "—";
-      const R = { name: this._propStepName, floors: this._propStepFloors, align: this._propStepAlign };
+      const R = { name: this._propStepName, floors: this._propStepFloors, align: this._propStepAlign, north: this._propStepNorth };
       const body = (d.err ? `<p class="err">${esc(d.err)}</p>` : "") + R[key].call(this, d, name);
       const head = `<div class="inchd"><span class="asi big"><ha-icon icon="dfp:property"></ha-icon></span><span class="ast"><h2>${title}</h2><small>${esc(d.name || "Property")}</small></span><button class="small" data-act="closedlg" aria-label="Close">✕</button></div>`;
       const sw1 = key === "align" ? this._propScaleWhy(d) : "";
@@ -665,7 +705,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const name = (id) => (this.plans.find((p) => p.id === id) || {}).name || "—";
     const head = `<div class="inchd"><span class="asi big"><ha-icon icon="dfp:property"></ha-icon></span><span class="ast"><h2>${d.saved && key === "review" ? esc(d.name || "Property") : "Build your property"}</h2><small>${d.step < 0 ? "Choose how to start" : `Step ${d.step + 1} of ${steps.length} · ${steps[d.step]}`}</small></span><button class="small" data-act="closedlg" aria-label="Close">✕</button></div>`;
     const bar = d.step < 0 ? "" : `<div class="steps propsteps" role="tablist">${steps.map((t, i) => `<button role="tab" class="step ${i === d.step ? "on" : ""}" data-act="propgo" data-v="${i}" ${i > d.max ? "disabled" : ""}><span class="num ${i < d.step || (d.saved && i !== d.step) ? "done" : ""}">${i < d.step || (d.saved && i !== d.step) ? "✓" : i + 1}</span>${t}</button>`).join("")}</div>`;
-    const R = { start: this._propStart, name: this._propStepName, select: this._propStepSelect, site: this._propStepSite, create: this._propStepCreate, house: this._propStepHouse, manage: this._propStepManage, align: this._propStepAlign, areas: this._propStepAreas, floors: this._propStepFloors, review: this._propStepReview };
+    const R = { start: this._propStart, name: this._propStepName, select: this._propStepSelect, site: this._propStepSite, create: this._propStepCreate, house: this._propStepHouse, manage: this._propStepManage, align: this._propStepAlign, areas: this._propStepAreas, floors: this._propStepFloors, north: this._propStepNorth, review: this._propStepReview };
     const body = (d.err && key !== "areas" ? `<p class="err">${esc(d.err)}</p>` : "") + R[key].call(this, d, name);
     const can = this._propCanNext(d);
     const open = key === "areas" ? this._propOpenAreas(d).length : 0;
@@ -763,13 +803,32 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return `<div class="propchosen"><span class="ptimg">${this._imgSrc(sp) ? `<img src="${esc(this._imgSrc(sp))}" alt="" draggable="false">` : ""}</span><span><b>${esc(sp.name)}</b><small>Your site plan · made in this wizard</small></span></div>
         <p class="fhelp">Next, choose the main floor of your house and line it up on it.</p>`;
     }
-    const card = (k, icon, title, body) => `<div class="propopt pmk ${d.mk === k ? "on" : ""}" data-act="propmk" data-v="${k}" role="button" tabindex="0"><span class="pok"><ha-icon icon="${icon}"></ha-icon></span><b>${title}</b>${body}</div>`;
     return `<p class="prolead">Your site plan is the overview of the whole plot: the house, the garden and anything else on it. Make it from an image of the plot, or from a plain background of its size.</p>
-      <div class="propopts two">
-      ${card("image", "mdi:image-outline", "An image of your plot", `<span>An aerial photo, a screenshot of a map or a drawing of the plot.</span>${d.mk === "image" ? `<label class="btn"><input type="file" id="propfile" accept="image/png,image/jpeg,image/webp" hidden>${d.file ? esc(d.file.name) : "Choose an image…"}</label>` : ""}`)}
-      ${card("plain", "mdi:texture-box", "A plain background", `<span>A light background of the plot's size, with a line every 5 m. Its size is set, so the house fits in at the right size if it's measured.</span>${d.mk === "plain" ? `<span class="proprow"><label class="f">Width (m)<input type="number" id="propw" min="2" max="2000" step="0.5" value="${d.pw || ""}"></label><label class="f">Depth (m)<input type="number" id="propd" min="2" max="2000" step="0.5" value="${d.pd || ""}"></label></span>` : ""}`)}
-      </div>
+      ${this._siteCards(d)}
       <p class="fhelp">It's added to your plans as “Site plan” when you press Next. You can rename it later.</p>`;
+  },
+
+  /** A plain background's size: the house's, to help choose the plot's (the main floor when chosen, else the largest
+   *  measured floorplan). Nothing when no floorplan is measured. */
+  _siteSizeHint(d) {
+    const sz = (p) => { const z = p && this._geoSize(p); return z && z.w > 0 && z.h > 0 ? z : null; };
+    let p = this.plans.find((x) => x.id === d.main && sz(x));
+    if (!p) p = this.plans.filter((x) => x.kind === "floor" && x.image_type !== "angled" && sz(x)).sort((a, b) => sz(b).w * sz(b).h - sz(a).w * sz(a).h)[0];
+    if (!p) return "";
+    const z = sz(p), m = (v) => (Math.round(v * 10) / 10).toFixed(1);
+    return `<small class="fhelp sitesz">For reference: ${esc(p.name)} measures ${m(z.w)} × ${m(z.h)} m. Make the plot larger than your house.</small>`;
+  },
+
+  /** The Builder's site plan choices, also the site edit of Buildings & floors (F-9): an image, or a plain background
+   *  of the plot's size in one of the site colours. */
+  _siteCards(d, cur = null) {
+    const card = (k, icon, title, body) => `<div class="propopt pmk ${d.mk === k ? "on" : ""}" data-act="propmk" data-v="${k}" role="button" tabindex="0"><span class="pok"><ha-icon icon="${icon}"></ha-icon></span><b>${title}</b>${body}</div>`;
+    const sw = SITE_COLOURS.map((c) => `<button class="sitesw ${(d.col || SITE_COLOURS[0][0]) === c[0] ? "on" : ""}" data-act="propcol" data-v="${c[0]}" style="background:${c[0]}" title="${c[1]}" aria-label="${c[1]}" aria-pressed="${(d.col || SITE_COLOURS[0][0]) === c[0]}"></button>`).join("");
+    const pick = cur && cur.mk === "image" ? "Choose another image…" : "Choose an image…";
+    return `<div class="propopts two">
+      ${card("image", "mdi:image-outline", "An image of your plot", `<span>An aerial photo, a screenshot of a map or a drawing of the plot.</span>${d.mk === "image" ? `<label class="btn"><input type="file" id="propfile" accept="image/png,image/jpeg,image/webp" hidden>${d.file ? esc(d.file.name) : pick}</label>` : ""}`)}
+      ${card("plain", "mdi:texture-box", "A plain background", `<span>A background of the plot's size, with a line every 5 m. Its size is set, so the house fits in at the right size if it's measured.</span>${d.mk === "plain" ? `<span class="proprow"><label class="f">Width (m)<input type="number" id="propw" min="2" max="2000" step="0.5" value="${d.pw || ""}"></label><label class="f">Depth (m)<input type="number" id="propd" min="2" max="2000" step="0.5" value="${d.pd || ""}"></label></span>${this._siteSizeHint(d)}<span class="sitecols"><small>Background</small>${sw}</span>` : ""}`)}
+      </div>`;
   },
 
   /** Option 1: mark the house on the site plan (drag a box, then turn it); name it and choose its HA floor. */
@@ -812,7 +871,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const floorLine = `${sfl ? `${hn0} takes ${esc(sfl.name)} (Home Assistant) from ${esc(site.name)}, which becomes your site plan without a floor.` : `${hn0} has no Home Assistant floor (level 0).`} You can change it later in the floor's settings.`;
     return `<div class="proprow"><span>Drag a box around the house on <b>${esc(site.name)}</b>, then fit it: drag its sides or corners, turn it until it sits along the outer walls, and drag inside it to move it.</span></div>
       <div class="${xpanel ? "alsplit" : ""}"><div class="alleft">
-      <div class="frstage alstage hstage" id="housestage" style="--ar:${ar};--sh:34vh">
+      <div class="frstage alstage hstage" id="housestage" style="--ar:${ar};--sh:clamp(200px, calc(var(--dh, 90vh) - 560px), 56vh)">
         <img class="alref" src="${esc(this._imgSrc(site) || "")}" alt="" style="left:0;top:0;width:100%;height:100%" draggable="false"><svg class="hrooms" viewBox="0 0 100 100" preserveAspectRatio="none">${shapes}</svg>${labels}${box}
       </div>${counts}
       <div class="hctl"><div class="alrow"><span class="ash">Rotation</span>${turn(-15, "−15°")}${turn(-1, "−1°")}<b class="siteang">${Math.round((d.ha || 0) * 10) / 10}°</b>${turn(1, "+1°")}${turn(15, "+15°")}</div><div class="hfields"><label class="f">Name of the house floorplan<input type="text" id="prophname" maxlength="60" value="${esc(d.hname || "House")}"></label>
@@ -874,7 +933,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const lead = `<p class="fhelp allead">Building alignment places <b>${hn}</b> on ${nm(name(d.site))}: where it stands and which way it faces. ${nm(name(d.main))}, the main floor, is the reference. Floors lined up to ${esc(name(d.main))} follow it.</p>`;
     return `${lead}<div class="proprow"><span>Drag ${nm(name(d.main))} onto the house on ${nm(name(d.site))}, then turn it until the outer walls match.</span></div>
       <div class="${split ? "alsplit" : ""}"><div class="alleft">
-      <div class="frstage alstage" id="sitestage" style="--ar:${ar};--sh:clamp(200px, calc(100vh - 500px), 45vh)">
+      <div class="frstage alstage" id="sitestage" style="--ar:${ar};--sh:clamp(220px, calc(var(--dh, 90vh) - 470px), 62vh)">
         <img class="alref" src="${esc(this._imgSrc(site) || "")}" alt="" style="left:0;top:0;width:100%;height:100%" draggable="false">
         <div class="alimgw" data-siteimg="1" style="${pos}"><img class="alimg" src="${esc(this._imgSrc(main) || "")}" alt="" draggable="false">${handles}</div>
       </div>
@@ -991,13 +1050,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       return `<div class="strow ${p.id === st.main ? "main" : ""}"><span class="rdlv">${this._stLevel(d, p) ?? "–"}</span><span class="stn"><b>${esc(p.name)}</b>${r ? `<small>Replaces ${esc(name(r.old))}</small>` : ""}</span>${status(p, inHouse)}${ro ? "" : `<span class="lmwrap"><button class="small" data-act="stmenu" data-id="${esc(p.id)}" aria-label="More for ${esc(p.name)}" aria-expanded="${d.stMenu === p.id}">${chev}</button>${menu(p, inHouse, bname)}</span>`}</div>`;
     };
     const free = this._stFree(d);
-    const adders = (b) => `<div class="stadd">${free.length ? `<button class="btn" data-act="stform" data-k="assign" data-b="${esc(b)}"><ha-icon icon="mdi:plus"></ha-icon>Assign existing plan</button>` : ""}<button class="btn" data-act="stcreate" data-b="${esc(b)}"><ha-icon icon="mdi:plus"></ha-icon>Create new plan</button></div>`;
-    const card = (title, icon, plans, inHouse, b) => `<div class="stcard">
-        <div class="sthd"><span class="asi big"><ha-icon icon="${icon}"></ha-icon></span><span class="ast"><b>${esc(title)}</b><small>${plans.length} floor${plans.length === 1 ? "" : "s"}</small></span>${ro ? "" : `<button class="small" data-act="stform" data-k="rename" data-b="${esc(b)}" title="Rename ${esc(title)}" aria-label="Rename ${esc(title)}"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>`}</div>
+    // One card shape (Site plan, House, other buildings, Views): a header row (32 px tile, name, its line, action)
+    const hdr = (icon, title, sub, act = "") => `<div class="sthd"><span class="asi"><ha-icon icon="${icon}"></ha-icon></span><span class="ast"><b>${esc(title)}</b>${sub ? `<small>${sub}</small>` : ""}</span>${act}</div>`;
+    const adders = (b) => `<div class="stadd">${free.length ? `<button class="btn slim" data-act="stform" data-k="assign" data-b="${esc(b)}"><ha-icon icon="mdi:plus"></ha-icon>Assign existing plan</button>` : ""}<button class="btn slim" data-act="stcreate" data-b="${esc(b)}"><ha-icon icon="mdi:plus"></ha-icon>Create new plan</button></div>`;
+    const card = (title, icon, plans, inHouse, b) => `<div class="stcard st">
+        ${hdr(icon, title, `${plans.length} floor${plans.length === 1 ? "" : "s"}`, ro ? "" : `<button class="small" data-act="stform" data-k="rename" data-b="${esc(b)}" title="Rename ${esc(title)}" aria-label="Rename ${esc(title)}"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>`)}
         ${plans.map((p) => row(p, inHouse, inHouse ? "" : title)).join("")}${ro ? "" : this._stFormHtml(d, b) + adders(b)}</div>`;
     const site = this.plans.find((p) => p.id === d.site);
     const siteRooms = ro && site ? Object.keys(site.anchors || {}).filter((k) => !k.startsWith("__")).map((k) => (this.areaById.get(k) || {}).name || k) : [];
-    const siteRow = site ? `<div class="strow site"><span class="rdlv ic"><ha-icon icon="mdi:map-outline"></ha-icon></span><span class="stn"><b>${esc(site.name)}</b><small>Site plan${siteRooms.length ? ` · ${siteRooms.length} room${siteRooms.length === 1 ? "" : "s"}: ${siteRooms.map(esc).join(", ")}` : ""}</small></span></div>` : "";
+    // F-9: the site row says what the site plan is, and its ✎ opens the Builder's site choices (as the House's rename)
+    const sk = d.stSite || this._siteKind(site);
+    const what = sk.mk === "plain" ? `Plain background · ${+sk.pw} × ${+sk.pd} m` : "Picture";
+    const siteSub = `${what}${d.stSite ? " · changed when you press Save" : ""}${siteRooms.length ? ` · ${siteRooms.length} room${siteRooms.length === 1 ? "" : "s"}: ${siteRooms.map(esc).join(", ")}` : ""}`;
+    const siteRow = site ? `<div class="stcard st">${hdr("mdi:map-outline", site.name, siteSub, ro ? "" : `<button class="small" data-act="stform" data-k="site" data-b="__site" title="Edit ${esc(site.name)}" aria-label="Edit ${esc(site.name)}"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>`)}${ro ? "" : this._stFormHtml(d, "__site")}</div>` : "";
     // The side views, a card of their own (no level, no alignment, no main floor).
     const VK = DF_VIEWS_KEY;
     const vfree = free.filter((p) => !Number.isFinite(p.level));
@@ -1005,14 +1070,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const r = repOf(p.id);
       return `<div class="strow"><span class="rdlv ic"><ha-icon icon="mdi:eye-outline"></ha-icon></span><span class="stn"><b>${esc(p.name)}</b>${r ? `<small>Replaces ${esc(name(r.old))}</small>` : "<small>Side view</small>"}</span>${ro ? "" : `<span class="lmwrap"><button class="small" data-act="stmenu" data-id="${esc(p.id)}" aria-label="More for ${esc(p.name)}" aria-expanded="${d.stMenu === p.id}">${chev}</button>${menu(p, false, "Views")}</span>`}</div>`;
     };
-    const vcard = st.views.length || (!ro && vfree.length) ? `<div class="stcard">
-        <div class="sthd"><span class="asi big"><ha-icon icon="mdi:eye-outline"></ha-icon></span><span class="ast"><b>Views</b><small>${st.views.length ? `${st.views.length} view${st.views.length === 1 ? "" : "s"}` : "Side views of the property: plans without a floor level"}</small></span></div>
-        ${st.views.map(vrow).join("")}${ro ? "" : this._stFormHtml(d, VK) + (vfree.length ? `<div class="stadd"><button class="btn" data-act="stform" data-k="assign" data-b="${VK}"><ha-icon icon="mdi:plus"></ha-icon>Add a view</button></div>` : "")}</div>` : "";
+    // No views yet: one line, with Add a view in it
+    const vadd = !ro && vfree.length ? `<button class="btn slim" data-act="stform" data-k="assign" data-b="${VK}"><ha-icon icon="mdi:plus"></ha-icon>Add a view</button>` : "";
+    const vcard = st.views.length || vadd ? `<div class="stcard st">
+        ${hdr("mdi:eye-outline", "Views", st.views.length ? `${st.views.length} side view${st.views.length === 1 ? "" : "s"}` : "Side views of the property", st.views.length ? "" : vadd)}
+        ${st.views.map(vrow).join("")}${ro ? "" : this._stFormHtml(d, VK) + (st.views.length && vadd ? `<div class="stadd">${vadd}</div>` : "")}</div>` : "";
     const cards = `${siteRow}${card(hn, "mdi:home-outline", st.house, true, "")}${st.buildings.map((g) => card(g.name, "mdi:office-building-outline", g.plans, false, g.name)).join("")}${vcard}`;
     if (ro) return `<div class="stro">${cards}</div>`;
     return `<p class="prolead">Your property's buildings and their floors. Changes are applied when you press ${d.single ? "Save" : "Finish"}.</p>
       ${cards}
-      ${(d.stForm || {}).k === "addb" ? this._stFormHtml(d, "*") : `<button class="btn stnewb" data-act="stform" data-k="addb" data-b="*"><ha-icon icon="mdi:plus"></ha-icon>Add another building</button>`}
+      ${(d.stForm || {}).k === "addb" ? this._stFormHtml(d, "*") : `<button class="btn slim stnewb" data-act="stform" data-k="addb" data-b="*"><ha-icon icon="mdi:plus"></ha-icon>Add another building</button>`}
       <p class="fhelp">Another building belongs to the property and has its own floors; it isn't drawn on the site plan. On the cards it's reached through the floor rail.</p>`;
   },
 
@@ -1036,6 +1103,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (f.k === "assign") {
       if (b === DF_VIEWS_KEY) return `<div class="stform"><b>Add a view</b><label class="f">Floorplan${sel("stasg", free.filter((x) => !Number.isFinite(x.level)))}</label><p class="fhelp">Only plans without a floor level (side views) can be added here.</p>${acts("Add")}</div>`;
       return `<div class="stform"><b>Assign a plan to ${esc(b ? b : d.houseName || this._houseName())}</b><label class="f">Floorplan${sel("stasg", free)}</label>${acts("Assign")}</div>`;
+    }
+    if (f.k === "site") {
+      const site = this.plans.find((x) => x.id === d.site);
+      // 0.16.1 (John 14 Dec 11:19): the main floor's own size helps choosing the plot; from its outer walls when DF
+      // has read them, else its picture; not measured: placed by eye
+      const main = this.plans.find((x) => x.id === this._stState(d).main), hs = this._houseSize(main);
+      const hline = !main ? "" : hs ? `<p class="fhelp">${esc(main.name)}: ${hs.w.toFixed(1)} × ${hs.h.toFixed(1)} m${hs.walls ? ", from its outer walls" : ", the whole picture"}.</p>` : `<p class="fhelp">${esc(main.name)} isn't measured yet, so it's placed on the plot by eye. Measure it in Measure to fit it at its real size.</p>`;
+      return `<div class="stform"><b>Edit ${esc((site && site.name) || "Site plan")}</b>${this._siteCards(d, this._siteKind(site))}${d.mk === "plain" ? hline : ""}
+        <p class="fhelp">Everything on the site plan keeps its place in metres when the plot size changes. A new image keeps everything where it is on the picture.</p>${d.err ? `<p class="fhelp warn">${esc(d.err)}</p>` : ""}${acts("Apply")}</div>`;
     }
     if (f.k === "rename") {
       const cur = b ? b : d.houseName || this._houseName();
@@ -1067,6 +1143,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     for (const id of d.stOut || []) out.push(`${nm(id)} removed`);
     for (const x of d.stIn || []) out.push(`${nm(x.id)} added`);
     if (d.houseName && d.houseName !== this._houseName()) out.push(`${this._houseName()} renamed ${d.houseName}`);
+    if (d.stSite) out.push(d.stSite.mk === "plain" ? `${nm(d.site)}: ${+d.stSite.pw} × ${+d.stSite.pd} m` : `${nm(d.site)}: new image`); // F-9
     return out;
   },
 
@@ -1085,6 +1162,26 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     for (const id of d.stOut || []) if (!(d.linked || []).some((b) => b.plan_id === id) && !(d.views || []).includes(id)) await up(id, { own: true });
     for (const r of d.stRep || []) await up(r.old, { own: true });
+  },
+
+  /** F-9: the site edit, on Save: the new picture or plain background; with a new plot size everything on the site
+   *  plan (and the house on it) keeps its place in metres (the upload's scale, store.scale_plan). */
+  async _siteApply(d) {
+    const site = this.plans.find((p) => p.id === d.site), was = this._siteKind(site), nw = d.stSite;
+    d.stSite = null;
+    if (!site || !nw) return;
+    if (this.s.planId === site.id) await this._flushSave();
+    const plain = nw.mk === "plain";
+    const file = plain ? await this._sitePlain(nw.pw, nw.pd, nw.col) : nw.file;
+    if (!file) return;
+    const scale = plain && was.mk === "plain" ? `${(was.pw / nw.pw).toFixed(6)},${(was.pd / nw.pd).toFixed(6)}` : "";
+    await this._uploadFile(site, file, true, 0, scale);
+    // a plain background is measured by its own size; another picture keeps no measurements of the old one
+    const refs = plain ? [{ ax: 0, ay: 50, bx: 100, by: 50, length: nw.pw, dir: "h" }, { ax: 50, ay: 0, bx: 50, by: 100, length: nw.pd, dir: "v" }] : was.mk === "plain" ? [] : null;
+    if (refs) Object.assign(site, await this._ws("plan/update", { plan_id: site.id, refs }));
+    this._signImage(site);
+    this._applyState(await this._ws("state"));
+    if (this.s.planId === site.id) this._openPlan(site.id);
   },
 
   /** The house is cut out of the site picture (Option 1). */

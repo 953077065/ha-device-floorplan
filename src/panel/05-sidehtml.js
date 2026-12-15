@@ -1,4 +1,11 @@
 Object.assign(DeviceFloorplanPanel.prototype, {
+  /** PR-1: Adjust proportions (the two scales differ: an optional refinement, DF already allows for it) and Reset
+   *  proportions (the picture was adjusted), as quiet buttons. */
+  _propBtns(plan, stretched) {
+    return (stretched ? `<button class="btn" data-act="fixprop" title="Reshape the picture using both measurements. Everything placed stays in its place.">Adjust proportions</button>` : "")
+      + (plan.orig_size ? `<button class="btn" data-act="resetprop" title="Back to the picture's own shape">Reset proportions</button>` : "");
+  },
+
 
   // ---------------------------------------------------------------- side
   /** 0.8.2: the right column: the selected device in its own card on top, the step's card below. */
@@ -46,11 +53,32 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       diffRow = `<div class="mdiff ${pc > 5 ? "over" : ""}"><span>Scale difference</span><b>${pc}%</b>${this._tip("scalediff", ["Scale difference", pc ? `Your horizontal and vertical scales differ by ${pc}%. DF already accounts for this in its calculations.` : "Your horizontal and vertical scales agree."])}</div>`;
     }
     const plan = this._plan();
+    // PR-1 (John 15 Dec 17:47): the picture's proportions, next to the row they are about
+    const pb = plan && plan.image_type !== "angled" ? this._propBtns(plan, !!(sc.h && sc.v && Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2) > 0.05)) : "";
+    if (pb) diffRow += `<div class="mprop">${pb}</div>`;
     const src = this._imgSrc(plan);
-    const dims = sc.x && plan.width ? `<div class="mdims"><small>Calculated image dimensions</small>
+    // 0.16.1 (John 14 Dec 11:23): the home's own size, from its outer walls, drawn as an architect's dimensions over
+    // the picture; measured, in metres, else what measuring will give. No walls found: the picture's size, as before.
+    const hb = plan.width ? this._houseBox(plan) : null;
+    let dims = "";
+    if (hb && src) {
+      const hs = this._houseSize(plan), mw = hs ? hs.w : null, mh = hs ? hs.h : null;
+      // the dimension lines sit in a margin left of and above the picture, like an architect's drawing
+      const L = `left:${hb.x0}%;width:${hb.x1 - hb.x0}%`, T = `top:${hb.y0}%;height:${hb.y1 - hb.y0}%`;
+      dims = `<div class="mdims"><small>${sc.x ? "Your home's size, from its outer walls" : "Measure something you know to see your home's size"}</small>
+        <div class="mdwrap"><div class="mdpic" style="aspect-ratio:${plan.width} / ${plan.height}"><img src="${esc(src)}" alt="">
+          <span class="mdx" style="${L}"></span><span class="mdy" style="${T}"></span>
+          <span class="mdline h" style="${L}"><b>${mw != null ? `${mw.toFixed(1)} m` : "? m"}</b></span>
+          <span class="mdline v" style="${T}"><b>${mh != null ? `${mh.toFixed(1)} m` : "? m"}</b></span></div></div></div>`;
+    } else if (sc.x && plan.width) {
+      dims = `<div class="mdims"><small>Calculated image dimensions</small>
       <div class="mdgrid"><span></span><span class="mdh"><i></i><b>${(plan.width * sc.x).toFixed(1)} m</b><i></i></span>
-      <span class="mdv"><i></i><b>${(plan.height * sc.y).toFixed(1)} m</b><i></i></span><span class="mthumb" style="aspect-ratio:${plan.width} / ${plan.height}">${src ? `<img src="${esc(src)}" alt="">` : ""}</span></div></div>` : "";
+      <span class="mdv"><i></i><b>${(plan.height * sc.y).toFixed(1)} m</b><i></i></span><span class="mthumb" style="aspect-ratio:${plan.width} / ${plan.height}">${src ? `<img src="${esc(src)}" alt="">` : ""}</span></div></div>`;
+    }
     const done = refs.length === 2;
+    // Align on map sent the user here to measure first: the way back, once the plan has its size
+    const gr = this.s.geoReturn;
+    if (gr && gr.pid === this.s.planId) dims += `<div class="geoback"><small>${sc.x ? "Measured: the plan can now be shown at its real size on the map." : "Measure one length you know, then go back to the map."}</small><button class="btn primary" data-act="geoback" ${sc.x ? "" : "disabled"}><ha-icon icon="mdi:map-marker-radius-outline"></ha-icon>Back to Align on map</button></div>`;
     return `<aside class="side" aria-label="Measurements"><div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:ruler"></ha-icon></span><h2>Measurements</h2>${this._tip("measure")}<span style="flex:1"></span><span class="mcount ${done ? "ok" : ""}">${refs.length}/2</span></div>
         ${this._scaleStat() ? `<div class="shstat">${this._scaleStat()}</div>` : ""}</div>
@@ -67,7 +95,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const rooms = allRooms.filter((r) => r.count && !(r.ignored && !r.pos));
     const hidden = allRooms.filter((r) => r.ignored && !r.pos);
     const empty = allRooms.filter((r) => !r.count && !(r.ignored && !r.pos));
-    const left = rooms.filter((r) => !r.pos && !r.mate).length;
+    const view = this._isView(); // changes 1–7: nothing on a view has to be placed
+    const left = view ? 0 : rooms.filter((r) => !r.pos && !r.mate).length;
     const shapes = this.work.shapes || {};
     const tile = (r) => {
       const c = this._roomCol(r.area_id);
@@ -102,7 +131,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       // 0.15.8: a shape the reader itself marked as a guess: "Check the shape", with the reason under it
       const uns = isUnsure(r) ? unsure[r.area_id] : null;
       const why = !uns ? "" : uns[0] === "outside" ? "Mostly outside the walls, so its border is a guess." : `One open space with ${esc(uns.slice(1).map((k) => this._areaName(k)).join(", "))}: the border between them is a guess.`;
-      const state = on ? (shp ? `${uns ? "Check the shape" : "On plan"}${m2 ? ` · ${m2}` : ""}${!uns && this._rdAsRead(r.area_id) ? " · Auto-Shape" : ""}` : none ? "No shape found" : "✓ Pin placed") : active ? "Click on the plan" : r.mate ? `On ${esc(r.mate)}` : "Not placed";
+      const state = on ? (shp ? `${uns ? "Check the shape" : "On plan"}${m2 ? ` · ${m2}` : ""}${!uns && this._rdAsRead(r.area_id) ? " · Auto-Shape" : ""}` : none ? "No shape found" : "✓ Pin placed") : active ? "Click on the plan" : r.mate ? `On ${esc(r.mate)}` : view ? "" : "Not placed";
       const c = rc.get(r.area_id);
       // The device counts only with "Show devices" on. Each part after the first carries its own dot, which is cut
       // off when the part wraps to a new line (no dot left hanging at a line's end).
@@ -146,10 +175,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const pcR = (v) => (placedN + left ? (v / (placedN + left)) * 100 : 0);
     const head = `<div class="sidehead">
         <div class="shrow"><span class="shico"><ha-icon icon="mdi:view-grid-outline"></ha-icon></span><h2>Rooms ${scope}</h2>${this._tip("rooms", mates.length ? ["Rooms", `${TIP_TEXT.rooms[1]} Rooms already on ${mates.map((p) => p.name).join(", ")} are marked; drag one here too if it is on both.`] : null)}</div>
-        <div class="prog" title="Rooms on the plan, and how many of them have a shape"><span><span class="ok">${placedN} placed</span><span class="cnt2"> · ${shapedN} shaped</span></span><span class="${left ? "rem" : "ok"}">${left ? `${left} to place` : "✓ All placed"}</span></div>
+        <div class="prog" title="Rooms on the plan, and how many of them have a shape"><span><span class="ok">${placedN} placed</span><span class="cnt2"> · ${shapedN} shaped</span></span>${view ? "" : `<span class="${left ? "rem" : "ok"}">${left ? `${left} to place` : "✓ All placed"}</span>`}</div>
         <div class="pbar" role="progressbar" aria-valuenow="${Math.round(pcR(placedN))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pcR(shapedN)}%"></i><i class="ppin" style="width:${pcR(placedN - shapedN)}%"></i></div>${glue}${lvl}
         <label class="incsw roomdevsw" title="Devices show faded here, so the rooms stay in front and markers can't be moved by mistake. Place them in Place devices."><ha-icon icon="mdi:map-marker-outline"></ha-icon><span class="ist"><b>Show devices</b><small>Markers and placement counts</small></span><input type="checkbox" role="switch" data-act="roomdev" ${devOn ? "checked" : ""}><span class="swt" aria-hidden="true"></span></label></div>`;
-    const list = sorted.map(roomRow).join("")
+    // changes 1–7: the Device Explorer's own All floors switch, here too (rule 27): every room of the home again
+    const pl = this._plan(), afl = (pl.kind === "floor" && pl.floor_id) || (pl.site && this.property) ? `<div class="roomafl"><label class="afl"><input type="checkbox" data-act="allfloors" ${s.allFloors ? "checked" : ""}> All floors</label></div>` : "";
+    const list = sorted.map(roomRow).join("") + afl
       + (hidden.length ? grp("rooms:hidden", "mdi:eye-off-outline", "Hidden rooms", `${hidden.length} · not on this plan`, () => hidden.map(hiddenRow).join("")) : "")
       + (empty.length ? grp("rooms:empty", "mdi:view-grid-outline", "Empty rooms", `${empty.length} · no devices assigned yet`, () => empty.slice().sort((a, b) => a.name.localeCompare(b.name)).map(roomRow).join("")) : "");
     return `<aside class="side" aria-label="Rooms" data-droptext="Drop to remove from the plan"><div class="stick">${head}</div>
@@ -221,7 +252,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     // UI-1 (John 12 Dec 17:04): What's New comes first; after it, a user with bars to upgrade is invited here (Explore
     // opens the upgrade dialog). It never opens by itself; × closes it for this visit, like the other notices
     const upgBar = !s.wn && !s.nbOff.upg && this._dwBarGroups().length ? this._noticeHtml({ act: "dwupghelp", lead: `<span class="nbi"><ha-icon icon="mdi:door"></ha-icon></span>`, title: "Your doors and windows are ready for an upgrade", sub: "Discover the new opening experience while keeping your existing dashboard style.", go: "Explore ›", xv: "upg", xt: "Close for now. It is back the next time you open the Editor." }) : "";
-    const grp = `<label class="gby">Group by <select data-act="groupby"><option value="room" ${s.groupBy === "room" ? "selected" : ""}>Room</option><option value="type" ${s.groupBy === "type" ? "selected" : ""}>Type</option><option value="conn" ${s.groupBy === "conn" ? "selected" : ""}>Connection</option></select></label>${plan.kind === "floor" && plan.floor_id ? `<label class="afl"><input type="checkbox" data-act="allfloors" ${s.allFloors ? "checked" : ""}> All floors</label>` : ""}`;
+    const grp = `<label class="gby">Group by <select data-act="groupby"><option value="room" ${s.groupBy === "room" ? "selected" : ""}>Room</option><option value="type" ${s.groupBy === "type" ? "selected" : ""}>Type</option><option value="conn" ${s.groupBy === "conn" ? "selected" : ""}>Connection</option></select></label>${(plan.kind === "floor" && plan.floor_id) || (plan.site && this.property) ? `<label class="afl"><input type="checkbox" data-act="allfloors" ${s.allFloors ? "checked" : ""}> All floors</label>` : ""}`;
     // With search & filters hidden, what is still active shows as removable chips.
     const hidChips = s.toolsOpen ? "" : this._hiddenChipsHtml(plan);
     const controls = s.toolsOpen ? `<div class="controls">
@@ -239,7 +270,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           <span class="lmwrap"><button class="small" data-act="listmenu" aria-label="Device Explorer menu" aria-expanded="${!!s.listMenu}" title="Device Explorer menu">⋯</button>${menu}</span>
           <button class="small" data-act="sidehide" title="Hide the side panel" aria-label="Hide the side panel">${SVG.panel}</button>
           <button class="small tgl ${s.toolsOpen ? "on" : ""}" data-act="tools" title="${s.toolsOpen ? "Hide search and filters" : "Show search and filters"}" aria-label="${s.toolsOpen ? "Hide search and filters" : "Show search and filters"}" aria-pressed="${s.toolsOpen}"><ha-icon icon="mdi:tune-variant"></ha-icon></button></div>
-        ${total ? `<div class="prog" title="${total} included devices${s.allFloors ? "" : " on this floor"} · skipped devices and other floors are not counted">${progTxt}<span class="rem">${left ? lk("unplaced", "rem", `${left} to place`) : "all placed"}</span></div><div class="pbar" role="progressbar" aria-valuenow="${Math.round(pc(done))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pc(done - apx)}%"></i>${apx ? `<i class="pap" style="width:${pc(apx)}%"></i>` : ""}</div>` : ""}
+        ${total ? `<div class="prog" title="${total} included devices${s.allFloors ? "" : " on this floor"} · skipped devices and other floors are not counted">${progTxt}${this._isView() ? "" : `<span class="rem">${left ? lk("unplaced", "rem", `${left} to place`) : "all placed"}</span>`}</div><div class="pbar" role="progressbar" aria-valuenow="${Math.round(pc(done))}" aria-valuemin="0" aria-valuemax="100"><i class="pok" style="width:${pc(done - apx)}%"></i>${apx ? `<i class="pap" style="width:${pc(apx)}%"></i>` : ""}</div>` : ""}
         ${searching ? this._viewNavHtml(sCands, statuses, sCount) : this._viewNavHtml(scoped, statuses, { left, done, apx })}</div>`;
     const ov = this._overlayPts(searching);
     // 0.15 #7: Skipped (with the devices of hidden rooms) is a shortcut to its view, shown in the All view.
@@ -322,7 +353,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if ((s.q || "").trim()) chip("qx", `\u201c${s.q.trim()}\u201d`);
     if (s.type.length) chip("typex", `Type: ${few(s.type, (x) => x) || "none"}`);
     if (s.conn.length) chip("connx", `Connection: ${few(s.conn, (x) => (CONN[x] || {}).label || x) || "none"}`);
-    if (s.allFloors && plan && plan.kind === "floor" && plan.floor_id) chip("allflx", "All floors");
+    if (s.allFloors && plan && ((plan.kind === "floor" && plan.floor_id) || (plan.site && this.property))) chip("allflx", "All floors");
     if (s.newOnly) chip("newx", "New only");
     if (s.goneOnly) chip("gonex", "No longer in Home Assistant");
     if (s.roomOnly) chip("gonlyx", `Only ${(this.areaById.get(s.roomOnly) || {}).name || "this room"}`);

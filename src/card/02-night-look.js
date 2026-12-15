@@ -161,6 +161,7 @@ function shapeGroup(areas, startAid, L) {
 const _wallMasks = new Map();
 const _wallReach = new Map();
 function wallMask(wl) {
+  if (wl && wl.M) return wl.M; // a mask made by the card itself (Lighting boundaries), not a packed one
   if (!wl || !wl.d || !(wl.w > 0) || !(wl.h > 0)) return null;
   let M = _wallMasks.get(wl.d);
   if (M) return M;
@@ -256,6 +257,56 @@ function poolSvg(pools, mode) {
     : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs>${defs}</defs>${body}</svg>`;
   // Single quotes: this goes into a style="…" attribute.
   return `url('data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}')`;
+}
+
+/** F-7 (John 13 Dec 19:40): the night as a light map, multiplied over the plan. The room is dark (amb: the night's
+ *  colour, how dark the night gets) and every lamp adds its light (screen), bright at its centre with a soft long tail,
+ *  cut by the walls (p.reach) or its room's shapes like the glow, so two lamps add up where they meet. Multiplying keeps
+ *  the picture's own colours and textures in the dark: no film over the plan. */
+const LM_T = [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+const lmFall = (t) => ((1 - t * t) ** 2) / (1 + (1.8 * t) ** 2);
+function lightMapSvg(pools, amb) {
+  let defs = "";
+  let body = "";
+  pools.forEach((p, i) => {
+    const polys = !p.reach && p.shapes && p.shapes.length ? p.shapes : null;
+    if (polys) defs += `<clipPath id="c${i}">${polys.map((sh) => `<polygon points="${sh.map((q) => `${q[0]},${q[1]}`).join(" ")}"/>`).join("")}</clipPath>`;
+    if (p.reach) { const sd = 0.35, r = p.ratio || 1.6; defs += `<filter id="f${i}" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="${sd} ${(sd * r).toFixed(2)}"/></filter><mask id="s${i}" maskUnits="userSpaceOnUse" x="-5" y="-5" width="110" height="110"><path d="${p.reach}" fill="#fff" filter="url(#f${i})"/></mask>`; }
+    // a lamp brings the floor back to its own colours, slightly warm (or its colour): the light's colour half way to white
+    const lc = String(p.rgb).split(",").map((v) => Math.round(255 - (255 - Number(v)) * 0.45)).join(",");
+    defs += `<radialGradient id="g${i}">${LM_T.map((t) => `<stop offset="${t}" stop-color="rgb(${lc})" stop-opacity="${Math.min(1, 1.6 * p.b * lmFall(t)).toFixed(3)}"/>`).join("")}</radialGradient>`;
+    // the tail reaches past the shape's own size (1.6x), so neighbouring lamps meet and add up
+    const ells = p.ell.map((e) => `<ellipse cx="${e.x.toFixed(2)}" cy="${e.y.toFixed(2)}" rx="${(e.rx * 1.6).toFixed(2)}" ry="${(e.ry * 1.6).toFixed(2)}" fill="url(#g${i})"/>`).join("");
+    const cut = polys ? ` clip-path="url(#c${i})"` : p.reach ? ` mask="url(#s${i})"` : "";
+    body += `<g${cut} style="mix-blend-mode:screen">${ells}</g>`;
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs>${defs}</defs><g style="isolation:isolate"><rect x="-1" y="-1" width="102" height="102" fill="rgb(${amb.join(",")})"/>${body}</g></svg>`;
+  return `url('data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}')`;
+}
+
+/** F-5 (John 13 Dec 19:06): the night covers the floor, never the walls. The plan's walls (as the light reads them) as
+ *  a CSS mask: everywhere shown, the walls left out. One picture per wall map, kept. */
+const _wallHoles = new Map();
+function wallHoleUrl(wl, only) {
+  // only: the walls themselves instead of holes at the walls (John 15 Dec: the walls get half the night)
+  const M = wallMask(wl);
+  if (!M || typeof document === "undefined") return "";
+  const key = only ? "w|" + wl.d : wl.d;
+  let u = _wallHoles.get(key);
+  if (u !== undefined) return u;
+  try {
+    const cv = document.createElement("canvas");
+    cv.width = M.w;
+    cv.height = M.h;
+    const ctx = cv.getContext("2d");
+    const img = ctx.createImageData(M.w, M.h);
+    for (let i = 0; i < M.m.length; i++) { img.data[i * 4 + 3] = (M.m[i] ? 1 : 0) === (only ? 1 : 0) ? 255 : 0; }
+    ctx.putImageData(img, 0, 0);
+    u = `url('${cv.toDataURL("image/png")}')`;
+  } catch (_e) { u = ""; }
+  if (_wallHoles.size > 12) _wallHoles.clear();
+  _wallHoles.set(key, u);
+  return u;
 }
 
 /** #119: white room shapes on transparent, as a CSS mask (single quotes: goes into style="…").
@@ -911,6 +962,7 @@ ha-card.dock-right { flex-direction: row; }
 .fr.crop { overflow:hidden; border-radius: 4px; }
 .box { position:relative; width: 100%; aspect-ratio: var(--ratio); }
 .night, .ntint, .nglow, .nglow2 { position:absolute; inset:0; pointer-events:none; }
+.lmap, .lmapw { position:absolute; inset:0; pointer-events:none; mix-blend-mode:multiply; background-size:100% 100%; -webkit-mask-size:100% 100%; mask-size:100% 100%; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; }
 .obar { position:absolute; height:7px; padding:0; margin:0; border:0; border-radius:4px; transform-origin:0 50%; cursor:pointer; z-index:2; box-sizing:border-box; overflow:hidden; background:transparent; }
 .obar.door { background:#4fc3f7; box-shadow:0 0 8px rgba(79,195,247,.85); }
 .box svg.ops { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:2; }
@@ -941,6 +993,8 @@ ha-card.dock-right { flex-direction: row; }
 @media (prefers-reduced-motion: reduce) { .obar.alert { animation:none; } }
 .box svg.focus { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; fill: var(--dfc-focus-dim, var(--primary-background-color, #f2f2f2)); fill-opacity:.6; }
 .box .m, .box .chip, .box .applbl, .box .rdock, .box .epin, .box .gdev { scale: calc(var(--dfc-ui, 1) * var(--dfzg, 1) / var(--dfz, 1)); }
+/* F-6 (John 13 Dec 19:27): kept to size around the spot they belong to (their left / top), not their own centre, so zoomed in they stay on it */
+.box .m, .box .chip, .box .applbl, .box .rdock, .box .epin, .box .gdev, .box .room { transform-origin: 0 0; }
 .box .room { scale: calc(var(--dfc-ui-room, var(--dfc-ui, 1)) * var(--dfzg, 1) / var(--dfz, 1)); }
 /* 0.14.9.41 zoom: the plan grows inside its frame; markers keep their size (/ --dfz); Fit while zoomed. */
 .fr.zoomable { touch-action: pan-x pan-y; } .fr.zoomable.zd { overflow: hidden; touch-action: none; }
@@ -1434,6 +1488,7 @@ ha-card.srail .dockrow.rail-dark .lslot button.layers { box-shadow:none; }
 @keyframes dfcFlow { from { background-position: 200% 0; } to { background-position: 0 0; } }
 @keyframes dfcApPulse { 0%, 100% { opacity:1; } 50% { opacity:.45; } }
 .applbl { position:absolute; z-index:4; transform: translate(-50%, calc(-100% - 30px)); display:flex; flex-direction:column; gap:2px; padding:5px 10px; border-radius:12px; border:1px solid var(--dfc-chipborder); background: var(--dfc-chipbg); color: var(--dfc-chipfg); font: 500 12px/1.3 var(--primary-font-family, sans-serif); white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,.2); cursor:pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.applbl.below { transform: translate(-50%, 30px); }
 .applbl .ar { display:flex; align-items:center; gap:6px; }
 .applbl .ar i { width:8px; height:8px; border-radius:50%; flex:none; }
 .alist .arow { display:flex; align-items:center; gap:6px; }
@@ -1462,6 +1517,8 @@ canvas.heat { position:absolute; inset:0; width:100%; height:100%; pointer-event
 .lmenu h4 { margin: 2px 10px 6px; font-size:13px; font-weight:500; color: var(--secondary-text-color); }
 .lmenu button { display:flex; align-items:center; gap:10px; width:100%; border:0; background:transparent; color:inherit; font: inherit; padding: 7px 10px; border-radius: 8px; cursor:pointer; text-align:left; --mdc-icon-size: 20px; }
 .lmenu button:hover { background: var(--secondary-background-color); }
+.lmenu .lnight { display:flex; align-items:center; gap:10px; padding: 7px 10px; }
+.lmenu .lnight input { flex:1; min-width:90px; accent-color: var(--primary-color); }
 .lmenu button.dis { opacity:.45; cursor:default; }
 .lmenu button.dis:hover { background:transparent; }
 .lmenu button ha-icon.eye { color: var(--secondary-text-color); }
@@ -1596,6 +1653,7 @@ svg.lines line.hl { stroke-width: 4 !important; opacity: 1 !important; }
 /* PP-1: the door / window popup (mockup opening-popup-v2) */
 .popin.oppop { width: min(460px, 100%); gap: 10px; padding: 14px 18px 16px; align-self: flex-start; margin-top: clamp(0px, 2vh, 16px); } /* PH-1: starts higher, tighter */
 .oppop .ophead { display:flex; align-items:flex-start; gap:8px; } .oppop .ophead > span { flex:1; min-width:0; display:flex; flex-direction:column; } .oppop .ophead small { font-size:12px; color: var(--secondary-text-color); } .oppop .ophead b { font-size:18px; font-weight:500; }
+.oppop .ophead .opttl { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 10px; } .oppop .ophead .opst { font-style:normal; font-size:15px; font-weight:500; color: var(--secondary-text-color); } .oppop .ophead .opst.on { color: var(--dfc-accent, #03a9f4); } /* OH-1: the door or window itself, by its title */
 .oppop .ophead button { border:0; background:transparent; color: var(--secondary-text-color); font-size:22px; cursor:pointer; line-height:1; padding:2px 6px; }
 /* PH-2 (John 21:06): the state in one line under the name */
 .oppop .opheadl { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; margin-top:-8px; } .oppop .opheadl b { font-size:14.5px; font-weight:600; } .oppop .opheadl + .oplbl, .oppop .opheadl + .optabs { margin-top:-2px; } .oppop .opheadl small { font-size:13.5px; color: var(--secondary-text-color); display:flex; align-items:center; justify-content:center; gap:3px; --mdc-icon-size:15px; }
@@ -1618,6 +1676,7 @@ svg.lines line.hl { stroke-width: 4 !important; opacity: 1 !important; }
 .oppop .opsens { border-top: 1px solid var(--divider-color); padding-top:8px; } .oppop .opsens summary { list-style:none; display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; } .oppop .opsens summary::-webkit-details-marker { display:none; } .oppop .opsens summary > span:nth-child(2) { flex:1; display:flex; flex-direction:column; } .oppop .opsens summary small { font-size:12.5px; color: var(--secondary-text-color); }
 .oppop .opsi { width:28px; height:28px; border-radius:8px; background: var(--secondary-background-color, rgba(127,127,127,.12)); display:flex; align-items:center; justify-content:center; --mdc-icon-size:16px; } .oppop .opsens[open] .ch { transform: rotate(180deg); }
 .oppop .opsr { display:flex; align-items:center; gap:8px; width:100%; border:0; border-top:1px solid var(--divider-color); background:transparent; color: var(--primary-text-color); font: inherit; font-size:14px; padding:8px 2px; cursor:pointer; text-align:left; --mdc-icon-size:16px; } .oppop .opsr span { flex:1; } .oppop .opsr small { font-size:12.5px; color: var(--secondary-text-color); } .oppop .opsr small.on, .oppop .opsr ha-icon.on { color: var(--dfc-accent, #03a9f4); } .oppop .opsr ha-icon.ok { color: var(--success-color, #43a047); }
+.oppop .mis, .oppop .opsr ha-icon.mis { color: #e0453a; } .oppop .opheadl small .mis { display:inline-flex; align-items:center; gap:3px; font-weight:600; } /* SM-1: the alert red of the plan */
 .oppop .opsens > .opsr:first-child { border-top:0; }
 /* FM-1: Shutter · Inside, one frame at a time */
 .oppop .optabs { display:flex; gap:4px; padding:3px; border-radius:12px; background: var(--secondary-background-color, rgba(127,127,127,.12)); align-self:center; }
@@ -1629,13 +1688,18 @@ svg.lines line.hl { stroke-width: 4 !important; opacity: 1 !important; }
 .oppop .opin.dark .cvr .opsl { background: #ddd4c4; }
 .oppop .opin .cvr .opedge { background:#b7ab98; }
 .oppop .opin .oprod { position:absolute; left:0; right:0; top:0; height:7px; background:#9a9da2; z-index:1; }
-.oppop .opin .cvc .opsl { top:7px; bottom:0; height:auto; transition: width .35s; background: repeating-linear-gradient(90deg, #a99c86 0 3px, #dcd0ba 3px 9px, #b8ab95 9px 12px) left top; opacity:.95; }
+.oppop .opin .cvc .opsl { top:7px; background: repeating-linear-gradient(90deg, #a99c86 0 3px, #dcd0ba 3px 9px, #b8ab95 9px 12px) left top; opacity:.95; }
 .oppop .opin.dark .cvc .opsl { background: repeating-linear-gradient(90deg, #5f584c 0 3px, #8a8172 3px 9px, #6d665a 9px 12px) left top; opacity:1; }
 .oppop .opin .cvc.l .opsl { background-position: right top; } /* the folds hang from the moving edge, so the whole curtain moves */
 .oppop .opin .cvc.r .opsl { left:auto; right:0; background-position: left top; }
-.oppop .opin .cvc .ophd { top:50%; margin-top:-17px; margin-left:0; transform: translateX(-50%); transition: left .35s, right .35s; }
-.oppop .opin .cvc.r .ophd { left:auto; transform: translateX(50%); }
 .oppop .shrng.h { writing-mode: horizontal-tb; cursor: ew-resize; }
+/* SL-1: what moves sideways (a curtain, a sliding shutter): its width from its own side, the handle on its moving edge */
+.oppop .hz .opsl { bottom:0; height:auto; transition: width .35s; }
+.oppop .hz.r .opsl { left:auto; right:0; }
+.oppop .hz .ophd { top:50%; margin-top:-17px; margin-left:0; transform: translateX(-50%); transition: left .35s, right .35s; }
+.oppop .hz.r .ophd { left:auto; transform: translateX(50%); }
+.oppop .hz .opedge { top:0; bottom:0; width:5px; height:auto; margin-left:-5px; transition: left .35s, right .35s; }
+.oppop .hz.r .opedge { left:auto; margin:0 -5px 0 0; }
 @media (prefers-reduced-motion: reduce) { .oppop .opsl, .oppop .opedge, .oppop .ophd { transition:none; } }
 .covall { display:flex; align-items:center; gap:8px; justify-content:flex-end; font-size:13px; color: var(--secondary-text-color); }
 .conn-list button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; border:0; background:transparent; color:inherit; font: inherit; font-size:14px; padding: 8px 4px; border-bottom: 1px solid var(--divider-color); cursor:pointer; text-align:left; }

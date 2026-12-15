@@ -186,7 +186,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <div class="ashd"><span class="asi big"><ha-icon icon="${isView ? "mdi:map-outline" : "mdi:layers-outline"}"></ha-icon></span>${head}<button class="small" data-act="menux" aria-label="Close">✕</button></div>
       ${inProp ? sec("Property", propSec) : ""}
       ${sec("House", this._mainRefRow(p))}
-      ${sec("General", item("settings", "mdi:cog-outline", `${isView ? "Plan" : "Floor"} settings`, isView ? "Name, kind, image, perspective and orientation" : "Name, HA floor, image and perspective"))}
+      ${sec("General", item("settings", "mdi:cog-outline", `${isView ? "Plan" : "Floor"} settings`, isView ? `Name, kind, image, perspective and <span class="sbn">True North</span>` : `Name, HA floor, image, perspective and <span class="sbn">True North</span>`)
+        + (p.image_url ? item("lightb", "mdi:lightbulb-outline", "Lighting boundaries", `What stops the light · ${p.light_bounds === "both" ? "Walls and room shapes" : "Automatic"}`) : ""))}
       ${sec("Image tools", img2)}${sec(isView ? "Plan tools" : "Floor tools", tools)}${sec("Order", mgmt)}
       ${!inProp && pr ? sec("Property", propSec) : ""}
       <div class="assec"><button class="asrow danger" data-act="askdelete" role="menuitem"><span class="asi"><ha-icon icon="mdi:trash-can-outline"></ha-icon></span><span class="ast"><b>Delete ${what}…</b><small>The ${what}, its image and device positions</small></span><span class="ase">${chev}</span></button></div></div>`;
@@ -217,9 +218,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   /** The property's four screens, one component for the Home ⋮ and the Properties window. */
   _propRowsHtml() {
     const chev = '<ha-icon icon="mdi:chevron-right"></ha-icon>';
-    const item = (act, icon, title, sub, extra = "") => `<button class="asrow" data-act="${act}" ${extra} role="menuitem"><span class="asi"><ha-icon icon="${icon}"></ha-icon></span><span class="ast"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span><span class="ase">${chev}</span></button>`;
+    const item = (act, icon, title, sub, extra = "", val = "") => `<button class="asrow" data-act="${act}" ${extra} role="menuitem"><span class="asi"><ha-icon icon="${icon}"></ha-icon></span><span class="ast"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span><span class="ase">${val}${chev}</span></button>`;
     return item("propstep", "mdi:cog-outline", "Property settings", "Name and location", 'data-k="name"')
       + item("propstep", "mdi:office-building-outline", "Buildings &amp; floors", "Manage buildings and their floorplans", 'data-k="floors"')
+      + item("propstep", "mdi:compass-outline", "Property orientation", "True North · Shared across all plans", 'data-k="north"', (() => { const v = this._propNorthVal(); return v != null ? `<span class="asval">${v}°</span>` : ""; })())
       + item("propstep", "mdi:crop-free", "Building alignment", (() => { const m = this.plans.find((x) => x.id === (this.property || {}).main_plan); return m && m.cut_from && m.cut_from === (this.property || {}).site_plan ? `<span class="okt">Cut from ${esc(this._siteName())} · lined up automatically</span>` : "Position and align the house on the site plan"; })(), 'data-k="align"')
       // An Option 1 house (cut from the site picture) Has no picture to lay over;
       // managed on the site plan there is nothing to set at all.
@@ -287,9 +289,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const stretched = sc.h && sc.v && Math.abs(sc.h - sc.v) / ((sc.h + sc.v) / 2) > 0.05;
       // 0.14.9.14: the status lives in the Measurements panel; here only while the panel is hidden, plus the actions.
       if (this.s.sideHidden) calib = this._scaleStat();
-      // 0.15.7: an optional refinement, so a quiet button (the two scales differ; DF already allows for it)
-      if (stretched) calib += `<button class="btn" data-act="fixprop" title="Reshape the picture using both measurements. Everything placed stays in its place.">Adjust proportions</button>`;
-      if (plan.orig_size) calib += `<button class="btn" data-act="resetprop" title="Back to the picture's own shape">Reset proportions</button>`;
+      // PR-1 (John 15 Dec 17:47): Adjust / Reset proportions live in the Measurements panel, under Scale difference;
+      // here only while the side panel is hidden, with the status
+      if (this.s.sideHidden) calib += this._propBtns(plan, stretched);
       const ref = this._laterFloor(plan);
       if (sc.x && ref) calib += `<button class="btn ${plan.align && "x" in plan.align ? "" : "primary"}" data-act="alignplan">${SVG.glue}Align with ${esc(ref.name)}</button>`;
     }

@@ -232,8 +232,9 @@ def ws_plan_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         vol.Optional("op_skip"): dict,
         vol.Optional("op_legacy"): dict,  # MG-1: old bars kept after Upgrade (support only)
         # 0.15.3: rooms from the picture (Floorplan Editor): which names are the middle of their room, and the
-        # outlines the reader gave. 0.15.5: none = the names Auto-Shape found no shape for.
-        vol.Optional("reader"): {vol.Optional("mid"): [cv.string], vol.Optional("read"): {cv.string: [[vol.Coerce(float)]]}, vol.Optional("none"): [cv.string], vol.Optional("unsure"): {cv.string: [cv.string]}, vol.Optional("from"): [cv.string], vol.Optional("links"): [list], vol.Optional("walls"): dict},
+        # outlines the reader gave. 0.15.5: none = the names Auto-Shape found no shape for. F-8 (0.16.1): sig = the
+        # Editor's own note of the names the reading used; accepted (backups hold it) and not stored.
+        vol.Optional("reader"): {vol.Optional("mid"): [cv.string], vol.Optional("read"): {cv.string: [[vol.Coerce(float)]]}, vol.Optional("none"): [cv.string], vol.Optional("unsure"): {cv.string: [cv.string]}, vol.Optional("from"): [cv.string], vol.Optional("links"): [list], vol.Optional("walls"): dict, vol.Optional("sig"): cv.string},
         # 0.8.2: the plan's default frame, % of the image per side (+ space around, - trim).
         vol.Optional("frame"): {vol.Optional(k): vol.Coerce(float) for k in ("t", "r", "b", "l")},
         # W = the width set by eye (% of the reference), with fit "visual".
@@ -262,8 +263,27 @@ def ws_plan_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         vol.Inclusive("height", "size"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100000)),
         vol.Optional("reset_size"): cv.boolean,
         vol.Optional("north"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=360))),
+        # Lighting boundaries (John 15 Dec); None: as before (the detected walls)
+        vol.Optional("light_bounds"): vol.Any(None, vol.In(["auto", "walls", "both"])),
+        # A live map behind the plan; None removes it
+        vol.Optional("basemap"): vol.Any(
+            None,
+            {
+                vol.Required("source"): vol.In(["street", "aerial"]),
+                vol.Optional("dim"): vol.All(vol.Coerce(float), vol.Range(min=0, max=0.9)),
+                vol.Optional("boundary"): vol.All([vol.All([vol.Coerce(float)], vol.Length(min=2, max=2))], vol.Length(max=64)),
+            },
+        ),
+        # Align on map: the picture's centre on the map; None removes it
+        vol.Optional("geo"): vol.Any(
+            None,
+            {
+                vol.Required("lat"): vol.All(vol.Coerce(float), vol.Range(min=-85.0511, max=85.0511)),
+                vol.Required("lon"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
+            },
+        ),
         vol.Optional("ceiling"): vol.All(vol.Coerce(float), vol.Range(min=1.8, max=8)),
-        vol.Optional("op_mask"): vol.In(("auto", "light", "dark", "off")),
+        vol.Optional("op_mask"): vol.In(("auto", "light", "dark", "off")),  # removed setting: older backups still restore
     }
 )
 @callback
@@ -696,7 +716,17 @@ def ws_property_check(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
             vol.Optional("on_site"): _ON_SITE,
             vol.Optional("option"): vol.In((1, 2, 3)),
             vol.Optional("manage"): vol.In(("site", "move")),
-            vol.Optional("linked"): [{vol.Required("plan_id"): cv.string, vol.Optional("building"): vol.All(str, vol.Length(max=40))}],
+            vol.Optional("linked"): [
+                {
+                    vol.Required("plan_id"): cv.string,
+                    vol.Optional("building"): vol.All(str, vol.Length(max=40)),
+                    # Property orientation v1: the building's place and turn on the site plan (Line up)
+                    vol.Optional("place"): vol.Any(
+                        None,
+                        {vol.Optional("x"): vol.Coerce(float), vol.Optional("y"): vol.Coerce(float), vol.Optional("w"): vol.Coerce(float), vol.Required("a"): vol.Coerce(float)},
+                    ),
+                }
+            ],
             vol.Optional("house"): [cv.string],  # The house's floors (explicit)
             vol.Optional("views"): [cv.string],  # The property's side views
             # Site plan display (0.14.9.29): the house devices and the house picture on the site plan's cards.

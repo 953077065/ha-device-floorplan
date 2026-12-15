@@ -4,6 +4,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!this.isConnected || !this.work) return;
     const path = e.composedPath ? e.composedPath() : [];
     const t = path[0] || e.target;
+    // Align on map: Esc leaves the tool (Cancel); its own keys (the plan's arrows, [ ]) are on the plan itself
+    if (this.s.geo) {
+      if (e.key === "Escape") { // closes the open popover first, then the map
+        if (this.s.geo.pop) this.s.geo.pop = null;
+        else if (!(t && t.tagName === "INPUT")) this.s.geo = null;
+        this._render();
+      }
+      if (e.key === "Enter" && t && t.id === "geonorthin") t.blur();
+      return;
+    }
     // 0.15.15 (D-12): the name of a door or window: Enter saves, Esc cancels
     if (t && t.id === "dwrenin" && (e.key === "Enter" || e.key === "Escape")) {
       e.preventDefault();
@@ -193,10 +203,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     f.name = name;
     if (!name) return fail("Please give the plan a name.");
     const body = { name, image_type: img };
-    const northEl = root.getElementById("fnorth");
-    if (northEl && mode === "settings") body.north = northEl.value === "" ? null : Number(northEl.value);
-    const omEl = root.getElementById("fopmask");
-    if (omEl && mode === "settings") body.op_mask = omEl.value;
+    if (mode === "settings" && this.s.form && this.s.form.geo !== undefined) body.geo = this.s.form.geo; // Align on map
+    if (mode === "settings" && this.s.form && this.s.form.basemap !== undefined) body.basemap = this.s.form.basemap; // the live map background
+    // North: what was chosen (compass, list, degrees or the map), kept in the form as it changes; untouched, it stays.
+    // Not read from the boxes: aligned on the map they are empty, and the folded row has none.
+    if (mode === "settings" && this.s.form && this.s.form.north !== undefined) body.north = this.s.form.north == null ? null : Math.round((((Number(this.s.form.north) % 360) + 360) % 360) * 10) / 10 % 360;
     const ceilEl = root.getElementById("fceiling");
     if (ceilEl && ceilEl.value !== "" && Number(ceilEl.value) >= 1.8) body.ceiling = Number(ceilEl.value);
     if (where === "view") Object.assign(body, { kind: "view", floor_id: null, level: null });
@@ -215,8 +226,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         await this._flushSave();
         plan = this._plan();
         const oldCeil = Number(plan.ceiling || 2.6);
+        const nWas = plan.north;
         const res = await this._ws("plan/update", { plan_id: this.s.planId, ...body });
         Object.assign(plan, res);
+        // One north for the property: the server may have changed the site and the other floors too
+        if (this.property && nWas !== res.north) await this._northRefresh();
         // 0.14.9.14: devices on the ceiling follow a new ceiling height (as Home Assistant did with the stored plan).
         if (body.ceiling && Math.abs(body.ceiling - oldCeil) > 0.004 && this.work) {
           for (const pos of Object.values(this.work.positions)) for (const rec of [pos, pos.box || {}]) if (typeof rec.h === "number" && Math.abs(rec.h - oldCeil) < 0.005) rec.h = body.ceiling;
@@ -408,14 +422,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return new File([blob], `turned.${type.split("/")[1]}`, { type });
   },
 
-  async _uploadFile(plan, file, quiet = false, turn = 0) {
+  async _uploadFile(plan, file, quiet = false, turn = 0, scale = "") {
     if (!file || !plan) return null;
     try {
       const url0 = URL.createObjectURL(file);
       const size = await this._imageSize(url0).finally(() => URL.revokeObjectURL(url0));
       this.s.save = "busy";
       this._renderSave();
-      const url = `/api/${WS}/upload?plan_id=${encodeURIComponent(plan.id)}&width=${size.w}&height=${size.h}${turn ? `&turn=${turn}` : ""}`;
+      const url = `/api/${WS}/upload?plan_id=${encodeURIComponent(plan.id)}&width=${size.w}&height=${size.h}${turn ? `&turn=${turn}` : ""}${scale ? `&scale=${scale}` : ""}`;
       const init = { method: "POST", body: file, headers: { "Content-Type": file.type } };
       const resp = this._hass.fetchWithAuth ? await this._hass.fetchWithAuth(url, init) : await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${this._hass.auth.data.access_token}` } });
       if (!resp.ok) {

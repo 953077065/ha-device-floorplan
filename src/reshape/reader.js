@@ -4,11 +4,11 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE and NOTICE in this folder). The rest of Device
 // Floorplan is MIT licensed.
 /** The engine's name and version, kept in the code so they survive the build (the build drops comments). */
-const RESHAPE = { name: "Re-Shape", what: "Floorplan geometry engine", version: "1.2.0", by: "John Kotrolos", license: "Apache License 2.0", year: 2026 };
+const RESHAPE = { name: "Re-Shape", what: "Floorplan geometry engine", version: "1.3.0", by: "John Kotrolos", license: "Apache License 2.0", year: 2026 };
 
 /* 0.15.3: rooms from the picture. The reader was first developed as a separate test tool and is used here as it was
  * written, apart from wlBlock (one test, shared by the open-floor rule and the help lines). It runs
- * in the Floorplan Editor only; the card never loads it. No width, no metres: every size is in wall thicknesses. */
+ * in the Floorplan Editor; 0.16.1: the card also reads a plan's clean walls with it when the Editor has not kept them yet. No width, no metres: every size is in wall thicknesses. */
 /** The picture reader, stages 0 and 1 (charter v2, 5 Dec 2026). No width, no metres, no tap needed.
  *  Stage 0: the picture at about 1000 px, a 3×3 median, Lab colours; the background = colour regions touching the border.
  *  Stage 1: the picture's 8 main colours (k-means in Lab). Each is scored as "the wall colour" by its shape alone:
@@ -297,7 +297,9 @@ function wlOpenings(read) {
       if (p >= 0 && y - p > 1 && y - p - 1 <= max && pk === 1 && k === 1 && meet(p * W + x, i, false)) for (let j = p + 1; j < y; j++) if (!wall[j * W + x]) C[j * W + x] = 1; p = y; pk = k; } }
     return [R, C]; };
   { const [R, C] = bands(gap); for (let i = 0; i < N; i++) V[i] = R[i] | C[i]; }
-  const ins = new Uint8Array(N), env = (read.env = new Uint8Array(N)), half = Math.max(2, 0.5 * read.t);
+  // 1.3.0 (DF 0.16.1, John 15 Dec 13:10): ins, the inside of the house from its outer walls, is kept (read.ins): which
+  // side of an opening is outside, when no room shape tells
+  const ins = (read.ins = new Uint8Array(N)), env = (read.env = new Uint8Array(N)), half = Math.max(2, 0.5 * read.t);
   for (let i = 0; i < N; i++) ins[i] = wall[i] && Math.min(wid[i], len[i]) >= half ? 1 : 0;
   for (let it = 0, ch = true; ch && it < 50; it++) { ch = false;
     for (let y = 0; y < H; y++) { let a = -1, b = -1; for (let x = 0; x < W; x++) if (ins[y * W + x]) { if (a < 0) a = x; b = x; } for (let x = a + 1; a >= 0 && x < b; x++) if (!ins[y * W + x]) { ins[y * W + x] = 1; ch = true; } }

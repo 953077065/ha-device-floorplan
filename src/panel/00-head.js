@@ -5,7 +5,7 @@
  */
 
 const WS = "device_floorplan";
-const VERSION = "0.16.0";
+const VERSION = "0.16.1";
 
 /** Colour temperature (K) → rgb (Tanner Helland approximation), for light colours (#112). */
 function kelvinRgb(k) {
@@ -292,7 +292,9 @@ const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 // and its backup, so nothing stored can be left out of a backup again (RELEASE-RULES rule 2)
 const PLAN_WORK = { positions: {}, anchors: {}, refs: [], hidden_rooms: [], bonds: {}, bond_meta: {}, phantoms: {}, shapes: {}, reader: {}, openings: {}, op_skip: {}, op_legacy: {} };
 // the plan's own settings a backup restores (its place in the house, the picture and the robots' history are not)
-const PLAN_SETTINGS = ["image_type", "frame", "north", "ceiling", "op_mask", "robots", "pace", "pace_default", "anchors_centered"];
+/** F-9: the colours of a plain site background: [colour, name, dark] (dark: its 5 m lines are light). */
+const SITE_COLOURS = [["#eeebe3", "Light ground"], ["#d7e3c8", "Grass"], ["#dcdcd8", "Paving"], ["#2b2f33", "Dark", true]];
+const PLAN_SETTINGS = ["image_type", "frame", "north", "geo", "basemap", "light_bounds", "ceiling", "robots", "pace", "pace_default", "anchors_centered"];
 
 /** 0.15.16 (H16): the layer choices of each step. Choices saved by an older build (one set for all steps) are copied
  *  into every step once, so nobody loses them. */
@@ -498,6 +500,7 @@ main { flex:1; min-height:0; display:flex; gap:12px; padding:12px 0 12px 16px; o
 .frstage .dzctl { position:absolute; right:8px; bottom:8px; z-index:5; display:flex; align-items:center; gap:2px; padding:3px; border-radius:10px; background: color-mix(in srgb, var(--df-card, #1f2125) 88%, transparent); box-shadow:0 1px 6px rgba(0,0,0,.3); }
 .frstage .dzctl button { border:0; background:transparent; color: var(--primary-text-color); font: inherit; font-size:15px; min-width:28px; height:28px; border-radius:7px; cursor:pointer; }
 .frstage .dzctl button:hover { background: rgba(127,127,127,.18); }
+.frstage .dzctl button:disabled { opacity:.35; cursor:default; background:transparent; }
 .frstage .dzctl span { font-size:12px; min-width:40px; text-align:center; color: var(--df-sec); }
 .frstage .frbox { position:absolute; outline: 2px solid var(--df-primary); box-shadow: 0 0 0 9999px rgba(0,0,0,.18); pointer-events:none; }
 .frstage .frl { position:absolute; z-index:2; }
@@ -539,6 +542,10 @@ main { flex:1; min-height:0; display:flex; gap:12px; padding:12px 0 12px 16px; o
 .propopts { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:12px; }
 .propopt { display:flex; flex-direction:column; gap:8px; text-align:left; padding:16px; border:1px solid var(--df-div); border-radius:12px; background: var(--df-card); color: var(--primary-text-color); font: inherit; font-size:13px; line-height:1.45; cursor:pointer; }
 .propopt.on { border:2px solid var(--df-primary); padding:15px; }
+.sitecols { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.sitecols small { color: var(--secondary-text-color); margin-right:2px; }
+.sitesw { width:32px; height:32px; border-radius:50%; border:1px solid var(--df-div); padding:0; cursor:pointer; }
+.sitesw.on { outline:2px solid var(--df-primary); outline-offset:2px; }
 .propopt[disabled] { opacity:.55; cursor:not-allowed; }
 .propopt b { font-size:16px; font-weight:500; }
 .propopt small { color: var(--df-sec); font-size:13px; }
@@ -1350,6 +1357,7 @@ span.lginfo { cursor:help; }
 .tabgroup { display:flex; align-items:center; gap:4px; padding:4px; border-radius:12px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); flex:none; }
 .tabgroup .tgsep { width:1px; height:20px; background: var(--df-div); flex:none; }
 .flmenu .okt { color: var(--success-color, #2e7d32); }
+.asrow .ast small .sbn { font-weight:600; white-space:nowrap; color: var(--df-text, inherit); } /* True North: one of the most important settings, easy to spot */
 .tabwrap.on { background: var(--df-tint); }
 /* Icon and text centred on one line (the.tab is an inline flex row). */
 .tabwrap .tab ha-icon { --mdc-icon-size:18px; display:flex; flex:none; }
@@ -1388,6 +1396,14 @@ span.lginfo { cursor:help; }
 .tpl:hover { border-color: var(--df-primary); }
 .tpl img { width:100%; aspect-ratio: 4 / 3; object-fit:contain; border-radius:6px; background: var(--primary-background-color); }
 .chosen { display:flex; gap:12px; align-items:center; border:1px solid var(--df-div); border-radius:12px; padding:8px; }
+
+.fsec.fline .fsh { flex:1; margin:0; }
+.fthumb { height:52px; max-width:120px; object-fit:contain; border-radius:6px; background: var(--primary-background-color); }
+.fsrow { display:flex; align-items:center; gap:12px; min-height:36px; }
+.fsrow .fsh { flex:1; margin:0; }
+.fsrow .fsval { display:inline-flex; align-items:center; gap:8px; padding:6px 4px 6px 12px; border:0; border-radius:8px; background:none; color:inherit; font:inherit; cursor:pointer; }
+.fsrow .fsval:hover { background: var(--df-hover); }
+.fsrow + .pcards { margin-top:8px; }
 .chosen img { width:120px; height:90px; object-fit:contain; border-radius:8px; background: var(--primary-background-color); flex:none; }
 .chosen .t { flex:1; min-width:0; font-size:13px; }
 .chosen .t b { display:block; font-size:14px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1453,23 +1469,27 @@ span.lginfo { cursor:help; }
 .scaleq { display:flex; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid var(--df-div); }
 /* Buildings & floors (the structure editor) */
 .stcard { display:flex; flex-direction:column; gap:4px; border:1px solid var(--df-div); border-radius:12px; padding:12px; margin-top:12px; }
-.sthd { display:flex; align-items:center; gap:12px; padding-bottom:8px; border-bottom:1px solid var(--df-div); margin-bottom:4px; }
-.sthd .ast { flex:1; display:flex; flex-direction:column; }
-.sthd .ast b { font-size:16px; font-weight:600; }
+.stcard.st { gap:4px; padding:8px 12px; }
+.propbody > .stcard.st, .propbody > .stnewb { margin-top:0; } /* the step's own 12 px gap between cards */
+.stro { display:flex; flex-direction:column; gap:12px; }
+.stro > .stcard.st { margin-top:0; }
+.sthd { display:flex; align-items:center; gap:12px; min-height:40px; }
+.sthd .asi, .bldrow .asi { background: var(--df-tint); color: var(--df-primary); }
+.sthd .ast { flex:1; min-width:0; display:flex; flex-direction:column; }
+.sthd .ast b { font-size:15px; font-weight:600; }
 .sthd .ast small { font-size:12px; color: var(--df-sec); }
-.sthd .asi.big { --mdc-icon-size:22px; color: var(--df-primary); }
-.strow { display:flex; align-items:center; gap:12px; padding:8px; border-radius:8px; }
+.strow { display:flex; align-items:center; gap:12px; padding:4px 8px; min-height:40px; box-sizing:border-box; border-radius:8px; }
 .strow.main { background: var(--df-tint); }
-.strow.site { border:1px solid var(--df-div); border-radius:12px; padding:12px; }
 .strow .rdlv { width:24px; height:24px; flex:none; display:flex; align-items:center; justify-content:center; border:1px solid var(--df-div); border-radius:4px; font-size:12px; font-weight:600; box-sizing:border-box; }
 .strow .rdlv.ic { border:0; --mdc-icon-size:20px; color: var(--df-primary); }
 .strow .stn { flex:1; min-width:0; display:flex; flex-direction:column; }
 .strow .stn b { font-weight:500; }
 .strow .stn small { font-size:12px; color: var(--df-sec); }
 .stst.main { display:inline-flex; align-items:center; gap:4px; font-size:13px; color: var(--df-primary); --mdc-icon-size:16px; }
-.stadd { display:flex; gap:8px; flex-wrap:wrap; padding-top:8px; }
+.stadd { display:flex; gap:8px; flex-wrap:wrap; padding:4px 0 4px; }
+.btn.slim { padding:5px 10px; min-height:32px; box-sizing:border-box; }
 .stadd .btn, .stnewb { display:inline-flex; align-items:center; gap:6px; --mdc-icon-size:16px; }
-.stnewb { width:100%; justify-content:center; margin-top:12px; }
+.stnewb { margin-top:12px; align-self:flex-start; }
 .stform { display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:12px; background: var(--df-hover); border:1px solid var(--df-div); margin-top:4px; }
 .stfacts { display:flex; justify-content:flex-end; gap:8px; }
 .asrow.asinfo { cursor:default; }
@@ -1534,7 +1554,8 @@ details.box summary { font-weight:500; }
 /* Step dialogs (wizards): fixed frame. Same top and height on every step; only the body scrolls. */
 .modal.wizm { --dtop: max(16px, 5vh); }
 .modal.dwupm { --dtop: max(12px, 3vh); } /* John 12 Dec 01:17: the upgrade dialog a bit higher */
-.dialog.wiz { height:min(700px, 90vh); max-height:none; overflow:hidden; padding-bottom:0; }
+/* The Builder uses the screen's height (its pictures grow with it): --dh is its height, the stages take what the text leaves */
+.dialog.wiz { --dh: min(1000px, 94vh); height:var(--dh); max-height:none; overflow:hidden; padding-bottom:0; }
 .dialog.wiz > :not(.propbody) { flex:none; }
 .dialog.wiz > .propbody { flex:1; min-height:0; overflow:auto; margin:0 -20px; padding:0 20px 12px; }
 .dialog.wiz > .acts { margin:0 -20px; padding:12px 20px 16px; border-top:1px solid var(--df-div); }
@@ -1641,6 +1662,22 @@ button.newbar ha-icon { color: var(--df-primary); }
 .mcard.unset { border-style:dashed; }
 .mdims { border-top:1px solid var(--df-div); padding-top:10px; display:flex; flex-direction:column; gap:8px; }
 .mdims > small { color: var(--df-sec); font-size:12px; }
+.roomafl { padding: 8px 14px; }
+/* 0.16.1: the home's size as an architect's dimensions: lines with end ticks in a margin above and left of the picture */
+.mdwrap { padding: 26px 4px 4px 28px; }
+.mdpic { position:relative; width:100%; }
+.mdpic > img { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; border-radius:6px; }
+.mdline { position:absolute; display:flex; align-items:center; justify-content:center; }
+.mdline.h { top:-16px; height:0; border-top:1.5px solid var(--df-primary); }
+.mdline.v { left:-16px; width:0; border-left:1.5px solid var(--df-primary); }
+.mdline.h::before, .mdline.h::after, .mdline.v::before, .mdline.v::after { content:""; position:absolute; width:9px; height:1.5px; background: var(--df-primary); transform: rotate(-45deg); }
+.mdline.h::before { left:-4.5px; top:-1.5px; } .mdline.h::after { right:-4.5px; top:-1.5px; }
+.mdline.v::before { top:-0.75px; left:-5.25px; } .mdline.v::after { bottom:-0.75px; left:-5.25px; }
+.mdline b { background: var(--df-bg, var(--card-background-color)); color: var(--df-primary); font-size:13px; font-weight:600; padding:0 6px; line-height:1.3; white-space:nowrap; transform: translateY(-1px); }
+.mdline.v b { transform: rotate(-90deg); }
+.mdx, .mdy { position:absolute; pointer-events:none; }
+.mdx { top:-16px; height:16px; border-left:1px dashed var(--df-primary); border-right:1px dashed var(--df-primary); opacity:.55; }
+.mdy { left:-16px; width:16px; border-top:1px dashed var(--df-primary); border-bottom:1px dashed var(--df-primary); opacity:.55; }
 .mdgrid { display:grid; grid-template-columns: 28px 1fr; grid-template-rows: auto auto; gap:6px; }
 .mdh, .mdv { display:flex; align-items:center; gap:6px; color: var(--df-primary); }
 .mdh i { flex:1; height:0; border-top:2px solid var(--df-primary); position:relative; }
@@ -1698,6 +1735,17 @@ div.qgrow { cursor:default; }
 .qgrow2 .qgp { width:74px; height:44px; }
 .qgconn { display:flex; flex-direction:column; border-top:1px solid var(--df-div); padding-top:8px; } .qgconn b { font-size:13px; font-weight:600; } .qgconn small { font-size:12px; color: var(--df-sec); }
 .qgfin { display:flex; align-items:center; gap:8px; font-size:13px; padding:8px 4px 2px; --mdc-icon-size:20px; } .qgfin ha-icon { color: var(--df-ok); }
+/* SN-1: "Something not right?": neutral, under the footer; no number, no tick */
+.qgsn { margin-top:12px; border-top:1px solid var(--df-div); padding-top:10px; }
+.qgsnh, .qgsnq { display:flex; align-items:center; gap:8px; width:100%; border:0; background:transparent; color: var(--primary-text-color); font:inherit; text-align:left; cursor:pointer; padding:8px 6px; border-radius:8px; }
+.qgsnh { font-weight:500; --mdc-icon-size:18px; } .qgsnh > ha-icon { color: var(--df-sec); } .qgsnh > span, .qgsnq > span { flex:1; }
+.qgsnh svg, .qgsnq svg { flex:none; transition: transform .15s; } .qgsn.open > .qgsnh svg, .qgsni.open > .qgsnq svg { transform: rotate(180deg); }
+.qgsnh:hover, .qgsnq:hover { background: var(--df-tint); }
+.qgsnb { display:flex; flex-direction:column; gap:6px; padding:4px 0 2px; }
+.qgsni { border:1px solid var(--df-div); border-radius:10px; } .qgsnq { font-size:13px; padding:8px 10px; }
+.qgsna { padding:0 10px 8px; font-size:12.5px; color: var(--df-sec); } .qgsna p { margin:0 0 6px; } .qgsna p:last-child { margin:0; }
+.qgcom { margin-top:6px; padding:10px; border-radius:10px; border:1px solid var(--df-div); font-size:12.5px; } .qgcom b { display:flex; align-items:center; gap:6px; font-weight:500; --mdc-icon-size:16px; }
+.qgcom p { margin:6px 0 4px; color: var(--primary-text-color); } .qgcom small { color: var(--df-sec); } .qgcom a { color: var(--df-acc, var(--primary-color)); }
 .qgft { font-size:11.5px; color: var(--df-sec); padding-top:4px; }
 /* WN-1: What's New. The announcement: the version on top stays, the list scrolls under it, Got it at the bottom */
 .modal.wnm { align-items:center; padding:12px; }
@@ -1754,6 +1802,7 @@ div.qgrow { cursor:default; }
 .rmeta.rmw { column-gap:13px; row-gap:0; overflow:hidden; } .rmeta.rmw > .rdot { position:relative; } .rmeta.rmw > .rdot::before { content:"·"; position:absolute; left:-9px; }
 .chkt { color: var(--df-primary); font-weight:500; } .rwhy { display:block; font-size:12px; line-height:1.35; color: var(--df-sec); white-space:normal; }
 .asdot { width:8px; height:8px; border-radius:50%; background: var(--df-primary); flex:none; }
+.mprop { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:-2px; } /* PR-1 */
 .mdiff { display:flex; align-items:center; gap:8px; font-size:13px; color: var(--df-sec); padding:0 2px; } .mdiff > span:first-child { flex:1; } .mdiff b { color: var(--primary-text-color); font-weight:500; } .mdiff.over, .mdiff.over b { font-weight:700; color: var(--primary-text-color); }
 .toolbar .guidelink { position:relative; } .qgdot { position:absolute; top:4px; right:4px; width:8px; height:8px; border-radius:50%; background: var(--df-primary); box-shadow:0 0 0 2px var(--df-card); }
 /* 0.15.6: a selected room name on the plan and its × */
@@ -2122,6 +2171,7 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .drop.compact b { font-size:14px; }
 .chosen.cur { background: color-mix(in srgb, var(--df-sec) 6%, transparent); }
 .inchd + .fsec, .inchd + p + .fsec { border-top:0; padding-top:4px; }
+.fsec.fline { flex-direction:row; align-items:center; gap:12px; }
 .dialog.fdlg { gap:0; }
 .dialog.fdlg > .acts { margin-top:4px; }
 .fdlg .chosen { padding:6px; }
@@ -2154,19 +2204,202 @@ button.lgchip:hover { border-color: var(--df-primary); }
 .pcard .pm { stroke: var(--df-primary); stroke-width:2.5; fill:none; }
 .fnrow { display:flex; align-items:center; gap:16px; padding:6px 0 4px; }
 .fnrow .f { align-self:center; }
-.compass { width:120px; height:120px; flex:none; overflow:visible; stroke:none; fill:none; }
+.nrow { display:flex; gap:8px; align-items:center; margin-top:4px; }
+.nrow select { flex:1; min-width:0; }
+.ndeg { display:inline-flex; align-items:center; gap:4px; color: var(--df-sec); }
+.ndeg input { width:72px; }
+.ncheck { border:1px solid color-mix(in srgb, var(--df-amber, #E69500) 45%, transparent); background: color-mix(in srgb, var(--df-amber, #E69500) 8%, transparent); border-radius:10px; padding:10px 12px; margin:6px 0 10px; display:flex; flex-direction:column; gap:4px; }
+.ncheck small { color: var(--df-sec); }
+.nbtns { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+.bldlist { display:flex; flex-direction:column; gap:4px; margin:8px 0 12px; }
+.bldrow { display:flex; align-items:center; gap:12px; padding:4px 8px; min-height:40px; box-sizing:border-box; border:1px solid var(--df-div); border-radius:10px; background: var(--df-card); text-align:left; font:inherit; color:inherit; }
+button.bldrow { cursor:pointer; }
+button.bldrow:hover { background: var(--df-hover); }
+button.bldrow.on { border-color: var(--df-primary); box-shadow: 0 0 0 1px var(--df-primary) inset; }
+button.bldrow[disabled] { opacity:.55; cursor:default; }
+.bldrow .ast { flex:1; min-width:0; display:flex; flex-direction:column; }
+.bldrow .ast small { color: var(--df-sec); }
+.bldrow .bldt { font-variant-numeric: tabular-nums; min-width:48px; text-align:right; }
+.bldrow .bldst { min-width:150px; color: var(--df-sec); font-size:13px; }
+.bldrow .bldst.ok { color: var(--df-green, #43A047); }
+.bldhouse { opacity:.35; pointer-events:none; }
+/* Align on map: one full-window tool over everything; the map north-up; floating controls on the HA theme */
+.nmeth { display:flex; flex-direction:column; gap:4px; margin:4px 0 8px; }
+.nset { font-weight:600; margin:2px 0 8px; }
+.nmeth2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:stretch; }
+.nmeth2.one { grid-template-columns:1fr; }
+@media (max-width: 640px) { .nmeth2 { grid-template-columns:1fr; } }
+.nmc { display:flex; flex-direction:column; gap:8px; border:1px solid var(--df-div); border-radius:12px; background: var(--df-card); overflow:hidden; min-width:0; }
+.nmc .nmh { display:flex; flex-direction:column; gap:2px; }
+.nmc .nmh b { font-size:15px; }
+.nmc .nmh small { color: var(--df-sec); font-size:12px; }
+.nmap > .geook, .nmap > .fhelp { padding:0 12px 10px; }
+.nmap { height:100%; }
+.nmapbtn { display:grid; grid-template-columns:1fr auto; grid-template-rows:1fr auto; align-items:center; gap:0 8px; width:100%; flex:1; padding:0 0 12px; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.nmapbtn:hover .nmh b { color: var(--df-primary); }
+.nmapbtn .nmpic { grid-column:1 / -1; position:relative; display:block; height:100%; min-height:110px; margin-bottom:12px; overflow:hidden; }
+.nmapbtn .nmpic svg { position:absolute; inset:0; width:100%; height:100%; display:block; } /* the picture fills what the compass leaves, never sets the height */
+/* The source in use: a blue edge and a green line; the other card stays plain */
+.nmc.act { border-color: var(--df-primary); box-shadow: 0 0 0 1px var(--df-primary); }
+.nok { display:inline-flex; align-items:center; gap:4px; color: var(--df-green, #43A047); --mdc-icon-size:16px; }
+.nmc .nmh small.nok { color: var(--df-green, #43A047); font-size:13px; }
+.nswap { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:10px; padding:10px 12px; border-radius:10px; background: color-mix(in srgb, #f59e0b 14%, transparent); color: var(--primary-text-color); font-size:13px; --mdc-icon-size:18px; }
+.nswap > ha-icon { color:#f59e0b; }
+.nswap > span { flex:1; min-width:240px; }
+.fsht { display:flex; flex-direction:column; }
+.fsht small { color: var(--df-sec); font-size:13px; font-weight:400; }
+.fsec.north .fsrow .fsval .nok { margin-right:4px; }
+.fsec.north .nopen { margin-top:10px; }
+/* Floor settings of a plan in the property: the property's True North, read only, with the way to change it */
+.ninh { display:flex; align-items:center; gap:16px; margin-top:8px; padding:14px 16px 10px; border-radius:12px 12px 0 0; background: color-mix(in srgb, var(--df-primary) 7%, var(--df-card)); }
+.ninb { flex:1; display:flex; flex-direction:column; gap:4px; }
+.ninv { display:flex; flex-direction:column; }
+.ninv small { color: var(--df-sec); font-size:13px; }
+.ninv b { font-size:30px; font-weight:600; line-height:1.15; }
+.ninl { display:inline-flex; align-items:center; gap:6px; font-size:13px; color: var(--df-primary); --mdc-icon-size:16px; }
+.nodd { display:inline-flex; align-items:center; gap:6px; color:#f59e0b; --mdc-icon-size:16px; }
+.ninbtn { display:flex; align-items:center; width:100%; padding:12px 16px; border:0; border-top:1px solid var(--df-div); border-radius:0 0 12px 12px; background: color-mix(in srgb, var(--df-primary) 7%, var(--df-card)); color: var(--df-primary); font:inherit; font-weight:500; cursor:pointer; text-align:left; }
+.ninbtn span { flex:1; }
+.ninbtn:hover { background: var(--df-hover); }
+.nmini { width:56px; height:56px; flex:none; }
+.nmini .cr { fill: color-mix(in srgb, var(--df-primary) 6%, var(--df-card)); stroke: var(--df-div); stroke-width:1.5; }
+.nmini .cn { fill: var(--df-primary); }
+.nmini .cs { fill: color-mix(in srgb, var(--df-sec) 45%, var(--df-card)); }
+.nmini .cc { fill: var(--df-card); stroke: var(--df-sec); stroke-width:1.5; }
+.nmini .ct { font: 700 8px system-ui, sans-serif; fill:#E53935; text-anchor:middle; dominant-baseline:central; }
+/* Property orientation: one card, Align on map and Use compass under it */
+.poh { display:flex; align-items:center; gap:10px; margin:2px 0 12px; color: var(--df-primary); --mdc-icon-size:24px; }
+.poh b { display:block; color: var(--primary-text-color); font-size:18px; font-weight:600; }
+.poh small { color: var(--df-sec); font-size:13px; }
+.pocard { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:4px 16px; padding:14px 16px; border:1px solid var(--df-div); border-radius:12px; background: var(--df-card); }
+.pocard .nmini { width:72px; height:72px; }
+.pocv { display:flex; flex-direction:column; gap:2px; }
+.pocv small { color: var(--df-sec); font-size:13px; }
+.pocv small.nok { color: var(--df-green, #43A047); }
+.pov { font-size:30px; font-weight:600; line-height:1.15; }
+.ponote { margin-top:4px; }
+.pocard + .pometh { margin-top:12px; }
+.asval { margin-right:6px; font-weight:600; }
+/* Floor settings → Lighting boundaries (John 15 Dec) */
+.lbsub { margin:0 0 10px; }
+.lbopts { display:flex; flex-direction:column; gap:8px; }
+.lbopt { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid var(--df-div); border-radius:10px; background: var(--df-card); cursor:pointer; }
+.lbopt.on { border-color: var(--df-primary); box-shadow: 0 0 0 1px var(--df-primary); }
+.lbopt input { margin-top:3px; accent-color: var(--df-primary); }
+.lbopt b { display:block; font-weight:600; }
+.lbopt small { display:block; margin-top:2px; color: var(--df-sec); font-size:13px; }
+.lbpic { margin-top:12px; padding:10px; border-radius:10px; background: color-mix(in srgb, var(--df-primary) 4%, var(--df-card)); }
+.lbpic svg { display:block; width:100%; max-width:520px; height:auto; margin:0 auto; }
+.lbcap { margin:8px 0 0; }
+.nmapbtn .nmh { padding-left:12px; }
+.nmapbtn .nmgo { margin-right:12px; color: var(--df-sec); }
+.nrec { position:absolute; left:10px; top:10px; padding:3px 10px; border-radius:12px; background: var(--df-primary); color:#fff; font-size:12px; font-weight:600; }
+.ncomp { padding:12px; align-items:stretch; }
+.ncomp .compass { align-self:center; }
+.ncomp .f { display:flex; flex-direction:column; gap:4px; }
+.nnote { display:block; margin-top:8px; }
+.nshare summary { cursor:pointer; display:inline-flex; align-items:center; gap:6px; --mdc-icon-size:16px; }
+.compass .ctk.fine { opacity:.3; stroke-width:1; }
+.nmcard { display:flex; align-items:center; gap:12px; width:100%; padding:8px 12px; min-height:48px; box-sizing:border-box; border:1px solid var(--df-div); border-radius:10px; background: var(--df-card); color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.nmcard:hover { background: var(--df-hover); }
+.nmcard > ha-icon:first-child { color: var(--df-primary); }
+.nmcard .ast { flex:1; display:flex; flex-direction:column; }
+.nmcard .ast small { color: var(--df-sec); font-size:12px; }
+.geook { display:flex; align-items:center; gap:4px; color: var(--df-green, #43A047); --mdc-icon-size:16px; }
+.geoback { display:flex; flex-direction:column; gap:8px; margin-top:12px; padding:12px; border:1px solid var(--df-div); border-radius:10px; }
+.geo { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; background: var(--df-card); color: var(--primary-text-color); }
+.geohd { display:flex; align-items:center; gap:12px; padding:8px 12px; border-bottom:1px solid var(--df-div); background: var(--df-card); min-height:56px; box-sizing:border-box; }
+.geohd b { font-size:18px; }
+.geohd .geosub { color: var(--df-sec); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.geohd .geosp { flex:1; }
+.geomap { position:relative; flex:1; min-height:0; overflow:hidden; background:#e8e6e1; touch-action:none; user-select:none; cursor:grab; }
+.geomap:active { cursor:grabbing; }
+.geotiles { position:absolute; inset:0; pointer-events:none; }
+.geotiles img { position:absolute; max-width:none; user-select:none; }
+.geoplan { position:absolute; cursor:move; outline:none; }
+.geoplan:focus-visible { outline:3px solid var(--df-primary); outline-offset:4px; }
+.geoplan > * { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.geoplan .geoimg { object-fit:fill; }
+.geoplan .geowalls { image-rendering:auto; opacity:.95; filter: drop-shadow(0 0 1px rgba(0,0,0,.6)); }
+.geoplan .geoedge { border:2px solid #57ebff; box-sizing:border-box; }
+.geoknob { position:absolute; width:40px; height:40px; margin:-20px 0 0 -20px; border-radius:50%; border:2px solid #fff; background: var(--df-primary); color:#fff; display:flex; align-items:center; justify-content:center; cursor:grab; box-shadow:0 2px 8px rgba(0,0,0,.35); padding:0; }
+.geomarks { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
+.geomarks .gc { fill:#fff; stroke: var(--df-primary); stroke-width:1.5; }
+.geomarks .gp circle { stroke:#fff; stroke-width:2; }
+.geomarks .gp.pl circle { fill: var(--df-primary); }
+.geomarks .gp.mp circle { fill:#E69500; }
+.geomarks .gp text { fill:#fff; font:600 12px system-ui, sans-serif; text-anchor:middle; }
+.geomarks .gl { stroke-width:3; stroke-dasharray:6 4; }
+.geomarks .gl.pl { stroke: var(--df-primary); }
+.geomarks .gl.mp { stroke:#E69500; }
+.geomarks .gb { fill: rgba(255,255,255,.08); stroke:#fff; stroke-width:2.5; filter: drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+.geomarks .gb.on { stroke: var(--df-primary); stroke-dasharray:0; }
+.geomarks .gbh { fill:#fff; stroke: var(--df-primary); stroke-width:2.5; }
+.bmopts { display:flex; flex-direction:column; gap:8px; margin-top:4px; }
+.bmdimv { color: var(--df-sec); font-weight:400; margin-left:6px; }
+.pachoice.dis { opacity:.6; }
+.geofl { position:absolute; display:flex; gap:8px; }
+.geotl { top:12px; left:12px; flex-direction:column; align-items:flex-start; }
+.geotr { top:12px; right:12px; flex-direction:column; align-items:center; background: var(--df-card); border-radius:12px; padding:4px; box-shadow:0 2px 10px rgba(0,0,0,.25); }
+.geon { display:flex; flex-direction:column; align-items:center; line-height:1; padding:4px 0; color:#E53935; }
+.geon b { color: var(--primary-text-color); font-size:13px; }
+.geolocbtn { display:flex; align-items:center; gap:8px; padding:8px 12px; min-height:40px; border:0; border-radius:20px; background: var(--df-card); color:inherit; font:inherit; box-shadow:0 2px 10px rgba(0,0,0,.25); cursor:pointer; }
+.geomenu { display:flex; flex-direction:column; gap:4px; width:min(320px, 80vw); padding:8px; border-radius:12px; background: var(--df-card); box-shadow:0 4px 16px rgba(0,0,0,.3); }
+.geomenu > button { display:flex; align-items:center; gap:8px; padding:8px; min-height:36px; border:0; border-radius:8px; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.geomenu > button:hover { background: var(--df-hover); }
+.geocoord { display:flex; align-items:flex-end; gap:8px; }
+.geocoord .f { flex:1; }
+.geoscale { position:absolute; left:12px; bottom:128px; display:flex; flex-direction:column; gap:2px; font-size:12px; color:#222; text-shadow:0 0 3px #fff; pointer-events:none; }
+.geoscale i { display:block; height:6px; border:2px solid #222; border-top:0; box-shadow:0 0 2px #fff; }
+.geoattr { position:absolute; right:0; bottom:112px; padding:2px 6px; font-size:11px; background:rgba(255,255,255,.75); color:#333; }
+.geomsg { position:absolute; top:64px; z-index:2; left:50%; transform:translateX(-50%); max-width:min(560px, 90%); padding:10px 14px; border-radius:10px; background: var(--df-card); border:1px solid var(--df-amber, #E69500); box-shadow:0 2px 10px rgba(0,0,0,.25); }
+.geobar { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); max-width:calc(100% - 24px); box-sizing:border-box; display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:14px; background: var(--df-card); box-shadow:0 4px 18px rgba(0,0,0,.3); cursor:default; white-space:nowrap; }
+.geobar .seg { display:inline-flex; border:1px solid var(--df-div); border-radius:10px; overflow:hidden; }
+.geobar .seg button, .geosrc button { border:0; padding:6px 12px; min-height:32px; background:none; color:inherit; font:inherit; cursor:pointer; }
+.geobar .seg button.on, .geosrc button.on { background: var(--df-primary); color:#fff; }
+.geosrc { display:inline-flex; border-radius:18px; overflow:hidden; background: var(--df-card); box-shadow:0 2px 10px rgba(0,0,0,.25); }
+.geosep { width:1px; align-self:stretch; background: var(--df-div); margin:4px 2px; }
+.btn.flat { border-color:transparent; background:none; }
+.geoop { display:inline-flex; align-items:center; gap:8px; }
+.geoop input { width:110px; }
+.geolaywrap { position:relative; display:inline-flex; }
+.geopop { position:absolute; z-index:3; padding:10px 12px; border-radius:12px; background: var(--df-card); box-shadow:0 6px 22px rgba(0,0,0,.35); white-space:normal; }
+/* Layers opens above the True North pill, so the pill stays where it is */
+.geolay { bottom:calc(100% + 74px); left:0; display:flex; flex-direction:column; gap:10px; min-width:230px; }
+.geotl .geopop { position:static; }
+.geonorth { position:absolute; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:8px; }
+.geopill { display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border:2px solid transparent; border-radius:20px; background: var(--df-card); color:inherit; font:inherit; box-shadow:0 2px 10px rgba(0,0,0,.3); cursor:pointer; white-space:nowrap; }
+.geopill[aria-expanded="true"] { border-color: var(--df-primary); }
+.geopilla { color: var(--df-primary); --mdc-icon-size:22px; }
+.geonpop { position:static; display:flex; flex-direction:column; gap:8px; align-items:center; }
+.geopoph { display:flex; align-items:center; justify-content:space-between; width:100%; gap:12px; }
+.geonrow { display:flex; align-items:center; gap:8px; }
+.geonin { display:inline-flex; align-items:center; gap:4px; }
+.geonin input { width:84px; font-size:18px; font-weight:600; text-align:center; }
+.geotoast { position:absolute; top:12px; left:50%; transform:translateX(-50%); max-width:min(640px, 70%); display:flex; align-items:flex-start; gap:8px; padding:10px 16px; border-radius:12px; background:rgba(20,28,40,.9); color:#fff; box-shadow:0 2px 10px rgba(0,0,0,.3); pointer-events:none; --mdc-icon-size:20px; }
+.geotoast ha-icon { color:#43A047; }
+.geo [hidden] { display:none !important; } /* a message with nothing to say is not drawn (its own display: flex would win) */
+.geomarks .gkl { stroke:#fff; stroke-width:2; filter: drop-shadow(0 0 1px rgba(0,0,0,.6)); }
+.geomarks .gkd { fill:#fff; stroke: var(--df-primary); stroke-width:2; }
+.geoneed { display:flex; align-items:center; justify-content:center; cursor:default; }
+.geocard { max-width:420px; padding:20px; border-radius:14px; background: var(--df-card); box-shadow:0 4px 18px rgba(0,0,0,.2); display:flex; flex-direction:column; gap:8px; --mdc-icon-size:28px; }
+.geocard .acts { display:flex; justify-content:flex-end; gap:8px; }
+.compass { width:150px; height:150px; flex:none; overflow:visible; stroke:none; fill:none; }
 .compass .cr { fill: color-mix(in srgb, var(--df-primary) 6%, var(--df-card)); stroke: var(--df-div); stroke-width:1.5; }
 .compass .ctk { stroke: var(--df-sec); stroke-width:1.5; opacity:.5; }
 .compass .carw { cursor:pointer; }
 .compass .carw .cb { fill: transparent; stroke:none; }
 .compass .carw:hover .cb { fill: var(--df-hover); }
 .compass .carw .ca { stroke: var(--df-sec); stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round; }
-.compass .carw.on .cb { fill: var(--df-primary); }
-.compass .carw.on .ca { stroke:#fff; }
+.compass { touch-action:none; cursor:grab; }
+.compass .cpin { cursor:grab; }
+.compass .cpin .cb { fill: var(--df-primary); }
+.compass .cpin .ca { stroke:#fff; stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round; }
 .compass .cn { fill: var(--df-primary); }
 .compass .cs { fill: color-mix(in srgb, var(--df-sec) 45%, var(--df-card)); }
 .compass .cc { fill: var(--df-card); stroke: var(--df-sec); stroke-width:1.5; }
-.compass .ct { font: 700 11px sans-serif; text-anchor:middle; dominant-baseline:central; fill: var(--df-primary); }
+.compass .ct { font: 600 10px system-ui, sans-serif; text-anchor:middle; dominant-baseline:central; fill: var(--df-sec); }
+.compass .ct.n { fill:#E53935; font-size:11px; font-weight:700; }
 .compass.unset .cn { fill: color-mix(in srgb, var(--df-sec) 45%, var(--df-card)); }
 /* 0.14.9.10: frame */
 .frlab { position:absolute; transform:translate(-50%,-50%); background: var(--df-primary); color:#fff; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; pointer-events:none; z-index:3; white-space:nowrap; }

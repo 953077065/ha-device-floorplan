@@ -199,7 +199,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
         const bs = this._liveSpec(item, name, item.main_entity, hass.states[item.main_entity], kind, opts);
         if (!q && !bs.on && this._undoFor([item.main_entity, ...(item.entities || [])])) return one({ ...bs, dim: true });
         if (!q && (this._per(item, ov).off || opts.show_off || "hidden") === "hidden" && !bs.on) return [];
-        if (kind === "light" && this._glowOnly(ov)) bs.glow = true;
+        if (kind === "light" && this._glowOnly(ov) && (bs.on || q)) bs.glow = true; // F-4: off and shown, a marker
         return one(bs);
       }
       const lead0 = this._leadFor(item, ov, (e) => kinds.includes(LIVE_KEY[kindOfE(e)]));
@@ -230,9 +230,11 @@ Object.assign(DeviceFloorplanCard.prototype, {
       }
       const spec = this._liveSpec(item, name, lead, hass.states[lead], kind, opts);
       if (!q && !spec.on && this._undoFor([lead])) return one({ ...spec, dim: true });
+      // F-4 (GitHub #4, John 13 Dec 18:08): Glow only decides how a lit light looks; off, the marker's "When it is off"
+      // (else the card's Live setting) decides: Hidden as before, Faint / Shown a light marker to tap on again
       if (kind === "light" && this._glowOnly(ov)) {
-        if (!spec.on && !q) return [];
-        spec.glow = true;
+        if (spec.on || q) spec.glow = true;
+        else if (hideOff) return [];
       }
       if (hideOff && !spec.on) return [];
       return one(spec);

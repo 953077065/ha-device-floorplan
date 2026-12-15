@@ -11,6 +11,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 
 from .const import (
     DOMAIN,
@@ -52,8 +53,8 @@ class PlanSensor(SensorEntity):
         {
             "plan_id", "plan_name", "kind", "floor_id", "level", "image_type",
             "image_url", "image_fallback_url", "image_width", "image_height", "frame", "metres_per_px_x",
-            "metres_per_px_y", "real_width_m", "real_height_m", "approx_count",
-            "devices", "entities", "bonds", "phantoms", "house_plan", "property", "zigbee_devices", "areas", "links", "walls", "energy_points", "openings", "light_ops", "op_mask", "robots", "cleaned", "clean_log", "room_area", "now", "pace", "pace_default",
+            "metres_per_px_y", "real_width_m", "real_height_m", "approx_count", "basemap",
+            "devices", "entities", "bonds", "phantoms", "house_plan", "property", "zigbee_devices", "areas", "links", "walls", "energy_points", "openings", "light_ops", "robots", "cleaned", "clean_log", "room_area", "now", "pace", "pace_default",
         }
     )
 
@@ -133,6 +134,7 @@ class NewDevicesSensor(SensorEntity):
         self._data = data
         self._attr_unique_id = f"{DOMAIN}_new_devices"
         self._attr_name = "Device Floorplan new devices"
+        self._later: Any = None
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(
@@ -144,6 +146,7 @@ class NewDevicesSensor(SensorEntity):
         self.async_on_remove(
             self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._registry_updated)
         )
+        self.async_on_remove(lambda: self._later() if self._later is not None else None)
         self._refresh()
 
     @callback
@@ -171,6 +174,15 @@ class NewDevicesSensor(SensorEntity):
 
     @callback
     def _plan_update(self, _plan_id: str) -> None:
+        # #33: one edit sends several plan updates (the plan, the site plan, views…); the full device list is read
+        # once, a second after the last one, not for each
+        if self._later is not None:
+            self._later()
+        self._later = async_call_later(self.hass, 1.0, self._later_done)
+
+    @callback
+    def _later_done(self, _now: Any) -> None:
+        self._later = None
         self._update()
 
     @callback

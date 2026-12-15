@@ -26,6 +26,7 @@ from .identify import (
     identify,
     switch_as_x_sources,
 )
+from .regattr import own_attr
 from .robots import PACE, due_rooms
 from .shapes import area_m2, flat_shape, union_area_m2
 from .store import FloorplanData
@@ -282,10 +283,10 @@ def find_parts(
 
 def _entry_ids(device: Any) -> set[str]:
     """Config entries of a device (HA 2026.10+: one, config_entry_id; older: config_entries)."""
-    single = getattr(device, "config_entry_id", None)
+    single = own_attr(device, "config_entry_id")
     if single is not None:
         return {single}
-    return set(getattr(device, "config_entries", ()) or ())
+    return set(own_attr(device, "config_entries", ()) or ())
 
 
 class ChildDevice:
@@ -296,22 +297,24 @@ class ChildDevice:
     area when it has none of its own. `own_area` says whether the user gave it an area of its own.
     """
 
+    _df_child = True  # #33: own_attr asks it the normal way (its parent fallback)
+
     def __init__(self, child: Any, parent: Any) -> None:
         self._c = child
         self._p = parent
         self.id = child.id
-        self.parent_device_id = getattr(child, "parent_device_id", None)
-        own = getattr(child, "area_id", None)
-        self.own_area = bool(own) and (parent is None or own != getattr(parent, "area_id", None))
-        self.area_id = own or (getattr(parent, "area_id", None) if parent is not None else None)
+        self.parent_device_id = own_attr(child, "parent_device_id")
+        own = own_attr(child, "area_id")
+        self.own_area = bool(own) and (parent is None or own != own_attr(parent, "area_id"))
+        self.area_id = own or (own_attr(parent, "area_id") if parent is not None else None)
         self.via_device_id = None
         self.connections: set = set()
         self.identifiers: set = set()
 
     def __getattr__(self, key: str) -> Any:
-        val = getattr(self._c, key, None)
+        val = own_attr(self._c, key)  # #33: never through HA's shim
         if val is None and self._p is not None and key in ("manufacturer", "model", "name", "entry_type", "config_entry_id", "config_entries", "primary_config_entry", "hw_version", "sw_version"):
-            val = getattr(self._p, key, None)
+            val = own_attr(self._p, key)
         return val
 
 
@@ -330,19 +333,26 @@ def active_devices(dev_reg: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     children = []
     for device in _iter_reg(dev_reg.devices, dev_reg):
-        if getattr(device, "parent_device_id", None):
+        if own_attr(device, "parent_device_id"):
             children.append(device)  # in case a registry lists children with the devices
         elif device.disabled_by is None and not is_plan_device(device):
             out[device.id] = device
     for child in children + _iter_reg(getattr(dev_reg, "child_devices", None), dev_reg):
-        if getattr(child, "disabled_by", None) is not None or child.id in out:
+        if own_attr(child, "disabled_by") is not None or child.id in out:
             continue
-        pid = getattr(child, "parent_device_id", None)
+        pid = own_attr(child, "parent_device_id")
         parent = out.get(pid) if pid else None
         if pid and parent is None:
             continue  # parent disabled: its parts too
         out[child.id] = ChildDevice(child, parent)
     return out
+
+
+def device_entry(dev_reg: Any, device_id: str) -> Any:
+    """#33: a device by id as DF reads it: a child device (HA 2026.9+) comes wrapped, like in active_devices."""
+    device = dev_reg.async_get(device_id)
+    pid = own_attr(device, "parent_device_id") if device is not None else None
+    return ChildDevice(device, dev_reg.async_get(pid)) if pid else device
 
 
 def entity_name(hass: HomeAssistant, entity_id: str) -> str:
@@ -471,12 +481,12 @@ def _router_for(trackers: dict[str, Any], mac: str | None, ids: list[str], name:
 
 def _integrations(hass: HomeAssistant, device: dr.DeviceEntry) -> list[str]:
     out: list[str] = []
-    single = getattr(device, "config_entry_id", None)
+    single = own_attr(device, "config_entry_id")
     if single is not None:
         entry_ids = [single]
     else:
-        primary = getattr(device, "primary_config_entry", None)
-        entry_ids = list(getattr(device, "config_entries", ()) or ())
+        primary = own_attr(device, "primary_config_entry")
+        entry_ids = list(own_attr(device, "config_entries", ()) or ())
         if primary in entry_ids:
             entry_ids.remove(primary)
             entry_ids.insert(0, primary)
@@ -690,7 +700,7 @@ def identify_device(
     for pid in part_ids or ():
         ents = [*ents, *er.async_entries_for_device(ent_reg, pid, include_disabled_entities=True)]
     room = is_room_device(device, conns, area_names)
-    key = (getattr(device, "modified_at", None), device.name_by_user, tuple((e.entity_id, getattr(e, "modified_at", None)) for e in ents),
+    key = (own_attr(device, "modified_at"), device.name_by_user, tuple((e.entity_id, own_attr(e, "modified_at")) for e in ents),
            tuple(conns), net_client, room, children, dkb_version(), integrations[0] if integrations else None)
     hit = _IDENT_CACHE.get(device.id)
     if hit and hit[0] == key:
@@ -1100,7 +1110,7 @@ def list_devices(hass: HomeAssistant, data: FloorplanData) -> dict[str, Any]:
             "search": search,
             "via": device.via_device_id,
             "only_main": bool(opts.get("only_main")),
-            "labels": sorted(getattr(device, "labels", ()) or ()),
+            "labels": sorted(own_attr(device, "labels", ()) or ()),
         }
 
     for child_id, parent_id in merged_into.items():
@@ -1277,6 +1287,15 @@ def loose_entities(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 
 @callback
+def _basemap(plan: dict[str, Any]) -> dict[str, Any] | None:
+    """A live map behind the plan, for the card: which map, the picture's centre on the map, north (the map's turn
+    under the picture), the dimming outside the property and its boundary. None without a map, a place or north."""
+    bm, geo = plan.get("basemap"), plan.get("geo")
+    if not isinstance(bm, dict) or not isinstance(geo, dict) or plan.get("north") is None:
+        return None
+    return {**bm, "lat": geo["lat"], "lon": geo["lon"], "north": plan["north"]}
+
+
 def _house_plan(data: FloorplanData, plan: dict[str, Any]) -> dict[str, Any] | None:
     """0.15: on the site plan, where the main floor's picture lies (% of the site picture) and its address."""
     if not plan.get("site"):
@@ -1663,6 +1682,7 @@ def build_plan_payload(
         "image_url": data.image_url(plan),
         "image_fallback_url": data.fallback_url(plan),
         "house_plan": _house_plan(data, plan),  # 0.15: the main floor's picture on the site plan
+        "basemap": _basemap(plan),  # a live map behind the plan (not recorded: it holds the place's coordinates)
         "property": data.property_card(plan),  # The whole property, for the cards
         "image_width": width,
         "image_height": height,
@@ -1686,13 +1706,14 @@ def build_plan_payload(
         "walls": {k: v for k, v in ((plan.get("reader") or {}).get("walls") or {}).items() if k != "of"} or None,
         "energy_points": energy_points,
         # build B (0.15.20): the doors and windows the card draws: those with a device whose kind the user chose
-        # (decisions 12, M-3), with what the Editor worked out for drawing them; and how the plan's own drawing of them
-        # is covered (op_mask)
+        # (decisions 12, M-3), with what the Editor worked out for drawing them (Realistic always covers the picture's
+        # own drawing of them, Classic shows it)
         "openings": _card_openings(plan),
         # LI-1 (John 12 Dec 10:33): the doors and windows the user set up without a device still let light through
         # (a window, a glass door): where they are and what they are, nothing drawn
         "light_ops": _card_light_ops(plan),
-        "op_mask": plan.get("op_mask", "auto"),
+        # Lighting boundaries (John 15 Dec; LB-2 15:52): Automatic, or Walls and room shapes; absent or the old "walls" = Automatic
+        "light_bounds": "both" if plan.get("light_bounds") == "both" else "auto",
         "robots": _robots(hass, plan),
         # A copy: the plan's dict changes in place, and HA only writes a state whose attributes changed.
         "cleaned": {k: dict(v) for k, v in (plan.get("cleaned") or {}).items()},

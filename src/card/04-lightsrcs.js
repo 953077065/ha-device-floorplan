@@ -88,11 +88,100 @@ Object.assign(DeviceFloorplanCard.prototype, {
       const ell = shapeEllipses(cx, cy, shape, ratio);
       // 0.15.10: one light for every lamp: once the plan has walls (kept by the Editor), the walls stop it, with or
       // without room shapes. A plan without walls yet keeps the light it had (cut to its room's shape, or free).
-      const reach = a.walls ? wallSight(a.walls, cx, cy, ell, this._lightPass(a)) : null;
+      const lw = this._lightWalls(a).light;
+      const reach = lw ? wallSight(lw, cx, cy, ell, this._lightPass(a)) : null;
       out.push({ rgb: bulbRgb(on[0].attributes || {}, src.light && src.light.color), b, ell, ratio, shapes: !reach && start ? this._groups.by[start] : null, reach });
       }
     }
     return out;
+  },
+
+  /** Lighting boundaries (John 15 Dec): the walls the light meets, and the walls the night leaves out.
+   *  walls (and every plan without the setting): the detected walls, as before. With room shapes:
+   *  auto: inside a room shape its outline is the wall (a detected wall in the middle of the room is furniture), the
+   *        detected walls everywhere else; both: the detected walls and the outlines.
+   *  Outlines stop where they lie inside another room (overlapping rooms are one space) and at the open joints
+   *  between connected rooms; doors, windows and passages let the light through as before (_lightPass).
+   *  No room shapes: the detected walls. One mask per walls, shapes and choice, kept. */
+  _lightWalls(a) {
+    // 0.16.1: the clean walls (Re-Shape 1.3) when the plan has them; look = where the night shows the walls
+    // LB-2 (John 15 Dec 15:52): Automatic or Walls and room shapes; no setting, or "walls" (0.16.1 test builds): Automatic
+    const lb = a.light_bounds === "both" ? "both" : "auto", cw = this._cleanWalls(a), wl = cw.wl, look = cw.look;
+    const areas = a.areas || {}, ids = Object.keys(areas).filter((k) => Array.isArray(areas[k].shape) && areas[k].shape.length >= 3);
+    if (!ids.length) return { light: wl, night: wl, look }; // no room shapes: the detected walls
+    const key = `${lb}|${wl ? wl.d.length + wl.d.slice(0, 32) : "-"}|${ids.map((k) => `${k}:${areas[k].shape.join(";")}`).join("|")}|${JSON.stringify(a.links || [])}`;
+    if (this._lwC && this._lwC.key === key) return this._lwC.v;
+    const base = wl ? wallMask(wl) : null;
+    const w = base ? base.w : 400, h = base ? base.h : Math.max(40, Math.round((400 * (a.image_height || 250)) / (a.image_width || 400)));
+    const P = ids.map((k) => areas[k].shape.map((q) => [(q[0] / 100) * w, (q[1] / 100) * h]));
+    const inside = (x, y, skip) => P.some((Q, i) => i !== skip && inPoly((x / w) * 100, (y / h) * 100, ids[i] && areas[ids[i]].shape));
+    const edgeNear = (Q, x, y, r) => Q.some(([ax, ay], e) => { const [bx, by] = Q[(e + 1) % Q.length], dx = bx - ax, dy = by - ay, u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - ax - u * dx, y - ay - u * dy) <= r; });
+    const fill = (Q, m, v) => { // a polygon's cells to v (scanlines, by cell centres)
+      const ys = Q.map((q) => q[1]);
+      for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(h - 1, Math.ceil(Math.max(...ys))); y++) {
+        const cy = y + 0.5, xs = [];
+        for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const [xi, yi] = Q[i], [xj, yj] = Q[j]; if ((yi > cy) !== (yj > cy)) xs.push(xi + ((cy - yi) * (xj - xi)) / (yj - yi)); }
+        xs.sort((p, q) => p - q);
+        for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.max(0, Math.ceil(xs[k] - 0.5)); x <= Math.min(w - 1, Math.floor(xs[k + 1] - 0.5)); x++) m[y * w + x] = v;
+      }
+    };
+    // a shared edge (glued rooms meet on one line): open floor unless the picture has a wall along it there (two rooms
+    // both drawn into the middle of the wall between them stay apart)
+    const wallNear = (x, y, r) => { if (!base) return false; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const X = Math.floor(x + dx), Y = Math.floor(y + dy); if (X >= 0 && Y >= 0 && X < w && Y < h && base.m[Y * w + X]) return true; } return false; };
+    const shared = (x, y, me) => P.some((Q, j) => j !== me && edgeNear(Q, x, y, 1)) && !wallNear(x, y, 2);
+    const night = base ? base.m.slice() : new Uint8Array(w * h);
+    // inside a room shape no detected wall: furniture stays dark at night too, right up to the shape's edge (John 15 Dec)
+    if (lb === "auto") for (const Q of P) fill(Q, night, 0);
+    const light = night.slice();
+    const lightNear = (x, y, r) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const X = Math.floor(x + dx), Y = Math.floor(y + dy); if (X >= 0 && Y >= 0 && X < w && Y < h && night[Y * w + X]) return true; } return false; };
+    // OF-4 (John 15 Dec 14:53-14:57): a room's edge stops the light where a wall runs along it, as the detected walls
+    // do. Doorways and open floor let it through (a closed door with a sensor stops it: _lightPass). One addition: a
+    // stretch with no wall read, longer than a doorway, with another room's shape just across it (the wall between two
+    // rooms the reading missed) stops it too.
+    const mpc = Number(a.metres_per_px_x) > 0 ? (Number(a.metres_per_px_x) * (a.image_width || w)) / w : 0; // metres per cell
+    const gap = mpc ? 1.3 / mpc : Math.max(4, 6 * (cw.t || 2)); // the widest doorway, in cells
+    const reach = Math.max(3, Math.round(2.5 * (cw.t || 2)));
+    // nx, ny: the edge's normal; the side away from the room is probed for another room's shape
+    const facing = (i, x, y, nx, ny) => {
+      const out = inPoly(((x + nx) / w) * 100, ((y + ny) / h) * 100, ids[i] && areas[ids[i]].shape) ? -1 : 1;
+      for (let k = 1; k <= reach; k++) if (inside(x + out * nx * k, y + out * ny * k, i)) return true;
+      return false;
+    };
+    // the outlines, two cells wide so no ray slips through a corner
+    P.forEach((Q, i) => {
+      for (let e = 0; e < Q.length; e++) {
+        const [ax, ay] = Q[e], [bx, by] = Q[(e + 1) % Q.length], L = Math.hypot(bx - ax, by - ay) || 1, nx = (by - ay) / L, ny = -(bx - ax) / L, S = [];
+        for (let t = 0; t <= L; t += 0.5) {
+          const x = ax + ((bx - ax) * t) / L, y = ay + ((by - ay) * t) / L;
+          S.push(inside(x, y, i) || shared(x, y, i) ? null : [x, y, wallNear(x, y, 2)]);
+        }
+        // a stretch with no wall along it: a doorway or open floor (open); longer than a doorway and facing another
+        // room's shape: a wall the reading missed (closed where it faces it)
+        for (let k = 0; k < S.length; ) {
+          if (!S[k] || S[k][2]) { k++; continue; }
+          let j = k;
+          while (j < S.length && S[j] && !S[j][2]) j++;
+          const long = (j - k) * 0.5 > gap;
+          for (let q = k; q < j; q++) S[q][3] = long && facing(i, S[q][0], S[q][1], nx, ny);
+          k = j;
+        }
+        // OF-5 (John 15 Dec 14:53): where a wall runs along the edge, the wall itself stops the light: the edge is drawn
+        // only where that wall was left out (it lies inside a room shape: Automatic), so doorways keep their full width
+        // and no line runs inside the rooms along their walls
+        for (const v of S) if (v && v[2]) v[3] = !lightNear(v[0], v[1], 2);
+        for (const v of S) {
+          if (!v || !v[3]) continue;
+          const [x, y] = v;
+          for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const X = Math.floor(x - 0.5) + dx, Y = Math.floor(y - 0.5) + dy; if (X >= 0 && Y >= 0 && X < w && Y < h) light[Y * w + X] = 1; }
+        }
+      }
+    });
+    // the open joints between connected rooms (the read links: an opening through the wall)
+    const RL = roomLinks(a);
+    for (const [i, j, js] of RL.all()) if (RL.w(i, j) === 1) for (const B of js) fill(B.map((q) => [(q[0] / 100) * w, (q[1] / 100) * h]), light, 0);
+    const v = { light: { w, h, d: `lb:${key.length}:${this._lwN = (this._lwN || 0) + 1}`, M: { w, h, m: light } }, night: wl ? { w, h, d: `lbn:${key.length}:${this._lwN}`, M: { w, h, m: night } } : null, look };
+    this._lwC = { key, v };
+    return v;
   },
 
   /** LI-1 (John 12 Dec 03:41-03:44): the openings light passes through: windows and glass doors, and any door, gate or
@@ -100,9 +189,10 @@ Object.assign(DeviceFloorplanCard.prototype, {
    *  defined on the other side. A closed solid door, gate or garage door stops it, also where the picture draws its
    *  doorway open. Null when there is none (the light stops at the picture's walls, as before). */
   _lightPass(a) {
-    const pass = [], block = [];
+    const pass = [], block = [], lb = a.light_bounds === "both" ? "both" : "auto";
     for (const o of this._opList(a)) {
-      if (o.k === "passage") continue;
+      // a passage is open floor in the picture; with room shapes as boundaries it is the way into the next room
+      if (o.k === "passage") { pass.push(o); continue; }
       const st = this._opState(o, null), open = (st.open || []).some(Boolean);
       if (o.k === "window" || (o.k === "door" && o.mt === "glass") || open) pass.push(o);
       else if (!st.unk) block.push(o); // a closed solid door, gate or garage door: its doorway stops the light
@@ -112,7 +202,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
     if (!pass.length && !block.length && !extra.length) return null;
     const rooms = Object.values(a.areas || {}).map((x) => x.shape).filter((P) => Array.isArray(P) && P.length >= 3);
     const seg = (o) => ({ x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, t: Number((o.dr || {}).wt) || 1.2 });
-    const key = `${pass.map((o) => o.id).join(",")}|${block.map((o) => o.id).join(",")}|${extra.length}`;
+    const key = `${lb}|${pass.map((o) => o.id).join(",")}|${block.map((o) => o.id).join(",")}|${extra.length}`;
     const ops = rooms.length ? [...pass.map(seg), ...extra.map((o) => ({ x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, t: Number(o.t) || 1.2 }))] : [];
     if (!this._lpC || this._lpC.key !== key || this._lpC.a !== a) this._lpC = { key, a, v: { key, rooms, ops, block: block.map(seg) } };
     return this._lpC.v;
@@ -354,7 +444,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
       const att = grp.some((o) => ["done", "attention", "error"].includes(o.st.phase));
       const rows = grp.map((o) => `<span class="ar"><i style="background:rgb(${o.st.col || "150,150,150"})"></i>${o.st.phase === "done" ? dfT("appl.done_unload") : `${cesc(this._applWord(o))}${o.st.tshort ? ` · ${cesc(o.st.tshort)}` : ""}`}</span>`).join("");
       const anc = grp.map((o) => `${o.x},${o.y},${o.st.col || "150,150,150"}`).join(";");
-      html += `<button class="applbl ${att ? "att" : ""}" style="left:${x}%;top:${y}%" data-anc="${anc}" data-appl="${cesc(grp.map((o) => o.id).join(","))}" aria-label="${cesc(grp.map((o) => this._applTip(o)).join(", "))}">${rows}</button>`;
+      html += `<button class="applbl ${att ? "att" : ""}" style="left:${x}%;top:${y}%" data-ymin="${y}" data-ymax="${Math.max(...grp.map((o) => o.y))}" data-anc="${anc}" data-appl="${cesc(grp.map((o) => o.id).join(","))}" aria-label="${cesc(grp.map((o) => this._applTip(o)).join(", "))}">${rows}</button>`;
     }
     return html;
   },
@@ -812,6 +902,13 @@ Object.assign(DeviceFloorplanCard.prototype, {
 <rect x="0" y="0" width="100" height="100" fill="rgb(12,18,34)" mask="url(#shm)" clip-path="url(#shc)"/></svg>`;
   },
 
+  /** F-7: how dark the night gets, in %: this browser's Night slider (Layers), else the card's setting. */
+  _nightPct() {
+    const v = Number(((this._lay || {})._all || {}).night);
+    const d = Number(this._night().strength ?? 70);
+    return Math.max(0, Math.min(100, Number.isFinite(v) && v > 0 ? v : Number.isFinite(d) ? d : 70));
+  },
+
   _nightHtml(a) {
     const n = this._night();
     const ns = this._ns || { f: 0 };
@@ -820,28 +917,47 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const pools = ov === "lights" || on || this._glowOnly(ov) ? this._pools(a) : [];
     const shade = this._shadeHtml(a, n, ns);
     if (!on && !pools.length) return shade;
-    const k = (ns.f * Math.max(0, Math.min(100, Number(n.strength ?? 70)))) / 100;
     let html = shade;
     if (on) {
-      const base = n.style === "dim" ? `rgba(0,0,0,${(0.82 * k).toFixed(3)})` : `rgba(10,16,38,${(0.86 * k).toFixed(3)})`;
-      const mk = pools.length ? poolSvg(pools, "mask") : "";
+      // F-7 (John 13 Dec 19:40): the night is one light map multiplied over the plan (no film, no haze): the room as dark
+      // as "How dark the night gets" (or the viewer's Night slider), each lamp lighting what is under it.
+      const k = (ns.f * this._nightPct()) / 100;
+      // Moonlight: a deep blue night; Dim: darker, neutral. John 15 Dec: as soft as 0.16.0's night (it was much darker),
+      // at 70 % a white floor keeps about two fifths of its light.
+      const [nc, na] = n.style === "dim" ? [[40, 40, 40], 0.97] : [[22, 28, 52], 0.85];
+      let amb = nc.map((c) => 1 - Math.min(0.97, na * k) * (1 - c / 255));
+      if (ns.tint) { const t = 0.2 * Math.sin(Math.PI * ns.f), tc = ns.tint === "dusk" ? [255, 140, 60] : [120, 160, 255]; amb = amb.map((v, j) => v * (1 - t * (1 - tc[j] / 255))); }
+      amb = amb.map((v) => Math.round(255 * Math.max(0, Math.min(1, v))));
       // #119: with room shapes, only the inside of the home darkens; walls and outside keep their colour.
       // Only when every room on the plan has a shape (else the unshaped rooms would stay bright).
       const rooms = Object.values(a.areas || {}).filter((x) => x.x != null || x.shape);
       // 0.15.9: with the joints between connected rooms (the opening through the wall at a door)
       const shapes = rooms.every((x) => Array.isArray(x.shape) && x.shape.length >= 3) ? rooms.map((x) => x.shape).concat(roomLinks(a).all().flatMap((x) => x[2]), this._opsNightShapes(a)) : []; // NL-1: the door boxes too
       const sm = shapes.length ? shapesSvg(shapes) : "";
-      const layers = [sm, mk].filter(Boolean);
-      const both = layers.length === 2 ? "-webkit-mask-composite:source-in;mask-composite:intersect;" : "";
-      const mask = layers.length ? `-webkit-mask-image:${layers.join(",")};mask-image:${layers.join(",")};-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;${both}` : "";
-      html += `<div class="night" style="background:${base};${mask}"></div>`;
-      if (ns.tint) html += `<div class="ntint" style="background:${ns.tint === "dusk" ? "rgba(255,140,60," : "rgba(120,160,255,"}${(0.2 * Math.sin(Math.PI * ns.f)).toFixed(3)});${sm ? `-webkit-mask-image:${sm};mask-image:${sm};-webkit-mask-size:100% 100%;mask-size:100% 100%;` : ""}"></div>`;
+      // F-5: never the walls
+      // 0.16.1: the night shows the walls where the picture has them (look), the light stops at the clean walls
+      const LWs = this._lightWalls(a), nw = LWs.look || LWs.night;
+      const wh = nw ? wallHoleUrl(nw) : "";
+      // John 15 Dec: what the picture leaves see-through (outside the house, a courtyard) stays as it is: the night
+      // only falls where the picture has something (its own transparency is the mask; an opaque picture changes nothing)
+      const pic = typeof this._img === "string" && this._img ? `url('${cesc(this._img)}')` : "";
+      const layers = [sm, wh, pic].filter(Boolean);
+      const both = layers.length > 1 ? "-webkit-mask-composite:source-in;mask-composite:intersect;" : ""; // one value: it repeats for every layer
+      const mask = layers.length ? `-webkit-mask-image:${layers.join(",")};mask-image:${layers.join(",")};${both}` : "";
+      html += `<div class="lmap" style="background-image:${lightMapSvg(pools, amb)};${mask}"></div>`;
+      // John 15 Dec: the walls get half the night, so they sit in it instead of glowing (lamps don't light them)
+      const wo = nw ? wallHoleUrl(nw, true) : "";
+      if (wo) {
+        const wl = [wo, pic].filter(Boolean), half = amb.map((v) => Math.round(255 - (255 - v) / 2));
+        const wm = `-webkit-mask-image:${wl.join(",")};mask-image:${wl.join(",")};${wl.length > 1 ? "-webkit-mask-composite:source-in;mask-composite:intersect;" : ""}`;
+        html += `<div class="lmapw" style="background-color:rgb(${half.join(",")});${wm}"></div>`;
+      }
+      return html;
     }
     if (pools.length) {
-      const g = poolSvg(pools, "glow");
-      if (on) html += `<div class="nglow" style="background-image:${g};background-size:100% 100%"></div><div class="nglow2" style="background-image:${g};background-size:100% 100%;opacity:${(0.25 + 0.3 * ns.f).toFixed(2)}"></div>`;
       // By day, light pools tint the floor (multiply) so they stay visible on a bright plan.
-      else html += `<div class="nglow day" style="background-image:${g};background-size:100% 100%"></div><div class="nglow2" style="background-image:${g};background-size:100% 100%;opacity:.35"></div>`;
+      const g = poolSvg(pools, "glow");
+      html += `<div class="nglow day" style="background-image:${g};background-size:100% 100%"></div><div class="nglow2" style="background-image:${g};background-size:100% 100%;opacity:.35"></div>`;
     }
     return html;
   },

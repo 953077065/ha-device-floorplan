@@ -63,7 +63,7 @@ const QG = {
         chips: [["mdi:cursor-move", "Drag & drop", "Drag a device from the list onto its door or window on the plan"], ["mdi:gesture-tap", "Or click", "Under a device, click its door or window. On a door or window's card, + assigns a device"], ["mdi:link-variant", "Suggested", "Where DF is sure, it suggests where a device belongs."], ["mdi:eye-off-outline", "Not on an opening", "A gate or a mailbox sensor leaves the list"]],
         rows: [["i:mdi:gesture-tap-hold", "Drop it on its door or window", "No door or window there? DF proposes one: check its ends, then Create & assign."], ["i:mdi:check-circle-outline", "One device after another", "A door or window can take several devices, like a contact and a shutter."]] },
       { id: "check", t: "Check your openings", how: "Open a door or window to rename it, change its type or its size, or remove it. Add one DF didn't find with + Opening.",
-        why: "The doors and windows DF found are proposals. Only one with a device assigned shows on your dashboard. The others change nothing.", lab: ["Optional"], pic: "i:mdi:window-closed-variant",
+        why: "The doors and windows DF found are proposals. Only the ones you confirm show on your dashboards. The others change nothing.", lab: ["Optional"], pic: "i:mdi:window-closed-variant",
         chips: [["mdi:arrow-expand-horizontal", "Ends", "Drag the round ends of a selected opening to fit it"], ["mdi:pencil-outline", "Rename", "Click the pen next to its name, in its card"], ["mdi:door", "+ Opening", "Click where a door or window is"], ["mdi:trash-can-outline", "Remove", "Not a door or window? Remove it. Undo brings it back"]],
         rows: [["i:mdi:door", "Door, window or passage", "A passage is open floor between rooms. Doors and windows open and close."], ["i:mdi:help-circle-outline", "Not a real door or window?", "Leave it, it changes nothing. Or remove it: DF won't propose it again on this plan."]] },
     ],
@@ -86,6 +86,45 @@ const QG = {
     ],
   },
 };
+
+/** SN-1 (John 15 Dec 17:26-18:39, DESIGN-DF-SOMETHING-NOT-RIGHT-V1): "Something not right?" at the very end of every
+ *  Quick Guide. The user's thought as the title, a friendly answer under it (paragraphs). No links to actions: it
+ *  explains and points to where things are. The three usual cases stay in their activities (r2b, r2c, "Not a real
+ *  door or window?"), so they are not repeated here. */
+const QG_HELP = {
+  measure: [
+    ["My measurements don't look right", ["A single wrong end point or length changes the scale of your whole floorplan.", "Select the measurement's label to correct its length, or drag its ends to the right points. You can correct it at any time; DF updates room sizes, distances and light reach."]],
+    ["My floorplan looks stretched", ["Many floorplan images aren't drawn to the same scale horizontally and vertically.", "Measure the other direction too. When the two scales differ, select Adjust proportions under Scale difference in the Measurements panel to show your floorplan in its true shape. Your devices and rooms stay where they are, and your image file isn't changed.", "Select Reset proportions at any time to return to the original shape."]],
+    ["I don't know any real distance", ["Doors are a good reference: most interior doors are about 80 cm wide, and entrance doors about 90 cm.", "You can also continue without measuring. DF then estimates the size of your lights, but room sizes, indoor positioning and robot vacuum maps won't be available until you measure."]],
+  ],
+  rooms: [
+    ["Auto-Shape didn't get my room right", ["Move the room pin towards the centre of the room until the crosshair turns green, then try Auto-Shape again. A pin too close to a wall or doorway may prevent Auto-Shape from finding the correct shape.", "You can also use the room's shape button to adjust its shape manually. DF remembers your changes."]],
+    ["Some walls are missing or incorrectly detected", ["Open-plan spaces, gaps in walls and furniture drawn on your floorplan can sometimes make it difficult for DF to recognise room shapes.", "You can draw or adjust the affected room shape manually without changing any of your other rooms."]],
+    ["My room shapes overlap or leave gaps", ["Use Glue Rooms to bring overlapping room shapes together along a shared line. Existing gaps are preserved as walls.", "You can also fine-tune the shapes by dragging individual corners or edges."]],
+    ["I can't get my room shape right", ["Don't worry — room shapes are optional. Room pins are enough to continue placing your devices.", "Without a room shape, DF uses the detected walls for lighting, but room-based Comfort visualisation and occupancy highlighting won't be available for that room."]],
+    ["Lighting doesn't follow my room shapes", ["The walls detected from your floorplan image may not always match the room shapes you've defined.", "Open the floor's menu → General → Lighting boundaries to choose how DF uses detected walls and room shapes to control the spread of light. Select the information icon (ⓘ) to learn how each option works."]],
+    ["I can't find one of my rooms", ["DF uses the areas assigned to this floor in Home Assistant. If a room is missing, check that its area exists and is assigned to the correct floor.", "Previously hidden rooms appear at the bottom of the list. Select the eye icon to make them visible again."]],
+  ],
+  doors: [
+    ["I can't find one of my doors or windows", ["DF automatically detects doors and windows from your floorplan image, but some may not be recognised.", "Select + Opening and click where the missing door or window is located. Alternatively, drag its device onto the floorplan. DF will suggest an opening for you to review before selecting Create &amp; assign."]],
+    ["My door or window is in the wrong place", ["Drag the round handles at either end of the opening to match its position and size on your floorplan.", "If you see Not on a wall, select Snap to wall to automatically position the opening in the centre of the nearest wall."]],
+    ["DF suggested the wrong device", ["Device suggestions are there to help you, but they may not always be correct.", "Open the suggested opening and select Dismiss. DF will remember your decision and won't suggest those devices for that opening again. You can still assign the correct devices manually."]],
+    ["My shutter appears on the wrong side", ["DF uses the detected walls to determine which side of an opening faces outside.", "If the shutter appears on the wrong side, check Joins in the opening's settings. Make sure the correct room or Outside is selected for each side."]],
+    ["My door opens the wrong way", ["DF tries to recognise the opening direction from your floorplan image.", "You can correct it in the door's settings by changing Opens into or Hinge side."]],
+    ["My device is assigned to the wrong part of an opening", ["An opening can have several connected devices, representing the door or window itself, an external shutter, an internal curtain or blind, and a lock.", "Drag the device to the correct part of the opening, or use its ↑ ↓ arrows to move it."]],
+    ["My door or window doesn't appear on my dashboard", ["DF shows an opening on your dashboards once you confirm what it is.", "Open its card and choose its kind, or add it yourself with + Opening. Openings DF found by itself stay as proposals until you confirm them. It doesn't need a device: without one, it can show the state of a nearby door or window (Shows the state of)."]],
+    ["Light passes through my closed door", ["DF needs a contact sensor to know whether a door is open or closed.", "A closed solid door blocks light, while open doors, glass doors and passages allow light to pass through. Without a contact sensor, DF cannot determine whether your door is closed."]],
+  ],
+  place: [
+    ["My device is in the wrong place", ["Drag the device to its actual location on your floorplan.", "Devices positioned using Auto-place appear near their room's pin with a dashed amber ring. This indicates an estimated position until you move or confirm the device.", "For wall-mounted devices, select the device and use Snap to wall under Position &amp; placement to position it on the nearest wall of its room."]],
+    ["I can't find one of my devices", ["Search the Device Explorer by device name, room, model or entity. Check the To place, Placed and More tabs, as your device may already be placed, skipped or assigned to another floor.", "DF normally shows devices belonging to areas on the current floor. Enable Devices from all floors to include devices from other floors.", "New devices added to Home Assistant are automatically highlighted as New."]],
+    ["DF hasn't identified my device correctly", ["DF uses information from Home Assistant to identify your devices, but it may not always get it right.", "Select the device and change What is it? in the Device Inspector. This determines its icon, category and how it appears on your dashboards."]],
+    ["I have several devices that represent the same thing", ["A lamp and its smart plug, or several Zigbee bulbs in the same light fixture, can be represented by a single marker on your floorplan.", "When DF identifies devices that may belong together, it displays Looks like one thing and suggests creating a Bond.", "You can also position the devices together and select Bond with… under Position &amp; placement.", "Your devices remain independent and continue to work as before in Home Assistant."]],
+    ["One of my devices controls several things", ["A two-gang switch or a multi-channel light controller may control lights in different locations.", "Open Device parts in the Device Inspector to represent each controlled item separately and place it where it physically belongs on your floorplan."]],
+    ["I don't want a particular device on my floorplan", ["Select Skip to exclude the device from your floorplan without changing anything in Home Assistant.", "You can bring it back at any time from More → Skipped in the Device Explorer."]],
+  ],
+};
+const QG_GH = "https://github.com/JohnKotrolos/ha-device-floorplan";
 
 /** The small pictures, drawn in code so they follow the theme (one style for all: see .qgp in the styles). */
 const QG_ROOM = '<rect x="4" y="6" width="66" height="32" class="qw"/>';
@@ -204,6 +243,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const m2 = this._roomM2(s.shapeEdit);
         ico = "mdi:vector-polygon"; b = `Editing ${esc(this._areaName(s.shapeEdit))}${m2 ? ` · <span id="shm2">${m2}</span>` : ""}`; sm = "Drag corners and walls on the plan.";
         btn = `<button class="btn" data-act="shapereset" title="Back to a rectangle around the room's pin"><ha-icon icon="mdi:restore"></ha-icon>Reset</button><button class="btn danger" data-act="shapedel" title="Remove this room's shape"><ha-icon icon="mdi:trash-can-outline"></ha-icon>Remove</button><button class="btn primary" data-act="shapedone">Done</button>`;
+      } else if (x.norooms && this._plan().site && this.property && !s.allFloors) {
+        // changes 1–7: the site plan holds the rooms with no floor in Home Assistant; the house's are on its floors
+        ico = "mdi:information-outline"; b = "No rooms to place on the site plan.";
+        sm = "Your house's rooms are on its floors. A room with no floor in Home Assistant (a garden, a driveway) is placed here; All floors shows every room.";
+        btn = `<a class="btn" href="/config/areas/dashboard" target="_blank" rel="noopener" data-ha>Open areas</a>`;
       } else if (x.norooms) {
         const any = this._roomsForPlan(true).length > 0;
         ico = "mdi:information-outline"; b = "No rooms to place yet.";
@@ -281,9 +325,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     let x, y;
     if (this.s.qgBox) ({ x, y } = this.s.qgBox);
     else {
+      // WP-1 (John 15 Dec 21:20): a window opens just below the step row, never further down (a banner does not push
+      // it), and gets all the height below; the right edge still follows the plan
       const c = this.shadowRoot.getElementById("canvas"), r = c ? c.getBoundingClientRect() : { right: W, top: 0 };
+      const tb = this.shadowRoot.querySelector(".toolbar");
       x = r.right - (w + shift) - 12;
-      y = r.top + 60;
+      y = (tb ? tb.getBoundingClientRect().bottom : r.top) + 8;
     }
     x = clamp(x + shift, 4, Math.max(4, W - w - 4));
     y = clamp(y, 4, Math.max(4, H - 56));
@@ -299,6 +346,27 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   /** Level 2: the Quick Guide (or What's New), a floating window in the look of DF's panels. */
+  /** SN-1: "Something not right?" for a step: open the first time it is shown for that step, collapsed after that
+   *  (kept as the user leaves it while the Editor is open). Each problem opens on its own; the community box last. */
+  _qgHelpHtml(tool) {
+    const list = QG_HELP[tool];
+    if (!list) return "";
+    const s = this.s, st = (s.snr = s.snr || {});
+    if (!(tool in st)) {
+      st[tool] = !lsGet(`qgSnr_${tool}`, false);
+      lsSet(`qgSnr_${tool}`, true);
+    }
+    const on = (s.snrI = s.snrI || {});
+    const items = list.map(([t, ps], i) => {
+      const k = `${tool}:${i}`, open = !!on[k];
+      return `<div class="qgsni ${open ? "open" : ""}"><button class="qgsnq" data-act="snri" data-id="${k}" aria-expanded="${open}"><span>${t}</span>${SVG.down}</button>${open ? `<div class="qgsna">${ps.map((x) => `<p>${dfTerms(x)}</p>`).join("")}</div>` : ""}</div>`;
+    }).join("");
+    const box = `<div class="qgcom"><b><ha-icon icon="mdi:forum-outline"></ha-icon>Every home is different.</b>
+      <p>Something not working as expected, a question or an idea? Share it with screenshots in <a href="${QG_GH}/discussions" target="_blank" rel="noopener">Discussions</a>. Found a bug? Report it in <a href="${QG_GH}/issues" target="_blank" rel="noopener">Issues</a>.</p>
+      <small>Please leave private information out of your screenshots.</small></div>`;
+    return `<div class="qgsn ${st[tool] ? "open" : ""}"><button class="qgsnh" data-act="snr" data-id="${tool}" aria-expanded="${!!st[tool]}"><ha-icon icon="mdi:help-circle-outline"></ha-icon><span>Something not right?</span>${SVG.down}</button>${st[tool] ? `<div class="qgsnb">${items}${box}</div>` : ""}</div>`;
+  },
+
   _qgHtml() {
     const s = this.s;
     const head = (icon, title, sub, more = "") => `<div class="shhd" data-shgrip="1" title="Drag to move this window"><span class="shgr" aria-hidden="true">⋮⋮</span><span class="asi"><ha-icon icon="${icon}"></ha-icon>${s.qgMin && s.qgDot && !s.wn ? `<i class="qgdot" aria-hidden="true"></i>` : ""}</span><span class="ast"><b>${title}</b><small>${sub}</small></span>${more}<button class="iconbtn qgx" data-act="qgclose" aria-label="Close" title="Close">${SVG.close}</button></div>`;
@@ -328,7 +396,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     };
     const fin = q.cur ? "" : `<div class="qgfin"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${q.tool === "rooms" ? `Your rooms are ready. You can go on to ${dfGo("doors", "Doors &amp; windows")}.` : q.tool === "measure" ? `Your plan is measured. You can go on to ${dfGo("rooms", "Mark rooms")}.` : q.tool === "doors" ? `Your doors and windows are ready. You can go on to ${dfGo("place", "Place devices")}.` : "Everything is on the plan."}</div>`;
     // a refinement: optional, said after what has been achieved
-    const ref = q.tool === "measure" && q.x.stretched
+    const ref = q.tool === "rooms" ? this._lbGuideHtml() : q.tool === "measure" && q.x.stretched
       ? `<div class="qgref"><div class="qgrefh"><ha-icon icon="mdi:tune-variant"></ha-icon><span class="ast"><b>Adjust proportions</b><small>Optional refinement</small></span></div>
           <p>Your horizontal and vertical scales differ by ${q.x.diff}%. DF already accounts for this in its calculations.</p>
           <p>If your picture appears stretched, you can adjust its proportions. If you are unsure about a measurement, check it again.</p>
@@ -339,6 +407,6 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <div class="qgst"><ha-icon icon="mdi:progress-check"></ha-icon>${esc(q.status)}</div>
       <div class="qghd"><span>How it works</span><span>Why it matters</span></div>
       <div class="qgov">${q.def.acts.map(row).join("")}</div>
-      ${fin}${ref}${q.def.foot ? `<div class="qgft">${q.def.foot}</div>` : ""}</div>`;
+      ${fin}${ref}${q.def.foot ? `<div class="qgft">${q.def.foot}</div>` : ""}${this._qgHelpHtml(q.tool)}</div>`;
   },
 });

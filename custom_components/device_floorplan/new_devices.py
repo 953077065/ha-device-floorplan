@@ -40,6 +40,7 @@ from .devices import (
     VIRTUAL_INTEGRATIONS,
     _connections,
     _integrations,
+    device_entry,
     is_plan_device,
     is_room_device,
     list_devices,
@@ -117,7 +118,7 @@ class NewDeviceWatcher:
 
         batch: list[dict[str, Any]] = []
         for device_id in sorted(self.pending):
-            device = dev_reg.async_get(device_id)
+            device = device_entry(dev_reg, device_id)  # #33: a child device wrapped, no shim reads
             if device is None or device.disabled_by is not None or is_plan_device(device):
                 continue
             if device_id in self.data.seen or self.data.skipped.get(device_id):
@@ -183,7 +184,7 @@ class NewDeviceWatcher:
         dev_reg = dr.async_get(self.hass)
         lines = []
         for device_id in open_ids[:10]:
-            device = dev_reg.async_get(device_id)
+            device = device_entry(dev_reg, device_id)  # #33: a child device wrapped, no shim reads
             if device is None:
                 continue
             info = next((b for b in batch if b["device_id"] == device_id), None)

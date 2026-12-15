@@ -643,6 +643,36 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       window.addEventListener("pointerup", up);
       return;
     }
+    const bi = e.target.closest && e.target.closest("[data-bldimg]");
+    if (bi && this.s.dialog && this.s.dialog.type === "prop") {
+      // Orientation: drag a building on the site plan (its centre; the turn stays around the centre)
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const d = this.s.dialog;
+      const g = this._propBlds(d).find((x) => x.name === d.bsel);
+      if (!g) return;
+      const r = this.shadowRoot.getElementById("bldstage").getBoundingClientRect();
+      const pl = { ...this._bldPlace(d, g) };
+      const x0 = pl.x != null ? pl.x : 50;
+      const y0 = pl.y != null ? pl.y : 50;
+      const sx = e.clientX;
+      const sy = e.clientY;
+      const move = (ev) => {
+        pl.x = x0 + ((ev.clientX - sx) / r.width) * 100;
+        pl.y = y0 + ((ev.clientY - sy) / r.height) * 100;
+        bi.style.left = `${pl.x}%`;
+        bi.style.top = `${pl.y}%`;
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        if (pl.x !== x0 || pl.y !== y0 || !pl.stored) d.bplace[g.name] = { ...pl, set: true };
+        this._render(); // the list shows it lined up
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      return;
+    }
     const si = e.target.closest && e.target.closest("[data-siteimg]");
     if (si && this.s.dialog && this.s.dialog.type === "prop") {
       // 0.15: drag the plan on the site plan (its centre moves; the turn stays around the centre).

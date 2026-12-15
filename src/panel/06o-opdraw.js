@@ -23,8 +23,25 @@ Object.assign(DeviceFloorplanPanel.prototype, {
    *  without a room. 0 when neither. */
   _dwSideOf(o, room) {
     const [s1, s2] = this._dwSides(o);
-    if (room && room !== "out") return s1 === room ? 1 : s2 === room ? -1 : 0;
-    return !s1 && s2 ? 1 : s1 && !s2 ? -1 : 0;
+    const v = room && room !== "out" ? (s1 === room ? 1 : s2 === room ? -1 : 0) : !s1 && s2 ? 1 : s1 && !s2 ? -1 : 0;
+    if (v || (s1 && s2)) return v;
+    // OS-1 (John 15 Dec 13:10): no room shape tells (a room without one): the walls do. The side outside the house is out
+    const os = this._dwOutSide(o);
+    return !os ? 0 : room && room !== "out" ? -os : os;
+  },
+
+  /** OS-1: which side of an opening's line is outside the house, from the walls (Re-Shape's inside of the house):
+   *  +1 / -1 as _dwSideOf, 0 when both sides are inside (or outside), or the picture isn't read. */
+  _dwOutSide(o) {
+    const r = this._rdRead();
+    if (!r || !r.ins) return 0;
+    const R = this._ratio(), mx = (o.x1 + o.x2) / 2, my = (o.y1 + o.y2) / 2, vx = (o.x2 - o.x1) * R, vy = o.y2 - o.y1, L = Math.hypot(vx, vy) || 1;
+    const nx = -vy / L, ny = vx / L;
+    const inH = (x, y) => r.ins[clamp(Math.floor((y / 100) * r.H), 0, r.H - 1) * r.W + clamp(Math.floor((x / 100) * r.W), 0, r.W - 1)];
+    // past the wall's thickness: outside when any point a little further out is not in the house
+    const out = (sg) => [1.5, 2.5, 4, 6].some((d) => !inH(mx + (sg * nx * d) / R, my + sg * ny * d));
+    const a = out(1), b = out(-1);
+    return a && !b ? 1 : b && !a ? -1 : 0;
   },
 
   /** The movement of an opening, by its kind (a stored one, or the kind's first). */
@@ -108,10 +125,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return opLiveState(o, this._dwSlots(o), (this._hass && this._hass.states) || {}, null);
   },
 
-  /** The colours that hide the plan's own drawing of an opening (decision 8): the plan's setting (Automatic: sampled
-   *  from the picture, the floor of its first room and the wall past its ends; Light; Dark; Off = none). */
+  /** The colours that hide the plan's own drawing of an opening: always sampled from the picture (the floor of its
+   *  first room and the wall past its ends). Realistic covers it; Classic shows it (14 Dec: no setting any more). */
   _dwMaskCols(o) {
-    return opMask((this._plan() || {}).op_mask || "auto", o.k, this._dwMaskAuto(o));
+    return opMask("auto", o.k, this._dwMaskAuto(o));
   },
 
   /** The Automatic masking colours of an opening, sampled from the picture: the floor of the room a door opens into

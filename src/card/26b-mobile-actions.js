@@ -13,7 +13,8 @@ Object.assign(DeviceFloorplanMobile.prototype, {
     // empty spot chooses its room (outlined, a chip), again or outside any room clears it.
     if (mode === "land") {
       if (!lsGet("dfm_hint_l")) lsSet("dfm_hint_l", 1); // #92-6: the landscape hint has done its job
-      if (path.find((n) => n && n.dataset && (n.dataset.k || n.dataset.touch))) return;
+      // MT-1 (John 15 Dec 16:07): everything the card itself acts on (doors and windows too), not only the markers
+      if (path.find((n) => n && n.matches && n.matches(DF_TAPS))) return;
       this._stop(e);
     } else if (mode === "room") {
       const k = path.find((n) => n && n.dataset && n.dataset.k);

@@ -13,7 +13,8 @@ export default [
       "no-duplicate-case": "error",
       "no-redeclare": "error",
       "no-self-assign": "error",
-      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrors: "none" }],
+      // 0.16.1: Re-Shape (wl…) is a library joined into both bundles; each uses only part of it
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^(_|wl[A-Z])", caughtErrors: "none" }],
     },
   },
 ];

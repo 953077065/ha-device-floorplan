@@ -84,7 +84,14 @@ class FloorplanUploadView(HomeAssistantView):
             turn = int(request.query.get("turn", "0")) % 4  # 0.13.2 (#21): the same floor, turned
         except ValueError:
             turn = 0
-        await data.async_set_image(plan_id, body, ext, width, height, turn)
+        scale = None
+        try:  # F-9 (0.16.1): "sx,sy": the same place at another size, everything keeps its place in metres
+            sx, sy = (float(v) for v in request.query.get("scale", "").split(","))
+            if 0.01 <= sx <= 100 and 0.01 <= sy <= 100:
+                scale = (sx, sy)
+        except ValueError:
+            scale = None
+        await data.async_set_image(plan_id, body, ext, width, height, turn, scale)
         return self.json(data.plan_public(plan_id))
 
 

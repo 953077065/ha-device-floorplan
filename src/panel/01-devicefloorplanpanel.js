@@ -278,6 +278,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     this.inclusion = st.inclusion || null; // 0.15.9: Device inclusion as a rule that lasts
     this.aiShare = !!st.ai_share; // 0.13.9.5
     this.property = st.property || null; // 0.15
+    this.northCheck = st.north_check || null; // existing plans of the property with different norths
     this.backendVersion = st.version || null; // 0.15: running integration's version (restart banner)
   }
 
@@ -393,6 +394,13 @@ class DeviceFloorplanPanel extends HTMLElement {
   }
 
   _inScope(d) {
+    // changes 1–7 (John 14 Dec 11:48): the site plan of a property takes the devices of its own rooms (and devices
+    // with no room); the house's are on its floors. All floors shows every device again.
+    const p = this._plan();
+    if (p && p.site && this.property && !this.s.allFloors && d.area_id) {
+      const a = this.areaById.get(d.area_id);
+      return !a || this._placedHere(d.area_id) || this._siteRoom(a);
+    }
     const f = this._scopeFloor();
     if (!f) return true;
     return !d.area_id || !d.floor_id || d.floor_id === f;
@@ -510,8 +518,30 @@ class DeviceFloorplanPanel extends HTMLElement {
     return word || null;
   }
 
+  /** changes 1–7: a view shows the home again; nothing on it has to be placed (no "to place", no "Not placed"). */
+  _isView(p = this._plan()) {
+    return !!p && p.kind === "view" && !p.site;
+  }
+
+  /** changes 1–7: a room whose place is the property's site plan: no Home Assistant floor, a floor no plan in DF
+   *  has, or the house's floor when the house is managed on the site plan (Option 1). */
+  _siteRoom(a) {
+    if (!a.floor_id) return true;
+    return !this.plans.some((o) => o.kind === "floor" && o.floor_id === a.floor_id && !this._containerSrc(o));
+  }
+
+  /** changes 1–7: another plan this room is placed on (its pin or shape), or null. */
+  _placedOn(aid) {
+    return this.plans.find((o) => o.id !== this.s.planId && ((o.anchors || {})[aid] || (o.shapes || {})[aid])) || null;
+  }
+
   _roomsForPlan(withEmpty = false) {
     const f = this._scopeFloor();
+    // changes 1–7 (John 14 Dec 11:48): each room has one place: on a floor plan its HA floor's rooms (and rooms with
+    // no floor, as before); on the property's site plan the rooms of _siteRoom; on a view every room. A room placed
+    // on another plan is not listed here (on a view: listed, "On …"); All floors lists every room again.
+    const p = this._plan(), site = !!(p && p.site && this.property), view = this._isView(p), all = this.s.allFloors;
+    const mine = (a) => (site && !all ? this._siteRoom(a) : !f || a.floor_id === f || !a.floor_id);
     const counts = {};
     for (const d of this.devices) {
       if ((d.loose && !d.physical) || !d.area_id || this.skipped.has(d.id) || !this._inScope(d)) continue;
@@ -520,9 +550,9 @@ class DeviceFloorplanPanel extends HTMLElement {
     return this.areas
       // 0.12.1: a room placed on this plan is always listed (also when HA puts it on another floor), so it can be
       // changed or removed; it is marked with its own floor.
-      .filter((a) => this._placedHere(a.area_id) || ((withEmpty || counts[a.area_id]) && (!f || a.floor_id === f || !a.floor_id)))
+      .filter((a) => this._placedHere(a.area_id) || ((withEmpty || counts[a.area_id]) && (view || all || (mine(a) && !this._placedOn(a.area_id)))))
       .map((a) => {
-        const mate = this._levelMates(this._plan()).find((p) => (p.anchors || {})[a.area_id] || (p.shapes || {})[a.area_id]);
+        const mate = this._placedHere(a.area_id) ? null : this._placedOn(a.area_id);
         const away = f && a.floor_id && a.floor_id !== f ? (this.floors.find((x) => x.floor_id === a.floor_id) || {}).name || "another floor" : null;
         return { ...a, count: counts[a.area_id] || 0, pos: this.work ? this.work.anchors[a.area_id] : null, ignored: this._ignoredRooms().includes(a.area_id), mate: mate ? mate.name : null, away };
       });
@@ -570,16 +600,27 @@ class DeviceFloorplanPanel extends HTMLElement {
     return this.s.img[plan.image_url] || null;
   }
 
-  _scale() {
-    const p = this._plan();
-    if (!p || !p.width || !p.height || !this.work) return { x: null, y: null, refs: [] };
+  /** of = another plan (0.16.1): its stored measurements; else the open plan's, as they are now. */
+  _scale(of = null) {
+    const p = of || this._plan();
+    const refs = of && of.id !== this.s.planId ? of.refs || [] : this.work ? this.work.refs : [];
+    if (!p || !p.width || !p.height || (!of && !this.work)) return { x: null, y: null, refs: [] };
     const per = {};
-    for (const r of this.work.refs) {
+    for (const r of refs) {
       const px = Math.hypot(((r.bx - r.ax) * p.width) / 100, ((r.by - r.ay) * p.height) / 100);
       if (px > 0) per[r.dir] = r.length / px;
     }
     const one = per.h || per.v || null;
-    return { x: per.h || one, y: per.v || one, h: per.h, v: per.v, refs: this.work.refs };
+    return { x: per.h || one, y: per.v || one, h: per.h, v: per.v, refs };
+  }
+
+  /** 0.16.1: a plan's home size in metres {w, h, walls}: from its outer walls when DF has read them (walls: true), else
+   *  the whole picture; null when the plan isn't measured. One place for Measure and the site plan edit. */
+  _houseSize(p) {
+    const sc = this._scale(p);
+    if (!p || !sc.x || !p.width) return null;
+    const hb = this._houseBox(p);
+    return { w: ((hb ? hb.x1 - hb.x0 : 100) / 100) * p.width * sc.x, h: ((hb ? hb.y1 - hb.y0 : 100) / 100) * p.height * sc.y, walls: !!hb };
   }
 
   /** 0.15.2: a room's floor area from its shape ("18.4 m²"), on a measured plan only; "" otherwise. */
@@ -707,6 +748,7 @@ class DeviceFloorplanPanel extends HTMLElement {
     this._saveT = null;
     const plan = this._plan();
     if (!plan || !this.work || this.s.save !== "busy") return;
+    this._rdWallsSync(); // a room shape changed: the walls are cleaned with the shapes as they are now (John 15 Dec)
     // Bonds only keep members that are still on the plan.
     const bonds = {};
     for (const [k, v] of Object.entries(this.work.bonds || {})) {

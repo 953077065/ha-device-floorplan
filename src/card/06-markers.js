@@ -444,25 +444,36 @@ Object.assign(DeviceFloorplanCard.prototype, {
     let out = "";
     // Appliance status (layer 4): a line from each appliance up to its status pill.
     const br = box.getBoundingClientRect();
+    // F-6 (John 13 Dec 19:27): what is measured on screen is zoomed, the lines are drawn in the plan's own pixels
+    const zx = br.width / (W || br.width) || 1, zy = br.height / (H || br.height) || 1;
+    // 0.11.1: windows may sit in the frame around the plan (Frame: space around it), not only on the plan.
+    const fe = box.parentElement && box.parentElement.classList.contains("fr") ? box.parentElement.getBoundingClientRect() : br;
     for (const pill of box.querySelectorAll(".applbl[data-anc]")) {
-      const pr = pill.getBoundingClientRect();
+      let pr = pill.getBoundingClientRect();
       if (!pr.width) continue;
-      const bx = pr.left - br.left + pr.width / 2;
-      const by = pr.bottom - br.top;
+      // F-6, rule 35: the message stays on what is on screen: near the top edge it shows below the appliances
+      const sc = pr.height / (pill.offsetHeight || pr.height || 1);
+      const above = br.top + (Number(pill.dataset.ymin) / 100) * br.height - pr.height - 30 * sc;
+      const flip = above < Math.max(fe.top, 0) + 4;
+      if (flip !== pill.classList.contains("below")) {
+        pill.classList.toggle("below", flip);
+        pill.style.top = `${flip ? pill.dataset.ymax : pill.dataset.ymin}%`;
+        pr = pill.getBoundingClientRect();
+      }
+      const bx = (pr.left - br.left + pr.width / 2) / zx;
+      const by = ((flip ? pr.top : pr.bottom) - br.top) / zy;
       for (const a of pill.dataset.anc.split(";")) {
         const [ax0, ay0, ...rgb] = a.split(",");
         const c = rgb.join(",");
         const ax = (Number(ax0) / 100) * W;
         const ay = (Number(ay0) / 100) * H;
         const r = Math.min(10, Math.abs(ay - by), Math.abs(bx - ax));
-        const sx = Math.sign(bx - ax);
-        out += `<path class="elbow" style="stroke:rgb(${c})" d="M${ax},${ay} L${ax},${by + r} Q${ax},${by} ${ax + sx * r},${by} L${bx},${by}"/>`;
+        const sx = Math.sign(bx - ax), sy = by < ay ? 1 : -1;
+        out += `<path class="elbow" style="stroke:rgb(${c})" d="M${ax},${ay} L${ax},${by + sy * r} Q${ax},${by} ${ax + sx * r},${by} L${bx},${by}"/>`;
       }
     }
     const placed = [];
-    // 0.11.1: windows may sit in the frame around the plan (Frame: space around it), not only on the plan.
-    const fe = box.parentElement && box.parentElement.classList.contains("fr") ? box.parentElement.getBoundingClientRect() : br;
-    const lim = { x0: fe.left - br.left, y0: fe.top - br.top, x1: fe.right - br.left, y1: fe.bottom - br.top };
+    const lim = { x0: (fe.left - br.left) / zx, y0: (fe.top - br.top) / zy, x1: (fe.right - br.left) / zx, y1: (fe.bottom - br.top) / zy };
     // 0.11.1: one size for every camera window of the card (S / M / L); "strip": all in one row like film.
     const camCfg = this._config.cameras || {};
     const [cmax, cshare] = CAM_SIZES[camCfg.cam_size] || CAM_SIZES.m;

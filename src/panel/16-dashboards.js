@@ -419,6 +419,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     // edits (PLAN_WORK, as it is now, saved or not) and its own settings (PLAN_SETTINGS), with an index of the devices
     // and rooms it names, so a restore here or on another Home Assistant can match them again
     const work = clone(Object.fromEntries(Object.keys(PLAN_WORK).map((k) => [k, this.work[k] ?? PLAN_WORK[k]])));
+    // F-8 (John 14 Dec): the reading as a save sends it, so the backup holds what DF stores
+    if (this.work) work.reader = clone(this._rdTidy());
     const devices = {}, areas = {};
     const note = (v) => {
       if (typeof v !== "string") return;
@@ -600,6 +602,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         await this._uploadFile(plan, new File([blob], `plan.${ext.split("/")[1] || "png"}`, { type: ext }), true);
       }
       const { body: upd, matched, missing } = this._backupBody(P);
+      if (!P.light_bounds) upd.light_bounds = null; // a backup from before Lighting boundaries: no setting = Automatic (LB-2)
       const res = await this._ws("plan/update", { plan_id: plan.id, ...upd });
       Object.assign(plan, res);
       this.plans.sort((a, b) => this._planOrder(a) - this._planOrder(b));

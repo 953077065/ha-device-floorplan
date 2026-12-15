@@ -50,6 +50,20 @@ Object.assign(DeviceFloorplanCard.prototype, {
     return est || hs;
   },
 
+  /** A part of the popup's frame that moves sideways (.hz: a curtain, or a sliding shutter) at v % open: the width of
+   *  what covers the window, from its own side (l / r), and its handle. A curtain stays gathered at 14 %; a sliding
+   *  shutter slides all the way, its handle kept in view as the up-and-down shutter's is. */
+  _hzAt(curtain, right, v) {
+    const w = curtain ? Math.max(14, 100 - v) : 100 - v;
+    return { side: right ? "right" : "left", w, hd: curtain ? w : Math.min(w, 88) };
+  },
+  _hzSet(hf, v) {
+    const z = this._hzAt(hf.classList.contains("cvc"), hf.classList.contains("r"), v), sl = hf.querySelector(".opsl"), hd = hf.querySelector(".ophd"), ed = hf.querySelector(".opedge");
+    if (sl) sl.style.width = `${z.w}%`;
+    if (hd) hd.style[z.side] = `${z.hd}%`;
+    if (ed) ed.style[z.side] = `${z.w}%`;
+  },
+
   /** CM-1: while a motor moves by estimate, the open popup's frame follows it in place (8 times a second). */
   _covPop(hs) {
     const pop = this.shadowRoot && this.shadowRoot.querySelector(".oppop");
@@ -61,10 +75,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
       if (!Number.isFinite(v)) continue;
       const sl = hf.querySelector(".opsl"), hd = hf.querySelector(".ophd"), ed = hf.querySelector(".opedge"), rg = hf.querySelector(".shrng");
       if (rg && this.shadowRoot.activeElement !== rg) rg.value = String(Math.round(v));
-      if (hf.classList.contains("cvc")) {
-        const w = Math.max(14, 100 - v);
-        if (sl) sl.style.width = `${w}%`;
-        if (hd) hd.style[hf.classList.contains("r") ? "right" : "left"] = `${w}%`;
+      if (hf.classList.contains("hz")) {
+        this._hzSet(hf, v);
         continue;
       }
       if (sl) sl.style.height = `${100 - v}%`;
@@ -223,7 +235,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const list = this._opList(a).filter((o) => this._opShow(o) === "drawn" && (this._opStyle() !== "classic" || o.c.length || o.fo));
     if (!list.length) return "";
     const ratio = a.image_width && a.image_height ? a.image_width / a.image_height : 1.6;
-    const VW = this._boxW || 900, VH = VW / ratio, mode = a.op_mask || "auto", style = this._opStyle(), draw = OP_STYLES[style] || opDraw;
+    const VW = this._boxW || 900, VH = VW / ratio, mode = "auto", style = this._opStyle(), draw = OP_STYLES[style] || opDraw;
     const T0 = (o) => Math.max(4, ((Number(o.dr.wt) || 1.2) / 100) * VW);
     const pxM = this._opPxM(a, list, VW, VH, T0(list[0]));
     // red is for Security, as the card's own alert rule says (Card editor → Security); Live shows open in blue
@@ -290,7 +302,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
     }
     const sh = o.c.filter((c) => c[1] === "shutter" && slot(c)[0] === "s" && live(c[0])), cv = o.c.filter((c) => c[1] === "shutter" && slot(c)[0] === "c" && live(c[0]));
     if (sh.length) parts.push(`${dfT(sh.length > 1 ? "mob.shutters" : "op.shutter")} ${sh.map((c) => pos(c[0])).join(", ")}`);
-    if (cv.length) parts.push(`${dfT("op.inside")} ${cv.map((c) => pos(c[0])).join(", ")}`);
+    if (cv.length) parts.push(`${dfT(`op.cv_${o.cv && o.cv.t === "curtain" ? "curtain" : "roller"}${cv.length > 1 ? "s" : ""}`)} ${cv.map((c) => pos(c[0])).join(", ")}`); // OH-1
     const lk = o.c.find((c) => c[1] === "lock" && live(c[0]));
     if (lk) parts.push(this._fmt(lk[0]));
     return [(o.dr && o.dr.dn) || "", ...parts].filter(Boolean).join(" · ");
@@ -343,24 +355,36 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const shs = [...shCov, ...shSen.filter((c, i, l) => l.findIndex((x) => slot(x) === slot(c)) === i)].sort((x, y) => slot(x).localeCompare(slot(y))).map((c) => c[0]);
     const locks = there.filter((c) => c[0].startsWith("lock.")).map((c) => c[0]);
     const sens = there.filter((c) => !isCov(c[0]) && !c[0].startsWith("lock.") && slot(c)[0] !== "s").map((c) => c[0]);
+    // SM-1 (John 15 Dec 11:09-11:14): a shutter with a motor and its own sensor: both are reported. When the sensor
+    // says open while the motor says closed (the plan draws it red), the popup says so: under the headline, on the
+    // shutter's row, and in the sensors' list, which counts the shutter's sensor too
+    const shSenM = there.filter((c) => !isCov(c[0]) && !c[0].startsWith("lock.") && slot(c)[0] === "s" && shCov.some((x) => slot(x) === slot(c)));
+    const misOf = (e) => { const m = shCov.find((c) => c[0] === e); return !!m && live(e) && pos(e) < 1 && shSenM.some((c) => slot(c) === slot(m) && isOpen(c[0])); };
+    const misAny = shCov.some((c) => misOf(c[0]));
     const nOpen = sens.filter(isOpen).length;
-    // the headline: the shutters when there are any, else the door or window itself (with its lock)
-    let head = "", sub = "";
-    // the sensors in a few words: one is "Window closed" / "Door open"; several "All closed" / "1 of 3 open"
+    // OH-1 (John 15 Dec 16:33-16:37): next to the title the door or window itself: its own sensors (one open is open),
+    // its lock, or a gate's or garage's own motor. The line under it: the shutter, then the curtain or roller inside, each
+    // by its name (as the Editor names it), no "Inside"
+    // the sensors in a few words, for the folded list: one is "Window closed" / "Door open"; several "All closed" / "1 of 3 open"
     const dk = o.k === "door" || o.k === "gate" || o.k === "garage";
     const sumS = () => (sens.length === 1 ? dfT(dk ? (nOpen ? "op.d_open" : "op.d_closed") : nOpen ? "op.w_open" : "op.w_closed") : nOpen ? dfT("op.s_n_open", { n: nOpen, m: sens.length }) : dfT("op.s_all_closed"));
     const closedW = nOpen ? dfT("op.h_open") : dfT("op.h_closed");
-    if (shs.length) {
-      const ps = shs.filter(live).map(pos), one = shs.length === 1;
-      head = dfT(ps.length && ps.every((v) => v <= 0) ? (one ? "op.h_sh_closed" : "op.h_shs_closed") : ps.length && ps.every((v) => v >= 100) ? (one ? "op.h_sh_open" : "op.h_shs_open") : one ? "op.h_sh_part" : "op.h_shs_part");
-      if (sens.length) sub = sumS();
+    let tst = "", tOn = nOpen > 0, shL = "";
+    if (own.length) {
+      tst = this._fmt(own[0]) + (live(own[0]) && pos(own[0]) > 0 && pos(own[0]) < 100 ? ` · ${pos(own[0])}%` : "");
+      tOn = live(own[0]) && pos(own[0]) > 0;
     } else if (locks.length) {
       const lk = hs[locks[0]].state;
-      head = sens.length ? dfT(lk === "locked" ? "op.h_x_locked" : "op.h_x_unlocked", { s: closedW }) : dfT(lk === "locked" ? "op.h_locked" : "op.h_unlocked");
-    } else if (own.length) {
-      head = this._fmt(own[0]) + (live(own[0]) && pos(own[0]) > 0 && pos(own[0]) < 100 ? ` · ${pos(own[0])}%` : "");
-      if (sens.length) sub = sumS();
-    } else head = sens.length ? closedW : name;
+      // F-3: while locking, unlocking, jammed…: Home Assistant's own word for it, not yet "locked" / "unlocked"
+      if (lk !== "locked" && lk !== "unlocked") tst = sens.length ? `${closedW} · ${this._fmt(locks[0])}` : this._fmt(locks[0]);
+      else tst = sens.length ? dfT(lk === "locked" ? "op.h_x_locked" : "op.h_x_unlocked", { s: closedW }) : dfT(lk === "locked" ? "op.h_locked" : "op.h_unlocked");
+    } else if (sens.length) tst = closedW;
+    // open / closed / partly open of a set of covers, as one key family (the shutters "op.h_sh", a curtain "op.h_cv"…)
+    const coverW = (list, k1, kn) => {
+      const ps = list.filter(live).map(pos), k = list.length === 1 ? k1 : kn;
+      return dfT(`${k}_${ps.length && ps.every((v) => v <= 0) ? "closed" : ps.length && ps.every((v) => v >= 100) ? "open" : "part"}`);
+    };
+    if (shs.length) shL = coverW(shs, "op.h_sh", "op.h_shs");
     const room = ((a.areas || {})[o.a] || {}).name || "";
     // the shutters in one frame
     // FM-1 (John 12 Dec 16:16): a frame only for what can be moved (a motor); a shutter with only its contact keeps its state
@@ -368,15 +392,31 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const shM = shs.filter(isCov), shC = shs.filter((e) => !isCov(e));
     const fr = shM.length ? shM : own;
     const side = (i) => (!shM.length ? entName(this._hass, own[i]) : shM.length === 2 ? dfT(i ? "op.sh_right" : "op.sh_left") : dfT("op.sh_one"));
-    const frame = fr.length ? `<div class="opfr">${fr.map((e) => {
+    // SL-1 (John 14 Dec 23:24): a sliding shutter moves sideways in the frame, as the curtains do, to the side it slides
+    // to on the plan: one to the Editor's slide side, two each to its own side. Hinged ones stay as they are.
+    // SD-1 (John 15 Dec 17:19): a sliding door or gate with its own motor (no shutter) slides in the frame too
+    const slide = shM.length ? !!(o.sh && o.sh.t === "sliding") : own.length > 0 && ((o.dr && o.dr.mo) || o.mo) === "sliding";
+    // TW-1 (John 15 Dec 17:12-17:19): two in one frame (shutters, or curtains / rollers inside): each one that can go to
+    // a position is moved by dragging it, and only "Control both" has buttons (without its label when it is the only
+    // row). One that knows only open / close / stop keeps its own buttons.
+    const canPos = (e) => isCov(e) && live(e) && !!(Number(hs[e].attributes.supported_features || 0) & 4);
+    const ownB = (list, e) => isCov(e) && !(list.filter(isCov).length > 1 && canPos(e));
+    const park = (i) => (fr.length === 2 ? (i ? "r" : "l") : o.sd === 2 ? "r" : "l");
+    const shB = (i) => (slide ? (park(i) === "l" ? ["mdi:arrow-left", "mdi:stop", "mdi:arrow-right"] : ["mdi:arrow-right", "mdi:stop", "mdi:arrow-left"]) : ["mdi:arrow-up", "mdi:stop", "mdi:arrow-down"]);
+    const hzPart = (e, v, sd, rng, cls) => {
+      const z = this._hzAt(cls === "cvc", sd === "r", v), pl = z.side;
+      return `<div class="ophalf hz ${cls} ${sd}" data-shv="${cesc(e)}">${cls === "cvc" ? `<div class="oprod"></div>` : ""}<div class="opsl" style="width:${z.w}%"></div>${cls !== "cvc" && v > 0 && v < 100 ? `<div class="opedge" style="${pl}:${z.w}%"></div>` : ""}${rng ? `<div class="ophd" style="${pl}:${z.hd}%"><ha-icon icon="mdi:unfold-more-vertical"></ha-icon></div>${rng.replace('class="shrng"', `class="shrng h" style="direction:${sd === "l" ? "rtl" : "ltr"}"`)}` : ""}</div>`;
+    };
+    const frame = fr.length ? `<div class="opfr">${fr.map((e, i) => {
       const v = live(e) ? pos(e) : 100, f = Number(hs[e].attributes.supported_features || 0);
       const rng = f & 4 && live(e) ? `<input type="range" class="shrng" min="0" max="100" step="1" value="${v}" data-covpos="${cesc(e)}" aria-label="${cesc(entName(this._hass, e))}">` : "";
+      if (slide) return hzPart(e, v, park(i), rng, "sls");
       return `<div class="ophalf" data-shv="${cesc(e)}"><div class="opsl" style="height:${100 - v}%"></div>${v > 0 && v < 100 ? `<div class="opedge" style="top:${100 - v}%"></div>` : ""}${rng ? `<div class="ophd" style="top:${Math.min(100 - v, 88)}%"><ha-icon icon="mdi:unfold-more-horizontal"></ha-icon></div>${rng}` : ""}</div>`;
-    }).join("")}</div><div class="opshs">${fr.map((e, i) => `<div class="opsh"><button class="opshn" data-mi="${cesc(e)}"><span>${cesc(side(i))}<small class="${live(e) && pos(e) > 0 ? "on" : ""}">${cesc(this._fmt(e))}${live(e) && isCov(e) && hs[e].attributes.current_position != null ? ` · ${pos(e)}%` : ""}</small></span><ha-icon icon="mdi:chevron-right"></ha-icon></button>${!isCov(e) ? "" : `<div class="opsb"><button data-cov="${cesc(e)}" data-cmd="open" aria-label="${dfT("cover.open")}"><ha-icon icon="mdi:arrow-up"></ha-icon></button><button data-cov="${cesc(e)}" data-cmd="stop" aria-label="${dfT("cover.stop")}"><ha-icon icon="mdi:stop"></ha-icon></button><button data-cov="${cesc(e)}" data-cmd="close" aria-label="${dfT("cover.close")}"><ha-icon icon="mdi:arrow-down"></ha-icon></button></div>`}</div>`).join("")}</div>` : "";
+    }).join("")}</div><div class="opshs">${fr.map((e, i) => `<div class="opsh"><button class="opshn" data-mi="${cesc(e)}"><span>${cesc(side(i))}<small class="${live(e) && pos(e) > 0 ? "on" : ""}">${cesc(this._fmt(e))}${live(e) && isCov(e) && hs[e].attributes.current_position != null ? ` · ${pos(e)}%` : ""}${misOf(e) ? ` · <span class="mis">${dfT("op.sens_open")}</span>` : ""}</small></span><ha-icon icon="mdi:chevron-right"></ha-icon></button>${!ownB(fr, e) ? "" : `<div class="opsb">${shB(i).map((ic, k) => `<button data-cov="${cesc(e)}" data-cmd="${["open", "stop", "close"][k]}" aria-label="${dfT(["cover.open", "cover.stop", "cover.close"][k])}"><ha-icon icon="${ic}"></ha-icon></button>`).join("")}</div>`}</div>`).join("")}</div>` : "";
     p.ents = fr.filter(isCov); // "Control both" moves the frame's own (not a curtain inside)
     // "Control both": one row for two or more of the same frame (the shutters, or the curtains / blinds inside: CB-1)
-    const bothH = (key, ic) => `<div class="oplbl">${dfT("op.both")}</div><div class="opboth">${["open", "stop", "close"].map((c, k) => `<button data-cov="${key}" data-cmd="${c}"><ha-icon icon="${ic[k]}"></ha-icon>${dfT(`cover.${c}`)}</button>`).join("")}</div>`;
-    const both = fr.filter(isCov).length > 1 ? bothH("__all", ["mdi:arrow-up", "mdi:stop", "mdi:arrow-down"]) : "";
+    const bothH = (key, ic, list) => `${list.some((e) => ownB(list, e)) ? `<div class="oplbl">${dfT("op.both")}</div>` : ""}<div class="opboth">${["open", "stop", "close"].map((c, k) => `<button data-cov="${key}" data-cmd="${c}"><ha-icon icon="${ic[k]}"></ha-icon>${dfT(`cover.${c}`)}</button>`).join("")}</div>`;
+    const both = fr.filter(isCov).length > 1 ? bothH("__all", slide ? ["mdi:arrow-expand-horizontal", "mdi:stop", "mdi:arrow-collapse-horizontal"] : ["mdi:arrow-up", "mdi:stop", "mdi:arrow-down"], fr) : "";
     const lockH = locks.map((e) => { const L = hs[e].state === "locked"; return `<div class="oplk2"><ha-icon class="${L ? "lkon" : "lkoff"}" icon="${L ? "mdi:lock" : "mdi:lock-open-variant"}"></ha-icon><button class="opln" data-mi="${cesc(e)}">${cesc(entName(this._hass, e))}<small>${cesc(this._fmt(e))}</small></button><button class="oplb" data-lockcmd="${L ? "unlock" : "lock"}" data-e="${cesc(e)}">${dfT(L ? "op.unlock" : "op.lock")}</button></div>`; }).join("");
     // IC-1 (John 12 Dec 16:00): a curtain or roller blind inside gets a frame as the shutters do. A roller blind comes
     // down from the top (light filtering: the window shows through; blackout: solid); a curtain gathers to its side (two:
@@ -384,34 +424,36 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const cvt = (o.cv && o.cv.t) || "roller", dark = !!(o.cv && o.cv.lt === "dark");
     const insS = there.filter((c) => isCov(c[0]) && slot(c)[0] === "c").sort((x, y) => slot(x).localeCompare(slot(y))).map((c) => c[0]);
     const curt = cvt === "curtain";
+    const cvN = dfT(`op.cv_${curt ? "curtain" : "roller"}${insS.length > 1 ? "s" : ""}`); // OH-1: "Curtains", "Roller"…
     const inPart = (e, i) => {
       const v = live(e) ? pos(e) : 100, f = Number(hs[e].attributes.supported_features || 0), can = f & 4 && live(e);
-      if (curt) {
-        const side = insS.length === 2 && i === 1 ? "r" : "l", w = Math.max(14, 100 - v);
-        const rng = can ? `<input type="range" class="shrng h" min="0" max="100" step="1" value="${v}" data-covpos="${cesc(e)}" style="direction:${side === "l" ? "rtl" : "ltr"}" aria-label="${cesc(entName(this._hass, e))}">` : "";
-        return `<div class="ophalf cvc ${side}" data-shv="${cesc(e)}"><div class="oprod"></div><div class="opsl" style="width:${w}%"></div>${rng ? `<div class="ophd" style="${side === "l" ? "left" : "right"}:${w}%"><ha-icon icon="mdi:unfold-more-vertical"></ha-icon></div>${rng}` : ""}</div>`;
-      }
       const rng = can ? `<input type="range" class="shrng" min="0" max="100" step="1" value="${v}" data-covpos="${cesc(e)}" aria-label="${cesc(entName(this._hass, e))}">` : "";
+      if (curt) return hzPart(e, v, insS.length === 2 && i === 1 ? "r" : "l", rng, "cvc");
       return `<div class="ophalf cvr" data-shv="${cesc(e)}"><div class="opsl" style="height:${100 - v}%"></div><div class="opedge" style="top:${100 - v}%"></div>${rng ? `<div class="ophd" style="top:${Math.min(100 - v, 88)}%"><ha-icon icon="mdi:unfold-more-horizontal"></ha-icon></div>${rng}` : ""}</div>`;
     };
     // CB-1 (John 12 Dec 17:21): two curtains or blinds inside get "Control both" too, as two shutters do
     p.entsIn = insS;
-    const bothIn = insS.length > 1 ? bothH("__in", curt ? ["mdi:curtains", "mdi:stop", "mdi:curtains-closed"] : ["mdi:arrow-up", "mdi:stop", "mdi:arrow-down"]) : "";
+    const bothIn = insS.length > 1 ? bothH("__in", curt ? ["mdi:curtains", "mdi:stop", "mdi:curtains-closed"] : ["mdi:arrow-up", "mdi:stop", "mdi:arrow-down"], insS) : "";
     const ib = (e) => (curt ? ["mdi:curtains", "mdi:stop", "mdi:curtains-closed"] : ["mdi:arrow-up", "mdi:stop", "mdi:arrow-down"]).map((ic, k) => `<button data-cov="${cesc(e)}" data-cmd="${["open", "stop", "close"][k]}" aria-label="${dfT(["cover.open", "cover.stop", "cover.close"][k])}"><ha-icon icon="${ic}"></ha-icon></button>`).join("");
-    const inside = insS.length ? `${fr.length ? "" : `<div class="oplbl">${dfT("op.inside")}</div>`}<div class="opfr opin${dark ? " dark" : ""}">${insS.map(inPart).join("")}</div><div class="opshs">${insS.map((e) => `<div class="opsh"><button class="opshn" data-mi="${cesc(e)}"><span>${cesc(entName(this._hass, e))}<small class="${live(e) && pos(e) > 0 ? "on" : ""}">${cesc(this._fmt(e))}${live(e) && hs[e].attributes.current_position != null ? ` · ${pos(e)}%` : ""}</small></span><ha-icon icon="mdi:chevron-right"></ha-icon></button><div class="opsb">${ib(e)}</div></div>`).join("")}</div>${bothIn}` : "";
+    const inside = insS.length ? `${fr.length ? "" : `<div class="oplbl">${cesc(cvN)}</div>`}<div class="opfr opin${dark ? " dark" : ""}">${insS.map(inPart).join("")}</div><div class="opshs">${insS.map((e) => `<div class="opsh"><button class="opshn" data-mi="${cesc(e)}"><span>${cesc(entName(this._hass, e))}<small class="${live(e) && pos(e) > 0 ? "on" : ""}">${cesc(this._fmt(e))}${live(e) && hs[e].attributes.current_position != null ? ` · ${pos(e)}%` : ""}</small></span><ha-icon icon="mdi:chevron-right"></ha-icon></button>${ownB(insS, e) ? `<div class="opsb">${ib(e)}</div>` : ""}</div>`).join("")}</div>${bothIn}` : "";
     // the sensors, folded into one line; open by itself when one is open (or with no shutter and no lock)
-    const fold = (this._opFold = this._opFold || {}), opened = nOpen > 0 || (!fr.length && !locks.length) || fold[p.op] === true;
-    const sensAll = [...sens, ...shC]; // FM-1: a shutter's own contact is listed with the sensors
-    const rows = sensAll.map((e) => `<button class="opsr" data-mi="${cesc(e)}"><ha-icon class="${isOpen(e) ? "on" : "ok"}" icon="${isOpen(e) ? "mdi:circle-medium" : "mdi:check"}"></ha-icon><span>${cesc(entName(this._hass, e))}</span><small class="${isOpen(e) ? "on" : ""}">${cesc(this._fmt(e))}</small></button>`).join("");
-    const sensH = sensAll.length ? (fr.length || locks.length ? `<details class="opsens" data-opfold="${cesc(p.op)}"${opened ? " open" : ""}><summary><span class="opsi"><ha-icon icon="${dk ? "mdi:door" : "mdi:window-closed-variant"}"></ha-icon></span><span>${dfT(dk ? "op.sens_d" : "op.sens")}<small>${!sens.length ? "" : sens.length === 1 ? sumS() : dfT("op.sens_n", { n: sens.length, s: sumS() })}</small></span><ha-icon class="ch" icon="mdi:chevron-down"></ha-icon></summary>${rows}</details>` : `<div class="opsens">${rows}</div>`) : "";
+    const sensAll = [...sens, ...shC, ...shSenM.map((c) => c[0])]; // FM-1: a shutter's own contact is listed with the sensors (SM-1: also next to its motor)
+    const fOpen = sensAll.filter(isOpen).length, misE = new Set(shSenM.filter((c) => shCov.some((m) => slot(m) === slot(c) && misOf(m[0]))).map((c) => c[0]));
+    const fold = (this._opFold = this._opFold || {}), opened = (!fr.length && !locks.length && !insS.length) || fold[p.op] === true; // OH-1: folded, the state is by the title
+    const rows = sensAll.map((e) => `<button class="opsr" data-mi="${cesc(e)}"><ha-icon class="${misE.has(e) ? "mis" : isOpen(e) ? "on" : "ok"}" icon="${isOpen(e) ? "mdi:circle-medium" : "mdi:check"}"></ha-icon><span>${cesc(entName(this._hass, e))}</span><small class="${isOpen(e) ? "on" : ""}">${cesc(this._fmt(e))}</small></button>`).join("");
+    const sensH = sensAll.length ? (fr.length || locks.length || insS.length ? `<details class="opsens" data-opfold="${cesc(p.op)}"${opened ? " open" : ""}><summary><span class="opsi"><ha-icon icon="${dk ? "mdi:door" : "mdi:window-closed-variant"}"></ha-icon></span><span>${dfT(dk ? "op.sens_d" : "op.sens")}<small>${sensAll.length === sens.length ? (!sens.length ? "" : sens.length === 1 ? sumS() : dfT("op.sens_n", { n: sens.length, s: sumS() })) : dfT("op.sens_n", { n: sensAll.length, s: fOpen ? dfT("op.s_n_open", { n: fOpen, m: sensAll.length }) : dfT("op.s_all_closed") })}</small></span><ha-icon class="ch" icon="mdi:chevron-down"></ha-icon></summary>${rows}</details>` : `<div class="opsens">${rows}</div>`) : "";
     // FM-1: a shutter (or the door's own motor) and a curtain or roller inside: one frame at a time, switched above it;
     // the choice is kept per door or window, the shutter first; the line under the headline names the inside's state
     const outH = `${frame}${both}`, two = !!(fr.length && insS.length);
     const tab = two ? ((this._opTab = this._opTab || {})[p.op] || "out") : fr.length ? "out" : "in";
-    if (two) sub = [sub, `${dfT("op.inside")} ${insS.map((e) => (live(e) ? `${pos(e)}%` : "?")).join(", ")}`].filter(Boolean).join(" · ");
-    const tabs = two ? `<div class="optabs" role="tablist"><button role="tab" class="${tab === "out" ? "on" : ""}" data-optab="out" data-op="${cesc(p.op)}">${shM.length ? dfT("op.shutter") : cesc(entName(this._hass, own[0]))}</button><button role="tab" class="${tab === "in" ? "on" : ""}" data-optab="in" data-op="${cesc(p.op)}">${dfT("op.inside")}</button></div>` : "";
+    const cvL = insS.length ? coverW(insS, curt ? "op.h_cv" : "op.h_rl", curt ? "op.h_cvs" : "op.h_rls") : "";
+    const tabs = two ? `<div class="optabs" role="tablist"><button role="tab" class="${tab === "out" ? "on" : ""}" data-optab="out" data-op="${cesc(p.op)}">${shM.length ? dfT("op.shutter") : cesc(entName(this._hass, own[0]))}</button><button role="tab" class="${tab === "in" ? "on" : ""}" data-optab="in" data-op="${cesc(p.op)}">${cesc(cvN)}</button></div>` : "";
+    // OH-1: the second line: the shutter in bold, then its sensor's warning (SM-1) and the curtain or roller inside
+    const r2 = [shL, cvL].filter(Boolean), rest = r2.slice(1).map(cesc).join(" · ");
+    const misH = misAny ? `<span class="mis"><ha-icon icon="mdi:circle-medium"></ha-icon>${dfT("op.sh_sens_open")}</span>` : "";
+    const head2 = r2.length ? `<div class="opheadl"><b>${cesc(r2[0])}</b>${misH || rest ? `<small>${misH}${misH && rest ? " · " : ""}${rest}</small>` : ""}</div>` : "";
     const mid = two ? `${tabs}${tab === "out" ? outH : inside}` : `${outH}${inside}`;
-    return `<div class="pop"><div class="popin oppop${this._ns && this._ns.f >= 0.5 && (this._night().overlays || []).includes(this._overlay) ? " nt" : ""}" role="dialog" aria-label="${cesc(name)}"><div class="ophead"><span>${room ? `<small>${cesc(room)}</small>` : ""}<b>${cesc(name)}</b></span>${close}</div><div class="opheadl"><b>${cesc(head)}</b>${sub ? `<small><ha-icon icon="${nOpen ? "mdi:circle-medium" : "mdi:check"}"></ha-icon>${cesc(sub)}</small>` : ""}</div>${mid}${lockH}${sensH}</div></div>`;
+    return `<div class="pop"><div class="popin oppop${this._ns && this._ns.f >= 0.5 && (this._night().overlays || []).includes(this._overlay) ? " nt" : ""}" role="dialog" aria-label="${cesc(name)}"><div class="ophead"><span>${room ? `<small>${cesc(room)}</small>` : ""}<span class="opttl"><b>${cesc(name)}</b>${tst ? `<em class="opst${tOn ? " on" : ""}">${cesc(tst)}</em>` : ""}</span></span>${close}</div>${head2}${mid}${lockH}${sensH}</div></div>`;
   },
 
 });

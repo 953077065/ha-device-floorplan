@@ -42,7 +42,10 @@ Object.assign(DeviceFloorplanCard.prototype, {
 
   _layoutSoon() {
     cancelAnimationFrame(this._lraf);
-    this._lraf = requestAnimationFrame(() => this._layout());
+    this._lraf = requestAnimationFrame(() => {
+      this._layout();
+      if (this._bm) this._bmCard(this._bmA); // the card's size changed: the map follows (no new tiles if the size didn't)
+    });
   },
 
   /** Keep close markers readable: spread them in a small grid, then push any remaining overlaps apart; a leader line points to the real spot. */

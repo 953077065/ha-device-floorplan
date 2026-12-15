@@ -528,6 +528,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
       }, { once: true });
     }
     this._attachVids();
+    this._bmCard(a); // a live map under the site plan: nothing is loaded again unless its size, place or north changed
     const box = this.shadowRoot.querySelector(".box");
     if (this._ro && box) {
       this._ro.disconnect();
@@ -677,10 +678,12 @@ Object.assign(DeviceFloorplanCard.prototype, {
       const face = g.group === "site" && pr ? `<ha-icon icon="dfp:property"></ha-icon>` : cesc(f.label);
       // A building's levels start with a divider and the building's own button (it opens its top floor).
       const prev = lv[i - 1];
-      // The property's side views after a divider too, under "Views".
-      const gname = g.group === "view" ? dfT("floor.views") : g.group.slice(2);
-      const head = pr && (g.group.startsWith("b:") || g.group === "view") && (!prev || prev.group !== g.group)
-        ? `<span class="rsep" aria-hidden="true"></span><button class="fl bhead" data-floor="${cesc(g.plans[0].id)}" aria-label="${cesc(gname)}" title="${cesc(gname)}"><ha-icon icon="${g.group === "view" ? "mdi:eye-outline" : "mdi:office-building-outline"}"></ha-icon><span class="pill">${cesc(gname)}</span></button>`
+      // The property's side views after a divider only (John 14 Dec: no "Views" button of their own).
+      const gname = g.group.slice(2);
+      const first = pr && (!prev || prev.group !== g.group);
+      const head = first && g.group === "view" ? `<span class="rsep" aria-hidden="true"></span>`
+        : first && g.group.startsWith("b:")
+        ? `<span class="rsep" aria-hidden="true"></span><button class="fl bhead" data-floor="${cesc(g.plans[0].id)}" aria-label="${cesc(gname)}" title="${cesc(gname)}"><ha-icon icon="mdi:office-building-outline"></ha-icon><span class="pill">${cesc(gname)}</span></button>`
         // Only selected plans: plans outside the property come after a divider.
         : prev && !g.group && prev.group && this._propInfo(true) ? `<span class="rsep" aria-hidden="true"></span>` : "";
       return `${head}<button class="fl ${i === li ? "on" : ""}" data-floor="${cesc(f.id)}" aria-pressed="${i === li}" aria-label="${cesc(nm)}" title="${cesc(nm)}">${face}<span class="pill">${cesc(nm)}</span></button>`;

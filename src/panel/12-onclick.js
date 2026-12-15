@@ -31,6 +31,27 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   async _onClickAct(e) {
     const el = e.target.closest("[data-act]");
+    // Align on map: the full-window tool takes its own clicks; the window under it waits
+    if (this.s.geo) {
+      if (el && this._geoAct(el.dataset.act, el)) return;
+      if (!el || !String(el.dataset.act).startsWith("geo")) return;
+    }
+    if (el && el.dataset.act === "geoopen") return this._geoOpen(el.dataset.src, el.dataset.mode);
+    if (el && el.dataset.act === "geoback") return this._geoBack();
+    if (el && el.dataset.act === "geoclear") {
+      this._northCompassTouch("f"); // the same as the compass replacing it: Save removes it, "Keep the map alignment" undoes it
+      if (this.s.form) delete this.s.form.northSrc;
+      return this._render();
+    }
+    if (el && el.dataset.act === "northkeepmap") return this._northKeepMap(el.dataset.k);
+    if (el && el.dataset.act === "lbgo") { // Quick Guide → the Lighting boundaries window
+      this.s.dialog = { type: "lightb", pid: this.s.planId };
+      return this._render();
+    }
+    if (el && el.dataset.act === "northopen") {
+      this.s.form = { ...(this.s.form || {}), northOpen: !(this.s.form && this.s.form.northOpen) };
+      return this._render();
+    }
     // A click inside a dialog finds its backdrop (modalbg) first: that is a click on nothing.
     const inert = !el || el.dataset.act === "modalbg";
     // Any click outside an open menu / layer list closes it.
@@ -90,7 +111,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const height = Math.max(1, Math.round((p.height * sc.v) / sc.h));
         this._ws("plan/update", { plan_id: p.id, width: p.width, height })
           .then((res) => {
-            Object.assign(p, { width: res.width ?? p.width, height: res.height ?? height });
+            // F-24 (John 15 Dec 17:44): the original size too, so Reset proportions shows at once (not only after a reload)
+            Object.assign(p, { width: res.width ?? p.width, height: res.height ?? height, orig_size: res.orig_size ?? p.orig_size });
             this._render();
           })
           .catch((err) => this._saveError(err));
@@ -131,6 +153,23 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.dialog = { type: "settings" };
         this._render();
         break;
+      case "lightb": // the floor menu → Lighting boundaries (its own window)
+        s.form = null;
+        s.dialog = { type: "lightb", pid: (s.menu && s.menu.id) || s.planId };
+        this._render();
+        break;
+      case "lbsave": { // Lighting boundaries: saved at once for the plan, the dashboards follow
+        const d = s.dialog;
+        if (!d || d.type !== "lightb" || !d.v) break;
+        const res = await this._ws("plan/update", { plan_id: d.pid, light_bounds: d.v }).catch((err) => { this._saveError(err); return null; });
+        if (res) {
+          const p = this.plans.find((x) => x.id === d.pid);
+          if (p) Object.assign(p, res);
+          this._toast("Saved · your dashboards follow", false);
+          this._closeDialog();
+        }
+        break;
+      }
       case "bldmenu": {
         const r = el.getBoundingClientRect();
         const b = el.dataset.b;
@@ -151,7 +190,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._propRead(d);
         const sum = this._stSummary(d);
         if (await this._propSave(d, true)) {
-          s.dialog = d.ret || null; // back to the Manage property window when it came from there
+          s.dialog = d.ret || null; // back to the Manage property window (or Floor settings) when it came from there
+          if (d._retForm) s.form = d._retForm;
           this._toast(sum.length ? `Saved · ${sum.join(" · ")}` : "Saved", false);
           await this._load();
         }
@@ -221,6 +261,12 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         }
         // A floor's form opens in its own card: the building it belongs to in the draft ("" = the house).
         if (act === "stform") d.stForm = { k: el.dataset.k, id, b: el.dataset.b != null ? el.dataset.b : ((d.linked || []).find((x) => x.plan_id === id) || {}).building || "" };
+        if (act === "stform" && el.dataset.k === "site") {
+          // F-9: the site edit starts from what the site plan is now (or the change made here before Save)
+          const site = this.plans.find((p) => p.id === d.site), cur = d.stSite || this._siteKind(site);
+          Object.assign(d, { mk: cur.mk, pw: cur.pw || null, pd: cur.pd || null, col: cur.col || null, colWas: d.stSite ? null : cur.col || null, file: cur.file || null, err: null });
+          if (!cur.col && cur.mk === "plain" && site) this._siteColour(site).then((c) => { if (c && d.stForm && d.stForm.k === "site" && !d.col) { d.col = c; d.colWas = c; this._render(); } });
+        }
         if (act === "stformx") d.stForm = null;
         if (act === "strepmove" && d.stForm) d.stForm.move = el.dataset.v;
         if (act === "stcreate") {
@@ -228,6 +274,27 @@ Object.assign(DeviceFloorplanPanel.prototype, {
           this._structRet = { d, b: el.dataset.b || "" };
           s.dialog = { type: "create" };
           s.form = null;
+          this._render();
+          break;
+        }
+        if (act === "stformok" && d.stForm && d.stForm.k === "site") {
+          // F-9: kept until Save, like every change in Buildings & floors
+          this._propRead(d);
+          const site = this.plans.find((p) => p.id === d.site), was = this._siteKind(site);
+          if (d.mk === "plain" && !(d.pw >= 2 && d.pw <= 2000 && d.pd >= 2 && d.pd <= 2000)) {
+            d.err = "Enter the width and the depth of the plot in metres (2 to 2000).";
+            this._render();
+            break;
+          }
+          if (d.mk === "image" && !d.file && was.mk !== "image") {
+            d.err = "Choose an image of your plot.";
+            this._render();
+            break;
+          }
+          const same = d.mk === "image" ? !d.file : was.mk === "plain" && +d.pw === +was.pw && +d.pd === +was.pd && (d.col || null) === (d.colWas || null);
+          d.stSite = same ? null : { mk: d.mk, pw: d.pw, pd: d.pd, col: d.col || SITE_COLOURS[0][0], file: d.file || null };
+          d.stForm = null;
+          d.err = null;
           this._render();
           break;
         }
@@ -394,8 +461,46 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.rbTab = el.dataset.v;
         this._render();
         break;
+      case "bldsel": {
+        const d = s.dialog;
+        if (d) d.bsel = d.bsel === el.dataset.b ? null : el.dataset.b;
+        this._render();
+        break;
+      }
+      case "bldnudge": {
+        const d = s.dialog;
+        const g = d && this._propBlds(d).find((x) => x.name === d.bsel);
+        if (!g) break;
+        const pl = { ...this._bldPlace(d, g) };
+        const v = Number(el.dataset.v);
+        if (el.dataset.k === "a") pl.a = Math.round((((pl.a + v) % 360) + 360) % 360 * 10) / 10;
+        else pl.w = Math.min(400, Math.max(1, (pl.w || this._bldW(d, g, pl).w) * v));
+        if (pl.x == null) Object.assign(pl, { x: 50, y: 50 }); // touched: lined up from here
+        d.bplace[g.name] = { ...pl, set: true };
+        this._render();
+        break;
+      }
+      case "propcompass": {
+        if (Date.now() - (this._northDragT || 0) < 400) break; // the end of a drag on the dial
+        const d = this.s.dialog;
+        if (d) { this._northCompassTouch("p"); this._northPut("p", Number(el.dataset.v)); }
+        this._render();
+        break;
+      }
+      case "northpick":
+        this._northUse(el.dataset.id);
+        break;
+      case "propnorthgo": { // Floor settings of a plan in the property: to Property orientation, then back
+        const back = s.dialog, f = s.form;
+        this._propOpenStep("north");
+        if (s.dialog) Object.assign(s.dialog, { ret: back, _retForm: f }); // Floor settings come back as they were
+        this._render();
+        break;
+      }
       case "compass":
-        // 0.14.9.10: a direction clicked on the compass (again: not set).
+        if (Date.now() - (this._northDragT || 0) < 400) break; // the end of a drag on the dial
+        // 0.14.9.10: a direction clicked on the compass (again: not set). Aligned on the map: it replaces that.
+        if (this._northCompassTouch("f")) s.form.north = null;
         s.form = { ...(s.form || {}), name: (this.shadowRoot.getElementById("fname") || {}).value ?? (s.form || {}).name, north: (s.form || {}).north === Number(el.dataset.v) ? null : Number(el.dataset.v) };
         this._render();
         break;
@@ -501,6 +606,13 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       case "propopt":
         if (s.dialog && s.dialog.type === "prop") s.dialog.opt = Number(el.dataset.v);
         this._render();
+        break;
+      case "propcol": // F-9: a plain site background's colour (the Builder and the site edit)
+        if (s.dialog && s.dialog.type === "prop") {
+          this._propRead(s.dialog);
+          s.dialog.col = el.dataset.v;
+          this._render();
+        }
         break;
       case "propmk": // Option 3: how the site plan is made
         if (s.dialog && s.dialog.type === "prop" && !e.target.closest("input,label.btn")) {
@@ -797,6 +909,10 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.form = { changeImage: true };
         s.dialog = { type: "settings" };
         s.imgFailed = null;
+        this._render();
+        break;
+      case "perspopen": // Floor settings: the perspective row opens to change it
+        s.form = { ...(s.form || {}), perspOpen: !(s.form && s.form.perspOpen) };
         this._render();
         break;
       case "changeimg":
@@ -1168,6 +1284,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         // 0.15.7: minimised = the header with the live status; it stays so until the user expands it
         s.qgMin = !s.qgMin;
         if (!s.qgMin) s.qgDot = false;
+        this._render();
+        break;
+      case "snr": // SN-1: "Something not right?" opens and closes; kept per step while the Editor is open
+        (s.snr = s.snr || {})[el.dataset.id] = !s.snr[el.dataset.id];
+        this._render();
+        break;
+      case "snri": // SN-1: each problem opens on its own
+        (s.snrI = s.snrI || {})[el.dataset.id] = !s.snrI[el.dataset.id];
         this._render();
         break;
       case "qgshow":

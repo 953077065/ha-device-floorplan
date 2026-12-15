@@ -9,6 +9,10 @@ It is the engine behind **Auto-Shape** in Device Floorplan's Floorplan Editor.
   in the walls (`wlDoorways`), the outside sides of each room (`wlOutside`, which also tells outdoor spaces apart),
   and the gap at a point (`wlGapAt`). Each line sits in the middle of its wall.
   1.2.0: which way a door opens (`wlSwing`), read from the leaf and the arc drawn in the picture (Wall Lab's method).
+- `normalize.js` (1.3.0): the walls as clean pieces (`wlNormalize`): straight centre lines with their own thickness,
+  joined exactly at junctions, mitred corners at any angle, and what is not a wall taken out (furniture, plants, door
+  swings, symbols in the wall colour). The wall thickness is measured from the plan's long straight walls.
+  `wlKeepWalls` makes what a plan keeps for the light; `wlPiecesMask` draws the pieces at any size.
 - Licence: **Apache License 2.0** (`LICENSE`), with the credit in `NOTICE`. The rest of Device Floorplan is MIT.
 
 ## How to credit

@@ -18,10 +18,10 @@
  * (card_id + overlay, every screen) or a link with ?overlay=<name>[&card=<card_id>].
  */
 
-const CARD_VERSION = "0.16.0";
+const CARD_VERSION = "0.16.1";
 // 0.13.2: one tip per version for admins, closed per Home Assistant user (follows them across devices).
 // A version without a tip: set it to null. "go" opens the Floorplan Editor.
-const RELEASE_TIP = { v: "0.15", get text() { return dfT("tip.text"); }, get go() { return dfT("tip.go"); } };
+const RELEASE_TIP = { v: "0.16", get text() { return dfT("tip.text"); }, get go() { return dfT("tip.go"); } };
 const TIP_KEY = "device_floorplan_release_tip";
 const PANEL_PATH = "/device-floorplan";
 
@@ -397,5 +397,8 @@ function alignAnims(root) {
 if (!window.__dfcAlignAnims) window.__dfcAlignAnims = alignAnims;
 const num = (v) => v !== "" && v != null && Number.isFinite(Number(v));
 const domainOf = (eid) => (eid ? eid.split(".")[0] : "");
+// MT-1 (John 15 Dec 16:07): what a tap on the plan acts on (markers, appliances, air sensors, bars, touch points, a
+// door's lock badge, doors and windows): one list, for the card and for the mobile card's landscape plan
+const DF_TAPS = "[data-k],[data-appl],[data-airent],[data-bh],[data-touch],[data-oplk],[data-op]";
 const ieeeKey = (i) => String(i || "").toLowerCase().replace(/^0x/, "").replace(/:/g, "");
 

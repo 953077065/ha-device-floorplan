@@ -268,6 +268,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
       const ov = this._overlay;
       const rest = { ...this._lay };
       delete rest[ov];
+      if (rest._all && rest._all.night) { rest._all = { ...rest._all }; delete rest._all.night; } // F-7: the Night slider too
       this._lay = rest;
       lsSet(`dfc_layers_${this._lsKey()}`, this._lay);
       if (ov === "network") {
@@ -493,21 +494,21 @@ Object.assign(DeviceFloorplanCard.prototype, {
       const hf = t.closest(".ophalf"), v = Number(t.value);
       if (hf) {
         const sl = hf.querySelector(".opsl"), hd = hf.querySelector(".ophd"), ed = hf.querySelector(".opedge");
-        if (hf.classList.contains("cvc")) {
-          // IC-1: a curtain gathers to its side
-          const w = Math.max(14, 100 - v);
-          if (sl) sl.style.width = `${w}%`;
-          if (hd) hd.style[hf.classList.contains("r") ? "right" : "left"] = `${w}%`;
-          return;
+        // IC-1, SL-1: a curtain gathers to its side, a sliding shutter slides to it. DR-1 (John 15 Dec 17:07): both then
+        // send their position as the up-and-down shutter does (they stopped here before: the frame moved, Home Assistant
+        // was never told)
+        if (hf.classList.contains("hz")) this._hzSet(hf, v);
+        else {
+          if (sl) sl.style.height = `${100 - v}%`;
+          if (hd) hd.style.top = `${Math.min(100 - v, 88)}%`;
+          if (ed) ed.style.top = `${100 - v}%`;
         }
-        if (sl) sl.style.height = `${100 - v}%`;
-        if (hd) hd.style.top = `${Math.min(100 - v, 88)}%`;
-        if (ed) ed.style.top = `${100 - v}%`;
       }
     }
     if (t && t.dataset && t.dataset.covpos) {
-      clearTimeout(this._covT);
-      this._covT = setTimeout(() => this._hass.callService("cover", "set_cover_position", { entity_id: t.dataset.covpos, position: Number(t.value) }), 350);
+      // DR-1: its own timer (it shared one with the plan's redraw of a moving shutter, which then stopped)
+      clearTimeout(this._covSendT);
+      this._covSendT = setTimeout(() => this._hass.callService("cover", "set_cover_position", { entity_id: t.dataset.covpos, position: Number(t.value) }), 350);
       return;
     }
     if (t && t.dataset && t.dataset.cleanop) {
@@ -515,6 +516,14 @@ Object.assign(DeviceFloorplanCard.prototype, {
       lsSet(`dfc_layers_${this._lsKey()}`, this._lay);
       const svg = this.shadowRoot.querySelector("svg.fresh");
       if (svg) svg.style.opacity = String(Number(t.value) / 100);
+      return;
+    }
+    if (t && t.dataset && t.dataset.nightop) {
+      this._lay = { ...this._lay, _all: { ...(this._lay._all || {}), night: Number(t.value) } };
+      lsSet(`dfc_layers_${this._lsKey()}`, this._lay);
+      // in place, so the slider keeps moving under the finger
+      if (this._a) { const tmp = document.createElement("div"); tmp.innerHTML = this._nightHtml(this._a);
+        for (const c of [".lmap", ".lmapw"]) { const el = this.shadowRoot.querySelector(c), nl = tmp.querySelector(c); if (el && nl) el.replaceWith(nl); } }
       return;
     }
     if (t && t.dataset && t.dataset.heatop) {

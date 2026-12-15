@@ -32,7 +32,7 @@ def _plan(p: dict[str, Any], data: Any) -> dict[str, Any]:
         "frame_effective": data.effective_frame(p),
         "align": p.get("align") or {},
         "on_site": p.get("on_site"),
-        "flags": {k: True for k in ("site", "own", "frame_ref", "cut_from", "align_check") if p.get(k)},
+        "flags": {k: True for k in ("site", "own", "frame_ref", "cut_from", "align_check", "geo") if p.get(k)},
         "devices_placed": len(p.get("positions") or {}),
         "rooms_pinned": len([k for k in anchors if not k.startswith("__")]),
         "room_shapes": len(p.get("shapes") or {}),

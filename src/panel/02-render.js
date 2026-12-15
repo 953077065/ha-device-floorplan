@@ -50,6 +50,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     dz.style.transform = `translate(${v.tx}%, ${v.ty}%) scale(${v.z})`;
     const lab = st.querySelector(".dzctl span");
     if (lab) lab.textContent = `${Math.round(v.z * 100)}%`;
+    // At 100 % the whole picture shows: it can't zoom out further (and Fit has nothing to do)
+    for (const b of st.querySelectorAll('.dzctl [data-v="out"], .dzctl [data-v="fit"]')) b.disabled = v.z <= 1.001 && !v.tx && !v.ty;
   },
 
   /** Zoom to z keeping the stage point (vx, vy) (% of the stage) where it is. */
@@ -210,6 +212,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     }
     this._bindBrandIcons();
     this._dzApply(); // 0.13.3: zoom in the plan dialogs
+    if (this.s.geo) this._geoDraw(); // Align on map: tiles, plan and handle drawn in place
+    this._bmRender(); // a live map under the plan (nothing is loaded again unless its size, place or north changed)
     if (window.__dfcAlignAnims) window.__dfcAlignAnims(this.shadowRoot); // 0.13.9.1: previews don't restart on redraw
     this._hydrateCardPreview();
     const side2 = this.shadowRoot.querySelector(".sidecol");
@@ -360,6 +364,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   },
 
   _sizeViewport() {
+    clearTimeout(this._bmT);
+    this._bmT = setTimeout(() => this._bmRender(), 150); // zoomed: the map's tiles for the new size
     this._fitHeader();
     this._qgPlace();
     this._wnBind();
@@ -518,7 +524,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   /** 0.14.9.8: the open ⓘ box is drawn here, at the top level, so no scrolling panel can cut it off. */
   _html() {
     this._ipop = "";
-    const h = this._html0();
+    const h = this._html0() + this._geoHtml(); // Align on map: a full-window layer over everything
     return this._ipop ? h + this._ipop : h;
   },
 

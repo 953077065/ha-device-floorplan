@@ -17,6 +17,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._change(() => pts.splice(Number(c.dataset.shc), 1));
     });
     root.addEventListener("input", (e) => this._onInput(e));
+    root.addEventListener("pointerdown", (e) => this._northDrag(e)); // the compass dial: drag to turn
     // A row of "Rooms across the edge" highlights its room on the picture.
     const hxHi = (aid) => {
       for (const el of root.querySelectorAll("[data-hroom]")) el.classList.toggle("hi", el.dataset.hroom === aid);
@@ -196,8 +197,29 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _onInput(e) {
     const t = e.target;
+    if ((t.id === "fnorthdeg" || t.id === "pnorthdeg") && t.value !== "") return this._northTyped(t, t.id[0]); // live while typing
     if (t.id === "scalek") return this._propScaleLive(Number(t.value) / 100, false);
     if (t.id === "rbpicop") return this._onChange(e);
+    if (t.id === "fbmdim") { // Background: how much darker outside the property (no redraw while sliding)
+      const f = this.s.form || (this.s.form = {});
+      const p = this._plan();
+      const cur = f.basemap !== undefined ? f.basemap : (p && p.basemap) || null;
+      if (cur) f.basemap = { ...cur, dim: Number(t.value) / 100 };
+      const lab = this.shadowRoot.getElementById("fbmdimv");
+      if (lab) lab.textContent = `${t.value}% darker`;
+      return;
+    }
+    if (t.id === "geoop" && this.s.geo) { // Align on map: the plan's picture, see-through
+      this.s.geo.op = Number(t.value);
+      this._geoDraw();
+      return;
+    }
+    if (t.id === "bldop") { // Orientation: the building's picture over the site plan, see-through
+      if (this.s.dialog) this.s.dialog.bop = Number(t.value);
+      const im = this.shadowRoot.querySelector("[data-bldimg] img");
+      if (im) im.style.opacity = String(Number(t.value) / 100);
+      return;
+    }
     if (t.dataset && t.dataset.hfor && t.type === "number") return this._setHeight(t, false); // live, one delayed save
     if (t.id === "q") {
       this.s.q = t.value;
@@ -314,9 +336,49 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       if (t.type !== "number") this._setHeight(t, true);
       return;
     }
+    if (t.name === "flb" && this.s.dialog && this.s.dialog.type === "lightb") { // Lighting boundaries: the choice, and its drawing
+      this.s.dialog.v = t.value;
+      this._render();
+      return;
+    }
     if (t.id === "fnorth") {
-      this.s.form = { ...(this.s.form || {}), north: t.value === "" ? null : Number(t.value) }; // kept across redraws
+      if (t.value !== "") this._northCompassTouch("f"); // aligned on the map: the compass replaces it
+      const fn = this.shadowRoot.getElementById("fname");
+      this.s.form = { ...(this.s.form || {}), name: fn ? fn.value : (this.s.form || {}).name, north: t.value === "" ? null : Number(t.value) }; // kept across redraws
       this._render(); // 0.14.9.10: the compass follows
+      return;
+    }
+    if (t.id === "pnorth") {
+      if (t.value !== "") this._northCompassTouch("p");
+      this._northPut("p", t.value === "" ? null : Number(t.value));
+      this._render();
+      return;
+    }
+    if (t.name === "fbm" || t.id === "fbmsrc") { // Plan settings → Background
+      const f = this.s.form || (this.s.form = {});
+      const p = this._plan();
+      const cur = f.basemap !== undefined ? f.basemap : (p && p.basemap) || null;
+      const fn = this.shadowRoot.getElementById("fname");
+      if (fn) f.name = fn.value;
+      if (t.name === "fbm") f.basemap = t.value === "map" ? { source: "street", dim: 0.65, boundary: [], ...(cur || {}) } : null;
+      else if (cur) f.basemap = { ...cur, source: t.value };
+      this._render();
+      return;
+    }
+    if (t.id === "geonorthin" && this.s.geo) { // Adjust True North: the value typed (decimals too)
+      const v = Number(t.value);
+      if (Number.isFinite(v)) this.s.geo.r = DF_GEO.turnOf(Math.round(DF_GEO.wrap(v) * 10) / 10);
+      this._geoDraw();
+      return;
+    }
+    if ((t.id === "geolayimg" || t.id === "geolayext") && this.s.geo) { // Layers
+      const g = this.s.geo;
+      g.lay = { ...g.lay, [t.id === "geolayimg" ? "img" : "ext"]: t.checked };
+      this._render();
+      return;
+    }
+    if (t.id === "fnorthdeg" || t.id === "pnorthdeg") {
+      this._northTyped(t, t.id[0]); // the compass and the list follow in place
       return;
     }
     if (t.id === "fwhere") {
@@ -636,6 +698,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         const id = this._dwKeep(id0), o = id && this._dwStore()[id];
         if (!o) return;
         o[t.dataset.side === "b" ? "b" : "a"] = t.value;
+        o.jn = 1; // OS-1: chosen here: DF never fills its sides again
         this.s.sel = `op:${id}`;
       });
     }

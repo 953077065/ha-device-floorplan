@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .regattr import own_attr
+
 # 0.15.5: integration knowledge lives in the Device Knowledge Base (dkb.json, made by tools/dkb/build.py).
 SAFETY = {"smoke", "gas", "carbon_monoxide", "moisture", "safety"}
 CONTACT = {"door", "window", "opening", "garage_door"}
@@ -314,17 +316,17 @@ def switch_as_x_sources(hass: Any) -> set[str]:
 
 
 def device_facts(device: Any) -> dict[str, Any]:
-    et = getattr(device, "entry_type", None)
+    et = own_attr(device, "entry_type")
     return {
         "entry_type": getattr(et, "value", et),
-        "identifiers": list(getattr(device, "identifiers", ()) or ()),
-        "model": getattr(device, "model", None),
-        "model_id": getattr(device, "model_id", None),
-        "hw_version": getattr(device, "hw_version", None),
-        "manufacturer": getattr(device, "manufacturer", None),
-        "name": getattr(device, "name", None),
-        "name_by_user": getattr(device, "name_by_user", None),
-        "connections": list(getattr(device, "connections", ()) or ()),
+        "identifiers": list(own_attr(device, "identifiers", ()) or ()),
+        "model": own_attr(device, "model"),
+        "model_id": own_attr(device, "model_id"),
+        "hw_version": own_attr(device, "hw_version"),
+        "manufacturer": own_attr(device, "manufacturer"),
+        "name": own_attr(device, "name"),
+        "name_by_user": own_attr(device, "name_by_user"),
+        "connections": list(own_attr(device, "connections", ()) or ()),
     }
 
 
