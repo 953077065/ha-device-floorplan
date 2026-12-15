@@ -282,14 +282,17 @@ Ask your assistant naturally, just as you would ask someone who knows your home.
 
 ## The Floorplan Editor
 
-A sidebar panel that takes you from a picture to a live plan in three steps:
+A sidebar panel that takes you from a picture to a live plan in four steps, with an
+interactive **Quick Guide** for each:
 
 1. **Measure** (optional): one horizontal and one vertical line give the plan a real
-   scale; it warns you when the picture looks stretched.
-2. **Mark rooms**: drag your HA areas onto the plan and draw their shapes: drag corners
-   or whole walls, let open rooms overlap, leave a gap for a wall. **Glue Rooms** then
-   makes neighbouring rooms meet on one line.
-3. **Place devices**: the **Device Explorer** shows what's to place, placed and new, room
+   scale; when the picture looks stretched, **Adjust proportions** shows it in its true shape.
+2. **Mark rooms**: drop your HA areas on the plan as room pins, near the centre of each
+   room, and **Auto-Shape** draws their shapes from your floorplan. Adjust any shape by
+   dragging its corners or walls; **Glue Rooms** makes neighbouring rooms meet on one line.
+3. **Doors & windows** (optional): DF finds the doors, windows and passages in your
+   floorplan; say what each one is and connect its sensors, shutters, curtains and locks.
+4. **Place devices**: the **Device Explorer** shows what's to place, placed and new, room
    by room; **Auto-place** (all, or one room), click-to-place or drag. The **Device
    Inspector** sets each device up in folding sections with a summary each.
 
@@ -307,8 +310,8 @@ No floorplan yet? See
 
 - The interactive Zigbee map (roles, links, link quality) needs **ZHA**; Wi-Fi and LAN
   come from your router (FRITZ!Box and others).
-- Room shapes are optional: without one, a room is a name pin and its light glow
-  isn't stopped by walls.
+- Room shapes are optional: DF reads the walls of your floorplan either way, so light
+  stops at the walls. A shape adds the room's Comfort colours and occupancy highlight.
 - Made for PC (Editor) and tablets / wall panels (card); phones work too.
 - People need a room sensor per person (Bermuda, Sextant, ESPresense, a template…).
 - Cleaning: works with Valetudo out of the box and with Xiaomi, Dreame, Roborock, Ecovacs,
