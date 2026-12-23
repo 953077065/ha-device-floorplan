@@ -95,6 +95,11 @@ class DeviceFloorplanCard extends HTMLElement {
   }
 
   connectedCallback() {
+    // DN-1: the card editor's Day / Live / Night preview reaches the card in HA's preview
+    if (!this._onDnPv) {
+      this._onDnPv = (e) => { if (this.preview) this._dnPreviewSet(e.detail && e.detail.mode); };
+      window.addEventListener("dfc-dn-preview", this._onDnPv);
+    }
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       const root = this.shadowRoot;
@@ -283,6 +288,7 @@ class DeviceFloorplanCard extends HTMLElement {
 
   disconnectedCallback() {
     this._connected = false;
+    if (this._onDnPv) { window.removeEventListener("dfc-dn-preview", this._onDnPv); this._onDnPv = null; }
     if (this._onWinResize) window.removeEventListener("resize", this._onWinResize);
     clearInterval(this._nightT);
     this._netTimer(false); // 0.11: no Network polling after the card is gone
@@ -522,6 +528,7 @@ class DeviceFloorplanCard extends HTMLElement {
 
   /** Default of a layer other than room names: as set in the card editor (Comfort: heatmap, readings, air flow). */
   _layerDefault(ov, name) {
+    if (name === "sunpath") return this._config.sun_moon === true; // SP-1: off until a viewer turns it on; on in the mobile card's landscape
     if (ov === "comfort") return this._ov("comfort")[{ heat: "heatmap", labels: "readings", air: "airflow", clim: "climate_shown" }[name] || name] !== false;
     if (ov === "security" && name === "all") return this._ov("security").show_quiet === true;
     if (ov === "energy") return { fill: true, flow: this._ov("energy").flow !== false }[name] ?? true;
@@ -592,19 +599,23 @@ class DeviceFloorplanCard extends HTMLElement {
   _nightState() {
     const n = this._night();
     const hass = this._hass;
-    const sun = hass.states["sun.sun"];
+    // SP-1 (John 17 Dec 22:43): the sun worked out from the home's location and the time, so Replay follows it too
+    // (HA's history keeps whether the sun is up, not how high); sun.sun when the home has no location
+    const sun = this._sun();
     let mode = n.mode;
-    if (mode === "sun" && !(sun && sun.attributes && sun.attributes.elevation != null)) mode = "times";
+    if (mode === "sun" && !sun) mode = "times";
     let f = 0;
     let tint = null;
+    // DN-1: the card editor's Preview shows the night (or the day) whatever the mode, unless Day & night is off
+    if (this._dnPv && mode !== "off") return { f: this._dnPv === "night" ? 1 : 0, tint: null, mode };
     if (mode === "always") f = 1;
     else if (mode === "dark") f = hass.themes && hass.themes.darkMode ? 1 : 0;
     else if (mode === "sun") {
-      const e = Number(sun.attributes.elevation);
+      const e = sun.e;
       // #120: day until sunset, full night 6° below the horizon (civil dusk).
       f = e >= 0 ? 0 : e <= -6 ? 1 : -e / 6;
       // #121: no warm dusk stage unless asked for.
-      if (n.warm_dusk && f > 0 && f < 1) tint = sun.attributes.rising ? "dawn" : "dusk";
+      if (n.warm_dusk && f > 0 && f < 1) tint = sun.rising ? "dawn" : "dusk";
     } else if (mode === "times") f = timesFactor(n.start, n.end, new Date(this._now()));
     return { f: Math.round(f * 20) / 20, tint, mode };
   }

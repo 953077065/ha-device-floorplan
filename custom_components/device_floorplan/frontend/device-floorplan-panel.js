@@ -1,8 +1,8 @@
-// Device Floorplan 0.16.1: the Floorplan Editor. Built from src/ by tools/build.mjs (comments are in the sources).
+// Device Floorplan 0.16.2: the Floorplan Editor. Built from src/ by tools/build.mjs (comments are in the sources).
 // Includes Re-Shape (src/reshape), the floorplan geometry engine, Copyright 2026 John Kotrolos, licensed under the Apache License 2.0: see LICENSE-ReShape and NOTICE in custom_components/device_floorplan.
 
 const WS = "device_floorplan";
-const VERSION = "0.16.1";
+const VERSION = "0.16.2";
 
 function kelvinRgb(k) {
   const t = Math.max(1000, Math.min(12000, k)) / 100;
@@ -898,6 +898,7 @@ header h1 .logo { width:32px; height:32px; }
 .spinbox .spinpt::before { left:7px; top:-6px; width:2px; height:26px; }
 .spinbox .spinpt::after { top:7px; left:-6px; height:2px; width:26px; }
 .lnight { position:absolute; pointer-events:none; z-index:2; }
+.lnight.lnc { mix-blend-mode: multiply; } /* LC-1: the card's night, painted */
 /* 0.14.9.8: with the night preview on, what you work with stays above the night (pictures stay under it, as on the card) */
 :where(.layer.nightp) > .mk, :where(.layer) > svg.lwork { z-index:3; }
 svg.lwork { position:absolute; pointer-events:none; overflow:visible; background:none; border:0; padding:0; stroke:none; fill:none; } .lnight.g1 { mix-blend-mode: soft-light; } .lnight.g2 { mix-blend-mode: screen; }
@@ -934,8 +935,13 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 :is(.details, .dwsugb) .lchips button { border:1px solid var(--df-div); background: var(--df-card); color: inherit; border-radius:14px; padding:3px 10px; font: inherit; font-size:12px; cursor:pointer; }
 :is(.details, .dwsugb) .lchips button.on { border-color:#f59e0b; background: color-mix(in srgb, #f59e0b 22%, var(--df-card)); font-weight:500; }
 /* 0.15.17: the opening's card (openings design v1) */
-.dwpv { margin:0 0 8px; } .dwpv .dwptabs { margin-bottom:6px; } .dwprev { width:100%; height:auto; display:block; }
+.dwpv { margin:0 0 8px; padding:10px; border:1px solid var(--df-div); border-radius:12px; } .dwptop { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; } .dwptop > span { font-size:13px; color:var(--df-sec); } .dwpv .dwptabs { margin:0; } .dwprev { width:100%; height:auto; display:block; }
 .dwfld { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 4px; } .dwfld > span { font-size:12px; color:var(--df-sec); min-width:72px; }
+.dwns { margin:14px 0 4px; padding-top:12px; border-top:1px solid var(--df-div); } .dwns h5 { margin:0 0 8px; font-size:13px; font-weight:600; } .dwns .fhelp { margin:6px 0 0; }
+.dwnsh { display:flex; align-items:center; justify-content:space-between; } .dwnsh h5 { margin:0; }
+.dwlive { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--df-ok); background:color-mix(in srgb, var(--df-ok) 12%, transparent); border-radius:999px; padding:2px 8px; } .dwlive svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+.dwnsr { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:8px 0 0; font-size:13px; } .dwnsr > span { color:var(--df-sec); }
+.dwns .dwnsr select { width:auto !important; flex:none; font:inherit; font-size:13px; padding:3px 6px; border-radius:6px; border:1px solid var(--df-div); background:var(--df-card); color:inherit; }
 .dwfld select { font:inherit; font-size:13px; padding:3px 6px; border-radius:6px; border:1px solid var(--df-div); background:var(--df-card); color:inherit; }
 .dwmvs { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:6px; }
 .dwmv { display:flex; flex-direction:column; align-items:center; gap:2px; padding:4px; border:1px solid var(--df-div); border-radius:8px; background:var(--df-card); color:inherit; font:inherit; cursor:pointer; }
@@ -2798,12 +2804,19 @@ function opMask(mode, kind, sampled) {
   return sampled && sampled.fill ? sampled : { fill: win ? "#4c5459" : "#f3f1ec", cap: "#4c5459" };
 }
 
+function opNs(o) {
+  if (["open", "closed", "unknown"].includes(o && o.ns)) return o.ns;
+  return o && (o.k === "door" || o.k === "gate") && !(o.dr || {}).outer ? "open" : "closed";
+}
+
 function opLiveState(o, slots, states, alert) {
   const nSh = o.sh ? (o.sh.n === 2 ? 2 : 1) : 0, nCv = o.cv ? (o.cv.n === 2 ? 2 : 1) : 0;
   const st = { open: [false, false], shut: [100, 100], shutUnk: [false, false], shAlert: [false, false], shMis: [false, false], cov: [100, 100], covUnk: [false, false] };
+  st.ns = opNs(o);
   if (!(o.c || []).length) {
     st.plain = true;
-    if ((o.k === "door" || o.k === "gate") && !(o.dr || {}).outer) st.open = [true, true];
+    if (st.ns === "open") st.open = [true, true];
+    if (st.ns === "unknown") st.quiet = true;
     return st;
   }
   const shContact = [false, false], shHasC = [false, false];
@@ -4543,7 +4556,12 @@ class DeviceFloorplanPanel extends HTMLElement {
     try {
       await this._load();
       const params = new URLSearchParams(window.location.search);
-      if (params.get("new")) this.s.newOnly = true;
+      if (params.get("new")) this._exShowOnly([], { newOnly: true });
+      if (params.has("north")) {
+        const pid = params.get("north");
+        if (pid && this.plans.some((p) => p.id === pid) && pid !== this.s.planId) this._openPlan(pid);
+        this._northGo = true;
+      }
     } catch (err) {
       this.s.error = errText(err);
     }
@@ -4558,6 +4576,21 @@ class DeviceFloorplanPanel extends HTMLElement {
     this._wasHere = seen;
     if (!seen) lsSet("qgNews", QG_NEWS);
     if (!seen && !this.s.error) this._showIntro();
+    else if (this._northGo && !this.s.error) {
+      this._northGo = false;
+      if (this.property && this.property.done) {
+        this._propOpen();
+        const d = this.s.dialog, i = d && d.type === "prop" ? this._propFlow(d).findIndex((x) => x[0] === "north") : -1;
+        if (i >= 0) {
+          d.max = Math.max(d.max, i);
+          d.step = i;
+        }
+      } else {
+        this.s.form = { northOpen: true };
+        this.s.dialog = { type: "settings" };
+      }
+      this._render();
+    }
   }
 
   async _showIntro() {
@@ -4777,6 +4810,14 @@ class DeviceFloorplanPanel extends HTMLElement {
     if (this._otherFloorPlan(d)) return "elsewhere";
     if (this._inHiddenRoom(d)) return "hiddenroom";
     return "unplaced";
+  }
+
+  _exShowOnly(status, only) {
+    const s = this.s;
+    Object.assign(s, { conn: [], type: [], q: "", newOnly: false, goneOnly: false, pop: null, roomOnly: null, allFloors: false }, only);
+    s.status = status;
+    s.viewBy[s.planId] = s.status;
+    this._render();
   }
 
   _isGone(d) {
@@ -7287,6 +7328,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (window.__dfcPic) window.__dfcPic.sizeFlow(this.shadowRoot);
+    this._ncPaint();
     this._rdWarm();
     const zl = this.shadowRoot.getElementById("zl");
     if (zl) zl.textContent = `${Math.round((this.s.g || 1) * z * 100)}%`;
@@ -9791,6 +9833,21 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return dr ? all.map((o) => (o.id === dr.op ? { ...o, ...dr.o, id: o.id, found: o.found } : o)) : all;
   },
 
+  _dwFoundOps() {
+    if (!this.work || !this._rdRead()) return null;
+    const r = this._rdRead(), shaped = this._dwShaped().length > 0, t = r.t ? +((r.t / r.W) * 100).toFixed(3) : 0;
+    try {
+      return this._dwAll().filter((o) => /^f/.test(String(o.id)) && !(o.id in this._dwStore()) && o.src === "read" && ["door", "window", "passage"].includes(o.k)).slice(0, 300).map((o) => {
+        const od = this._dwOutdoor(), sky = o.k === "window" || this._dwOutSide(o) !== 0 || [o.a, o.b].some((k) => k && od.has(k));
+        const outer = o.k !== "passage" && sky && (shaped ? this._dwOuter(o) : this._dwOutSide(o) !== 0);
+        const out = outer ? this._dwSideOf(o, "out") || -(this._dwSideOf(o, o.a) || 1) : 0;
+        return [o.k, ...["x1", "y1", "x2", "y2"].map((c) => +Number(o[c]).toFixed(2)), out, t];
+      });
+    } catch (_e) {
+      return null;
+    }
+  },
+
   _dwGet(id) {
     if (!id) return null;
     return this._dwAll().find((o) => o.id === id) || null;
@@ -10853,6 +10910,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return a && !b ? 1 : b && !a ? -1 : 0;
   },
 
+  _dwEntrance(o) {
+    if ((o.c || []).some((c) => c[1] === "lock")) return true;
+    const st = (this._hass && this._hass.states) || {}, names = [this._dwName(o), ...[o.a, o.b].map((k) => (k && k !== "out" ? this._areaName(k) : ""))];
+    for (const c of o.c || []) names.push(((st[c[0]] || {}).attributes || {}).friendly_name || "");
+    const re = /entrance|entry|front ?door|main ?door|eingang|haust(ü|ue)r|wohnungst(ü|ue)r|είσοδ|εισοδ|εξώπορτ|εξωπορτ|κεντρικ(ή|η) π(ό|ο)ρτ|вхід|вхідн|парадн|入口|大门|正门|前门|入户门/i;
+    return names.some((n) => re.test(String(n || "")));
+  },
+
   _dwMove(o) {
     const ms = OP_MOVES[o.k] || [];
     return ms.some((m) => m[0] === o.mo) ? o.mo : ms.length ? ms[0][0] : "hinged";
@@ -10864,7 +10929,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!ms.some((m) => m[0] === o.mo)) Object.assign(o, { mo: ms[0][0], pn: ms[0][1] });
     else if (!ms.some((m) => m[0] === o.mo && m[1] === (o.pn || 1))) o.pn = ms.find((m) => m[0] === o.mo)[1];
     if (o.k !== "door") delete o.mt;
-    else if (!o.mt) o.mt = o.mo === "sliding" ? "glass" : "solid";
+    else if (!o.mt) o.mt = o.mo === "sliding" || (this._dwOuter(o) && !this._dwEntrance(o)) ? "glass" : "solid";
     if (o.k !== "door" && o.k !== "window") {
       delete o.sh;
       delete o.cv;
@@ -11014,7 +11079,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
   _dwPrevHtml(o) {
     const VW = this._vpW || 800, VH = this._vpH || 500, Lp = Math.hypot(((o.x2 - o.x1) / 100) * VW, ((o.y2 - o.y1) / 100) * VH) || 1, k = 180 / Lp;
     const live = (o.c || []).length ? this._dwState(o, "live") : null, liveOpen = !!(live && (live.open[0] || live.open[1]));
-    const pv = this.s.dwPrev && this.s.dwPrev.id === o.id ? this.s.dwPrev.v : null, mode = pv || (liveOpen ? "open" : "closed");
+    const pv = this.s.dwPrev && this.s.dwPrev.id === o.id ? this.s.dwPrev.v : null, mode = pv || (live ? (liveOpen ? "open" : "closed") : (o.ns || "open") === "closed" ? "closed" : "open");
     const W = 300, L = 180, T = Math.max(6, Math.min(36, this._dwTpx() * k)), x0 = (W - L) / 2;
     const sa = this._dwSideOf(o, o.a), rot = sa < 0 ? ` rotate(180 ${L / 2} 0)` : "";
     const [s1, s2] = this._dwSides(o), lab = (r) => (r === "out" || !r ? "Outside" : this._roomName(r));
@@ -11024,7 +11089,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const down = (sp.into || 1) * (sa < 0 ? -1 : 1) > 0, pad = o.sh ? 66 : 56, top = !down && reach ? Math.max(pad, reach + T / 2 + 18) : pad, bot = down && reach ? Math.max(pad, reach + T / 2 + 18) : pad;
     const H = top + bot, y0 = top;
     const tabs = [["open", "Open"], ["closed", "Closed"]].map(([v, l]) => `<button class="${mode === v ? "on" : ""}" data-act="dwprev" data-v="${v}">${l}</button>`).join("");
-    return `<div class="lchips dwptabs">${tabs}</div><svg class="dwprev" style="stroke:none" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(this._dwName(o))}"><rect width="${W}" height="${H}" rx="8" fill="#efe9df"/>
+    return `<div class="dwptop"><span>Preview</span><div class="lchips dwptabs">${tabs}</div></div><svg class="dwprev" style="stroke:none" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(this._dwName(o))}"><rect width="${W}" height="${H}" rx="8" fill="#efe9df"/>
       <rect x="0" y="${y0 - T / 2}" width="${x0}" height="${T}" fill="#3a4044"/><rect x="${x0 + L}" y="${y0 - T / 2}" width="${W - x0 - L}" height="${T}" fill="#3a4044"/>
       <g class="dwpvg" transform="translate(${x0} ${y0})${rot}">${this._dwPrevDraw(o.id, sp)}</g>
       <text x="8" y="${H - 8}" font-size="11" fill="#6b6459">${esc(lab(below))}</text><text x="8" y="15" font-size="11" fill="#6b6459">${esc(lab(above))}</text></svg>`;
@@ -11062,7 +11127,31 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const le = this._dwLeftEnd(o, this._dwInside(o)), sd = o.sd || 1;
       rows = `<div class="dwfld"><span>Slides into</span><div class="lchips">${chip("dwset", "L", sd === le, "Left", 'data-f="sd"')}${chip("dwset", "R", sd !== le, "Right", 'data-f="sd"')}</div></div>`;
     }
-    return `${kinds}<div class="dwfld"><span>How it opens</span></div><div class="dwmvs">${tiles}</div>${mat}${rows}`;
+    return `${kinds}<div class="dwfld"><span>How it opens</span></div><div class="dwmvs">${tiles}</div>${mat}${rows}${this._dwNsHtml(o)}`;
+  },
+
+  _dwNsHtml(o) {
+    if (o.k === "passage") return "";
+    const ns = ["open", "closed", "unknown"].includes(o.ns) ? o.ns : "open";
+    const noun = { door: "door", window: "window", garage: "garage door", gate: "gate" }[o.k] || "door";
+    const glass = o.k === "window" || (o.k === "door" && o.mt === "glass");
+    const help = {
+      open: `DF treats this ${noun} as open, allowing light to pass between rooms.`,
+      closed: glass ? `DF treats this ${noun} as closed. Light still passes through its glass.` : `DF treats this ${noun} as closed, blocking light between rooms.`,
+      unknown: `DF draws this ${noun} without a state and lets light pass between rooms.`,
+    }[ns];
+    const L = [["open", "Open"], ["closed", "Closed"], ["unknown", "Unknown"]];
+    const sens = (o.c || []).map((c) => c[0]).find((e) => String(e).startsWith("binary_sensor."));
+    if (!sens) {
+      const chips = L.map(([v, l]) => `<button class="${ns === v ? "on" : ""}" data-act="dwset" data-f="ns" data-v="${v}">${l}</button>`).join("");
+      return `<div class="dwns"><h5>When no sensor is connected</h5><div class="lchips">${chips}</div><p class="fhelp">${help}</p></div>`;
+    }
+    const st = this._hass && this._hass.states[sens], nm = (st && st.attributes.friendly_name) || sens;
+    const now = !st || ["unavailable", "unknown"].includes(st.state) ? "Unavailable" : st.state === "on" ? "Open" : "Closed";
+    const opt = L.map(([v, l]) => `<option value="${v}" ${ns === v ? "selected" : ""}>${l}</option>`).join("");
+    return `<div class="dwns"><div class="dwnsh"><h5>Opening state</h5><span class="dwlive">${SVG.link}Live sensor</span></div>
+      <div class="dwnsr"><span>${esc(nm)}</span><b>${now}</b></div>
+      <div class="dwnsr"><span>When sensor is unavailable</span><select data-act="dwns" aria-label="When sensor is unavailable">${opt}</select></div></div>`;
   },
 
   _dwEdit(f, v, eid, op0) {
@@ -11094,6 +11183,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       Object.assign(o, { mo: m, pn: Number(n) });
     }
     else if (f === "mt") o.mt = v;
+    else if (f === "ns") o.ns = ["open", "closed", "unknown"].includes(v) ? v : "open";
     else if (f === "into") o.sw = { into: v, h: (o.sw || { h: 1 }).h || 1, src: "hand" };
     else if (f === "hinge") {
       const sw = o.sw || (o.k === "window" ? { into: this._dwInside(o) } : this._dwSwingRead(o)), le = this._dwLeftEnd(o, sw.into);
@@ -11138,11 +11228,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
 
   _rdWarm() {
     if (!this.work || this._rdT) return;
-    const need = () => !!this.work && this._rdIds().length > 0 && !this._rdWallsOk();
+    const wneed = () => !!this.work && this._rdIds().length > 0 && !this._rdWallsOk();
+    const need = () => wneed() || (!!this.work && this._rdIds().length > 0 && !Array.isArray((this.work.reader || {}).ops));
     const walls = () => {
       if (this._dwOuterFix()) this._scheduleSave();
-      if (need() && this._rd && this._rd.read && !this._rd.wallsTried) { this._rd.wallsTried = true; if (this._rdWalls()) this._scheduleSave(); }
+      if (wneed() && this._rd && this._rd.read && !this._rd.wallsTried) { this._rd.wallsTried = true; if (this._rdWalls()) this._scheduleSave(); }
       else if (this._rdWallsSync()) this._scheduleSave();
+      const fo = this._dwFoundOps(), R = this.work && this.work.reader;
+      if (fo && R && (!Array.isArray(R.ops) || JSON.stringify(fo) !== JSON.stringify(R.ops))) this._scheduleSave();
     };
     if (!["rooms", "doors", "measure"].includes(this.s.tool) && !need()) return;
     const img = this.shadowRoot && this.shadowRoot.getElementById("planimg");
@@ -11344,8 +11437,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     for (const k of Object.keys(R.unsure || {})) if (A[k] && read[k]) unsure[k] = R.unsure[k];
     const from = (R.from || []).filter((k) => A[k] && sh[k]);
     const links = (R.links || []).filter((l) => A[l[0]] && A[l[1]] && sh[l[0]] && sh[l[1]] && (from.includes(l[0]) || from.includes(l[1]))), walls = R.walls ? { walls: R.walls } : {};
-    this.work.reader = { mid, read, none, unsure, from, links, ...walls, ...(R.sig ? { sig: R.sig } : {}) };
-    return { mid, read, none, unsure, from, links, ...walls };
+    const fo = this._dwFoundOps(), ops = fo ? { ops: fo } : Array.isArray(R.ops) ? { ops: R.ops } : {};
+    this.work.reader = { mid, read, none, unsure, from, links, ...walls, ...ops, ...(R.sig ? { sig: R.sig } : {}) };
+    return { mid, read, none, unsure, from, links, ...walls, ...ops };
   },
 
   _rdWalls(polys) {
@@ -12978,10 +13072,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const reach = walls && N.reach ? N.reach(walls, sh.x, sh.y, ell) : null;
       pools.push({ rgb: N.rgb(sh.color) || "255,190,110", b: 1, ell, ratio: R, shapes: !reach && start ? groups[start] : null, reach });
     }
-    const k = Math.max(0, Math.min(100, Number(N.def.strength ?? 70))) / 100;
-    const base = `rgba(10,16,38,${(0.86 * k).toFixed(3)})`;
     const rooms = Object.keys(this.work.anchors || {}).concat(Object.keys(areas));
     const all = rooms.length && rooms.every((r) => areas[r]);
+    if (N.paint) {
+      this._ncSpec = { pools, strength: N.def.strength, style: N.def.style, shapes: all ? Object.values(areas).map((x) => x.shape) : null };
+      return `<canvas class="lnight lnc" data-x="0" data-y="0" data-w="100" data-h="100"></canvas>`;
+    }
+    const k = Math.max(0, Math.min(100, Number(N.def.strength ?? 70))) / 100;
+    const base = `rgba(10,16,38,${(0.86 * k).toFixed(3)})`;
     const sm = all ? N.shapes(Object.values(areas).map((x) => x.shape)) : "";
     const mk = pools.length ? N.pools(pools, "mask") : "";
     const layers = [sm, mk].filter(Boolean);
@@ -12993,6 +13091,19 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       h += `<div class="lnight g1" data-x="0" data-y="0" data-w="100" data-h="100" style="background-image:${g};background-size:100% 100%"></div><div class="lnight g2" data-x="0" data-y="0" data-w="100" data-h="100" style="background-image:${g};background-size:100% 100%;opacity:.55"></div>`;
     }
     return h;
+  },
+
+  _ncPaint() {
+    const cv = this.shadowRoot && this.shadowRoot.querySelector("#layer canvas.lnc"), N = window.__dfcNight;
+    if (!cv || !N || !N.paint || !this._ncSpec) return;
+    const dpr = window.devicePixelRatio || 1, W = Math.max(64, Math.min(2560, Math.round(cv.offsetWidth * dpr))), H = Math.max(32, Math.round((W * cv.offsetHeight) / (cv.offsetWidth || 1)));
+    if (cv._ncW === W && cv._ncH === H && cv._ncS === this._ncSpec) return;
+    cv.width = W;
+    cv.height = H;
+    cv._ncW = W;
+    cv._ncH = H;
+    cv._ncS = this._ncSpec;
+    N.paint(cv, this._ncSpec);
   },
 
   _shapeHandles(s, id) {
@@ -15690,6 +15801,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._render();
     } else if (act === "dwfo") {
       this._dwEdit("fo", t.value, null, null);
+    } else if (act === "dwns") {
+      this._dwEdit("ns", t.value, null, t.closest("[data-dwsug]") ? this._dwOpEl(t) : null);
     } else if (act === "dwinto") {
       this._dwEdit("into", t.value, null, t.closest("[data-dwsug]") ? this._dwOpEl(t) : null);
     } else if (act === "dwroom") {
@@ -16841,9 +16954,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         else if (go === "settings") s.dialog = { type: "settings" };
         else if (go === "approx") {
           this._setTool("place");
-          s.status = ["approx"];
-          s.viewBy[this.s.planId] = s.status;
           s.toolsOpen = true;
+          this._exShowOnly(["approx"], {});
         }
         this._render();
         break;
@@ -17447,20 +17559,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "skipview":
-        s.status = ["skipped", "hiddenroom"];
-        s.viewBy[s.planId] = s.status;
-        s.roomOnly = s.groupBy === "room" && id && !id.startsWith("__") ? id : null;
-        this._render();
+        this._exShowOnly(["skipped", "hiddenroom"], { roomOnly: s.groupBy === "room" && id && !id.startsWith("__") ? id : null });
         break;
       case "newx":
         s.newOnly = false;
         this._render();
         break;
       case "showgone":
-        s.status = ["placed", "approx"];
-        s.viewBy[s.planId] = s.status;
-        Object.assign(s, { goneOnly: true, pop: null, roomOnly: null });
-        this._render();
+        this._exShowOnly(["placed", "approx"], { goneOnly: true });
         break;
       case "gonex":
         s.goneOnly = false;
@@ -17483,8 +17589,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         this._render();
         break;
       case "shownew":
-        Object.assign(s, { newOnly: true, pop: null });
-        this._render();
+        this._exShowOnly([], { newOnly: true });
         break;
       case "group": {
         const key = el.dataset.key;
@@ -22304,9 +22409,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const bsec = blds.length ? `<h3 class="proph"><ha-icon icon="mdi:crop-rotate"></ha-icon>Line up the other buildings</h3>
       <p class="fhelp">Optional. Place each building where it stands and turn it like it is on the site: its north follows. ${blds.length === 1 ? "It isn't" : "They aren't"} shown on the site plan's cards.</p>
       <div class="bldlist">${rows.join("")}</div>${stage}` : "";
-    const intro = `<p class="prolead">Set True North for your property. This orientation is shared across all your floorplans, enabling AI assistants to understand directions such as “the north side of the garden” or “the east-facing bedroom”.</p>`;
+    const intro = `<p class="prolead">Set True North for your property. This orientation is shared across all your floorplans, helping Device Floorplan simulate natural daylight and enabling AI assistants to understand directions such as “the north side of the garden” or “the east-facing bedroom”.</p>`;
     const head = d.single ? intro : `<div class="poh"><ha-icon icon="mdi:compass-outline"></ha-icon><b>Property orientation</b></div>${intro}`;
-    const skip = d.single ? "" : `<p class="fhelp ponote">This step is optional. Your floorplans and dashboards will work without it, but geographical directions for AI assistants require True North. You can configure it later in Property settings.</p>`;
+    const skip = d.single ? "" : `<p class="fhelp ponote">This step is optional. Your floorplans and dashboards will work without it, but accurate sunlight direction and geographical directions for AI assistants require True North. You can configure it later in Property settings.</p>`;
     return `${head}${north}${bsec}${skip}`;
   },
 

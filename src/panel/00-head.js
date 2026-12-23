@@ -5,7 +5,7 @@
  */
 
 const WS = "device_floorplan";
-const VERSION = "0.16.1";
+const VERSION = "0.16.2";
 
 /** Colour temperature (K) → rgb (Tanner Helland approximation), for light colours (#112). */
 function kelvinRgb(k) {
@@ -944,6 +944,7 @@ header h1 .logo { width:32px; height:32px; }
 .spinbox .spinpt::before { left:7px; top:-6px; width:2px; height:26px; }
 .spinbox .spinpt::after { top:7px; left:-6px; height:2px; width:26px; }
 .lnight { position:absolute; pointer-events:none; z-index:2; }
+.lnight.lnc { mix-blend-mode: multiply; } /* LC-1: the card's night, painted */
 /* 0.14.9.8: with the night preview on, what you work with stays above the night (pictures stay under it, as on the card) */
 :where(.layer.nightp) > .mk, :where(.layer) > svg.lwork { z-index:3; }
 svg.lwork { position:absolute; pointer-events:none; overflow:visible; background:none; border:0; padding:0; stroke:none; fill:none; } .lnight.g1 { mix-blend-mode: soft-light; } .lnight.g2 { mix-blend-mode: screen; }
@@ -980,8 +981,13 @@ svg.lfx { position:absolute; pointer-events:none; z-index:2; overflow:visible; b
 :is(.details, .dwsugb) .lchips button { border:1px solid var(--df-div); background: var(--df-card); color: inherit; border-radius:14px; padding:3px 10px; font: inherit; font-size:12px; cursor:pointer; }
 :is(.details, .dwsugb) .lchips button.on { border-color:#f59e0b; background: color-mix(in srgb, #f59e0b 22%, var(--df-card)); font-weight:500; }
 /* 0.15.17: the opening's card (openings design v1) */
-.dwpv { margin:0 0 8px; } .dwpv .dwptabs { margin-bottom:6px; } .dwprev { width:100%; height:auto; display:block; }
+.dwpv { margin:0 0 8px; padding:10px; border:1px solid var(--df-div); border-radius:12px; } .dwptop { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; } .dwptop > span { font-size:13px; color:var(--df-sec); } .dwpv .dwptabs { margin:0; } .dwprev { width:100%; height:auto; display:block; }
 .dwfld { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 4px; } .dwfld > span { font-size:12px; color:var(--df-sec); min-width:72px; }
+.dwns { margin:14px 0 4px; padding-top:12px; border-top:1px solid var(--df-div); } .dwns h5 { margin:0 0 8px; font-size:13px; font-weight:600; } .dwns .fhelp { margin:6px 0 0; }
+.dwnsh { display:flex; align-items:center; justify-content:space-between; } .dwnsh h5 { margin:0; }
+.dwlive { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--df-ok); background:color-mix(in srgb, var(--df-ok) 12%, transparent); border-radius:999px; padding:2px 8px; } .dwlive svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+.dwnsr { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:8px 0 0; font-size:13px; } .dwnsr > span { color:var(--df-sec); }
+.dwns .dwnsr select { width:auto !important; flex:none; font:inherit; font-size:13px; padding:3px 6px; border-radius:6px; border:1px solid var(--df-div); background:var(--df-card); color:inherit; }
 .dwfld select { font:inherit; font-size:13px; padding:3px 6px; border-radius:6px; border:1px solid var(--df-div); background:var(--df-card); color:inherit; }
 .dwmvs { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:6px; }
 .dwmv { display:flex; flex-direction:column; align-items:center; gap:2px; padding:4px; border:1px solid var(--df-div); border-radius:8px; background:var(--df-card); color:inherit; font:inherit; cursor:pointer; }

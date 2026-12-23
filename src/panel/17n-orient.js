@@ -128,9 +128,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       <div class="bldlist">${rows.join("")}</div>${stage}` : "";
     // Rule 39 (John 15 Dec): what to do, why it matters (here), what happens if it's skipped (the note, in the Builder).
     // From Manage property the window's own title says "Property orientation"; in the Builder it's a step.
-    const intro = `<p class="prolead">Set True North for your property. This orientation is shared across all your floorplans, enabling AI assistants to understand directions such as “the north side of the garden” or “the east-facing bedroom”.</p>`;
+    const intro = `<p class="prolead">Set True North for your property. This orientation is shared across all your floorplans, helping Device Floorplan simulate natural daylight and enabling AI assistants to understand directions such as “the north side of the garden” or “the east-facing bedroom”.</p>`;
     const head = d.single ? intro : `<div class="poh"><ha-icon icon="mdi:compass-outline"></ha-icon><b>Property orientation</b></div>${intro}`;
-    const skip = d.single ? "" : `<p class="fhelp ponote">This step is optional. Your floorplans and dashboards will work without it, but geographical directions for AI assistants require True North. You can configure it later in Property settings.</p>`;
+    const skip = d.single ? "" : `<p class="fhelp ponote">This step is optional. Your floorplans and dashboards will work without it, but accurate sunlight direction and geographical directions for AI assistants require True North. You can configure it later in Property settings.</p>`;
     return `${head}${north}${bsec}${skip}`;
   },
 

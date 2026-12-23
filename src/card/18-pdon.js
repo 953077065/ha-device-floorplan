@@ -151,6 +151,29 @@ const ED_CSS = `
 .dfe .kord button { border:0; background:transparent; color: var(--primary-color, #03a9f4); cursor:pointer; font-size:12px; }
 .dfe .bigbtn { display:flex; align-items:center; gap:8px; width:100%; justify-content:center; border:1px solid var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent); border-radius:10px; padding:10px; font: inherit; font-weight:500; cursor:pointer; margin: 4px 0 10px; }
 .dfe h4 { margin: 22px 0 4px; font-size: 15px; font-weight: 500; display:flex; align-items:center; gap:8px; }
+.dfe .dn { display:flex; flex-direction:column; gap:4px; } /* DN-1: Day & night, compact rows (John 18 Dec) */
+.dfe .dn [hidden] { display:none !important; }
+.dfe .dn .dnlead { margin:0 0 6px; color: var(--secondary-text-color); font-size:13px; }
+.dfe .dn h6 { margin:14px 0 2px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color: var(--secondary-text-color); border-top:1px solid var(--divider-color, rgba(0,0,0,.12)); padding-top:12px; }
+.dfe .dn .dnrow { display:flex; align-items:center; gap:10px; min-height:40px; }
+.dfe .dn .dnrow > ha-icon { --mdc-icon-size:20px; color: var(--secondary-text-color); }
+.dfe .dn .dnl { flex:1; font-size:14px; }
+.dfe .dn .dnv { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.dfe .dn .dnsel { font:inherit; font-size:14px; padding:6px 30px 6px 14px; border-radius:18px; border:1px solid var(--divider-color, rgba(0,0,0,.2)); background: transparent; color: var(--primary-text-color); max-width:60%; }
+.dfe .dn .dnseg { display:inline-flex; gap:2px; padding:2px; border-radius:18px; background: var(--secondary-background-color, rgba(0,0,0,.06)); }
+.dfe .dn .dnseg button { border:0; border-radius:16px; padding:5px 14px; font:inherit; font-size:13px; background:transparent; color: var(--secondary-text-color); cursor:pointer; }
+.dfe .dn .dnseg button.on { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.dfe .dn .dnpv { display:flex; align-items:center; gap:10px; margin-bottom:4px; } .dfe .dn .dnpv > span { font-size:13px; color: var(--secondary-text-color); }
+.dfe .dn .dntimes { display:flex; gap:10px; } .dfe .dn .dntimes label { flex:1; display:flex; flex-direction:column; gap:4px; font-size:12px; color: var(--secondary-text-color); }
+.dfe .dn .dntimes input { font:inherit; font-size:14px; padding:6px 12px; border-radius:18px; border:1px solid var(--divider-color, rgba(0,0,0,.2)); background:transparent; color: var(--primary-text-color); }
+.dfe .dn .dnrange { width:100%; accent-color: var(--primary-color, #03a9f4); margin:0 0 6px; }
+.dfe .dn .dnhelp { margin:0 0 4px 30px; font-size:12px; color: var(--secondary-text-color); }
+.dfe .dn .dnnorth { display:flex; gap:10px; margin:4px 0 6px; padding:10px 12px; border-radius:10px; background: var(--secondary-background-color, rgba(0,0,0,.05)); }
+.dfe .dn .dnnorth ha-icon { color: var(--primary-color, #03a9f4); --mdc-icon-size:20px; }
+.dfe .dn .dnnorth div { display:flex; flex-direction:column; gap:3px; font-size:13px; } .dfe .dn .dnnorth span { color: var(--secondary-text-color); font-size:12px; }
+.dfe .dn .dnnorth a { color: var(--primary-color, #03a9f4); font-size:13px; text-decoration:none; }
+.dfe .dn .dnov { margin-top:10px; border-top:1px solid var(--divider-color, rgba(0,0,0,.12)); padding-top:10px; }
+.dfe .dnmain { margin-left:auto; margin-right:8px; } .dfe details.csec > summary h4 .dnmain + .cv { margin-left:0; }
 .dfe details.csec { margin: 10px 0; border: 1px solid var(--divider-color, rgba(0,0,0,.12)); border-radius: 12px; background: var(--card-background-color, transparent); }
 /* 0.11: anything that opens or closes shows the hand pointer, on the whole line. */
 .dfe summary, .dfe-big summary { cursor:pointer; user-select:none; }

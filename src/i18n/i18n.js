@@ -2,12 +2,15 @@
 // tools/build.mjs joins this file and the language files of src/i18n into each bundle that uses dfT().
 let dfLang = "en";
 let dfLoc = "en";
-/** Pick the language: "el", "de", "de-CH" → "de"; anything else → English. */
+/** Pick the language: "el", "de", "de-CH" → "de", "zh-Hans" / "zh-CN" → "zh"; anything else → English. */
 function dfSetLang(lang) {
   const s = String(lang || "en");
   const low = s.toLowerCase();
   dfLoc = s;
   dfLang = DF_I18N[low] ? low : DF_I18N[low.split("-")[0]] ? low.split("-")[0] : "en";
+  // #34 / #35: Simplified Chinese (zh.json, by 岳辉) for zh, zh-Hans, zh-CN, zh-SG; Traditional (zh-Hant, zh-TW, zh-HK,
+  // zh-MO) has no file yet and stays English
+  if (dfLang === "zh" && /^zh-(hant|tw|hk|mo)\b/.test(low)) dfLang = "en";
 }
 /** The language of this Home Assistant user (profile → Language). */
 function dfLangOf(hass) {

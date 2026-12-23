@@ -86,6 +86,13 @@ Object.assign(DeviceFloorplanCard.prototype, {
   },
 
   _opState(o, alert) {
+    const st = this._opState0(o, alert);
+    // L18 (John 22 Dec 15:26): Preview Day in the card editor shows the day as it can be: shutters and curtains open
+    if (this._dnPv === "day" && st) return { ...st, shut: (st.shut || []).map(() => 100), cov: (st.cov || []).map(() => 100) };
+    return st;
+  },
+
+  _opState0(o, alert) {
     const hs = this._covHs || this._hass.states;
     if (!o.c.length && o.fo) {
       const L = ((this._a && this._a.openings) || {})[o.fo];

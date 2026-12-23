@@ -1,5 +1,5 @@
 // ---- Night look and light pools (#74): pure CSS over the one plan image.
-const NIGHT_DEFAULT = { mode: "sun", start: "20:00", end: "07:00", strength: 70, style: "moon", overlays: ["live", "lights"], dim_quiet: true, shutters: true, warm_dusk: false };
+const NIGHT_DEFAULT = { mode: "sun", start: "20:00", end: "07:00", strength: 70, style: "moon", overlays: ["live", "lights"], dim_quiet: true, shutters: true, warm_dusk: false, daylight: true };
 
 /** 0 = day … 1 = night for fixed times, with a 30 minute fade around each time. */
 function timesFactor(start, end, now) {
@@ -184,12 +184,13 @@ function wallSight(wl, cx, cy, ell, pass = null) {
   const M = wallMask(wl);
   if (!M || !ell || !ell.length) return null;
   const { w, h, m } = M, sx = 100 / w, sy = 100 / h;
-  const R = Math.min(w, Math.max(...ell.map((e) => (Math.hypot(e.x - cx, (e.y - cy) * (h / w)) + e.rx) / sx)) * 1.15 + 2);
+  // L16 (John 20 Dec 22:17): as far as the night's glow reaches (1.6 × its size), so it fades out before its edge
+  const R = Math.min(w, Math.max(...ell.map((e) => (Math.hypot(e.x - cx, (e.y - cy) * (h / w)) + e.rx) / sx)) * 1.7 + 2);
   let x0 = Math.min(w - 1, Math.max(0, cx / sx)), y0 = Math.min(h - 1, Math.max(0, cy / sy));
   const ck = `${wl.d.length}:${wl.d.slice(0, 24)}:${x0.toFixed(1)}:${y0.toFixed(1)}:${Math.round(R)}:${pass ? pass.key : ""}`;
   // LI-1 (John 12 Dec 03:41-03:44): light passes a glass door, a window or an open door (pass.ops, plan %), only into a
   // room defined on the other side (pass.rooms: shapes in plan %), and stays inside that room; no room there: it stops
-  const grid = (L) => (L || []).map((o) => ({ ax: o.x1 / sx, ay: o.y1 / sy, bx: o.x2 / sx, by: o.y2 / sy, t: Math.max(1.5, ((o.t || 1.2) / 100) * w * 0.75) }));
+  const grid = (L) => (L || []).map((o) => ({ ax: o.x1 / sx, ay: o.y1 / sy, bx: o.x2 / sx, by: o.y2 / sy, t: ((o.t || 1.2) / 100) * w * 1.25 + 1.5 })); // across the whole wall (John 21 Dec 09:29)
   const ops = pass ? grid(pass.ops) : [], blk = pass ? grid(pass.block) : [];
   const near = (L, x, y) => L.some((o) => { const dx = o.bx - o.ax, dy = o.by - o.ay, L2 = dx * dx + dy * dy || 1, u = ((x - o.ax) * dx + (y - o.ay) * dy) / L2; if (u < -0.02 || u > 1.02) return false; return Math.hypot(x - (o.ax + u * dx), y - (o.ay + u * dy)) <= o.t; });
   const inOp = (x, y) => ops.some((o) => { const dx = o.bx - o.ax, dy = o.by - o.ay, L2 = dx * dx + dy * dy || 1, u = ((x - o.ax) * dx + (y - o.ay) * dy) / L2; if (u < -0.02 || u > 1.02) return false; return Math.hypot(x - (o.ax + u * dx), y - (o.ay + u * dy)) <= o.t; });
@@ -259,56 +260,12 @@ function poolSvg(pools, mode) {
   return `url('data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}')`;
 }
 
-/** F-7 (John 13 Dec 19:40): the night as a light map, multiplied over the plan. The room is dark (amb: the night's
+/** F-7 (John 13 Dec 19:40), now drawn by LC-1's lamp painter: the night as a light map, multiplied over the plan. The room is dark (amb: the night's
  *  colour, how dark the night gets) and every lamp adds its light (screen), bright at its centre with a soft long tail,
  *  cut by the walls (p.reach) or its room's shapes like the glow, so two lamps add up where they meet. Multiplying keeps
  *  the picture's own colours and textures in the dark: no film over the plan. */
 const LM_T = [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 const lmFall = (t) => ((1 - t * t) ** 2) / (1 + (1.8 * t) ** 2);
-function lightMapSvg(pools, amb) {
-  let defs = "";
-  let body = "";
-  pools.forEach((p, i) => {
-    const polys = !p.reach && p.shapes && p.shapes.length ? p.shapes : null;
-    if (polys) defs += `<clipPath id="c${i}">${polys.map((sh) => `<polygon points="${sh.map((q) => `${q[0]},${q[1]}`).join(" ")}"/>`).join("")}</clipPath>`;
-    if (p.reach) { const sd = 0.35, r = p.ratio || 1.6; defs += `<filter id="f${i}" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="${sd} ${(sd * r).toFixed(2)}"/></filter><mask id="s${i}" maskUnits="userSpaceOnUse" x="-5" y="-5" width="110" height="110"><path d="${p.reach}" fill="#fff" filter="url(#f${i})"/></mask>`; }
-    // a lamp brings the floor back to its own colours, slightly warm (or its colour): the light's colour half way to white
-    const lc = String(p.rgb).split(",").map((v) => Math.round(255 - (255 - Number(v)) * 0.45)).join(",");
-    defs += `<radialGradient id="g${i}">${LM_T.map((t) => `<stop offset="${t}" stop-color="rgb(${lc})" stop-opacity="${Math.min(1, 1.6 * p.b * lmFall(t)).toFixed(3)}"/>`).join("")}</radialGradient>`;
-    // the tail reaches past the shape's own size (1.6x), so neighbouring lamps meet and add up
-    const ells = p.ell.map((e) => `<ellipse cx="${e.x.toFixed(2)}" cy="${e.y.toFixed(2)}" rx="${(e.rx * 1.6).toFixed(2)}" ry="${(e.ry * 1.6).toFixed(2)}" fill="url(#g${i})"/>`).join("");
-    const cut = polys ? ` clip-path="url(#c${i})"` : p.reach ? ` mask="url(#s${i})"` : "";
-    body += `<g${cut} style="mix-blend-mode:screen">${ells}</g>`;
-  });
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs>${defs}</defs><g style="isolation:isolate"><rect x="-1" y="-1" width="102" height="102" fill="rgb(${amb.join(",")})"/>${body}</g></svg>`;
-  return `url('data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}')`;
-}
-
-/** F-5 (John 13 Dec 19:06): the night covers the floor, never the walls. The plan's walls (as the light reads them) as
- *  a CSS mask: everywhere shown, the walls left out. One picture per wall map, kept. */
-const _wallHoles = new Map();
-function wallHoleUrl(wl, only) {
-  // only: the walls themselves instead of holes at the walls (John 15 Dec: the walls get half the night)
-  const M = wallMask(wl);
-  if (!M || typeof document === "undefined") return "";
-  const key = only ? "w|" + wl.d : wl.d;
-  let u = _wallHoles.get(key);
-  if (u !== undefined) return u;
-  try {
-    const cv = document.createElement("canvas");
-    cv.width = M.w;
-    cv.height = M.h;
-    const ctx = cv.getContext("2d");
-    const img = ctx.createImageData(M.w, M.h);
-    for (let i = 0; i < M.m.length; i++) { img.data[i * 4 + 3] = (M.m[i] ? 1 : 0) === (only ? 1 : 0) ? 255 : 0; }
-    ctx.putImageData(img, 0, 0);
-    u = `url('${cv.toDataURL("image/png")}')`;
-  } catch (_e) { u = ""; }
-  if (_wallHoles.size > 12) _wallHoles.clear();
-  _wallHoles.set(key, u);
-  return u;
-}
-
 /** #119: white room shapes on transparent, as a CSS mask (single quotes: goes into style="…").
  *  0.9.1: a thin white stroke too, so rooms that meet on one line leave no hairline between them. */
 function shapesSvg(shapes) {
@@ -962,9 +919,12 @@ ha-card.dock-right { flex-direction: row; }
 .fr.crop { overflow:hidden; border-radius: 4px; }
 .box { position:relative; width: 100%; aspect-ratio: var(--ratio); }
 .night, .ntint, .nglow, .nglow2 { position:absolute; inset:0; pointer-events:none; }
-.lmap, .lmapw { position:absolute; inset:0; pointer-events:none; mix-blend-mode:multiply; background-size:100% 100%; -webkit-mask-size:100% 100%; mask-size:100% 100%; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; }
+.lcv { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; } .lcg { mix-blend-mode:multiply; } .lcs { mix-blend-mode:screen; } /* LC-1 */
+.lmap { position:absolute; inset:0; pointer-events:none; mix-blend-mode:multiply; }
 .obar { position:absolute; height:7px; padding:0; margin:0; border:0; border-radius:4px; transform-origin:0 50%; cursor:pointer; z-index:2; box-sizing:border-box; overflow:hidden; background:transparent; }
 .obar.door { background:#4fc3f7; box-shadow:0 0 8px rgba(79,195,247,.85); }
+/* SP-1: room names on top of the sun layer, like the markers (John 17 Dec 23:12) */
+.box .room:not(.olsel) { z-index:3; }
 .box svg.ops { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:2; }
 /* AG-1 (John 12 Dec 14:20): the red glow of an alert breathes slowly; still with reduced motion */
 .box svg.ops .opag { animation: dfAgBreath 2.4s ease-in-out infinite; }
@@ -1508,6 +1468,46 @@ canvas.heat { position:absolute; inset:0; width:100%; height:100%; pointer-event
 .heatleg .hop ha-icon { --mdc-icon-size:18px; }
 .heatleg .hop input { width:90px; accent-color: var(--dfc-accent); }
 .lcorner { position:absolute; z-index:5; }
+/* SP-1: the Sun path layer (gold #f4b43c, dark cards with white text, as in John's picture) */
+.sunp { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:2; }
+.sunp polyline { fill:none; stroke:#f4b43c; stroke-width:2.5px; vector-effect:non-scaling-stroke; stroke-dasharray:13 6 0.01 6; stroke-linecap:round; stroke-linejoin:round; filter: drop-shadow(0 0 1px rgba(0,0,0,.35)); }
+.sunh { position:absolute; transform:translate(-50%,-50%); pointer-events:none; z-index:2; display:flex; flex-direction:column; align-items:center; }
+.sunh i { width:9px; height:9px; border-radius:50%; background:#f4b43c; box-shadow:0 0 0 2px rgba(255,255,255,.9); }
+.sunh span { position:absolute; top:12px; white-space:nowrap; font-size:11px; font-weight:500; color:#fff; background:rgba(20,24,30,.72); padding:1px 6px; border-radius:7px; }
+.sunnow { position:absolute; width:40px; height:40px; transform:translate(-50%,-50%); pointer-events:none; z-index:3; }
+.sunnow svg { width:40px; height:40px; overflow:visible; filter: drop-shadow(0 0 8px rgba(255,190,60,.85)); }
+.sunnow line { stroke:#ffd66e; stroke-width:2.2; stroke-linecap:round; }
+.sunnow circle { fill:#ffc846; stroke:#fff0c8; stroke-width:1.5; }
+.sunchip { position:absolute; left:44px; top:50%; transform:translateY(-50%); display:flex; flex-direction:column; gap:1px; padding:5px 9px; border-radius:9px; background:rgba(20,24,30,.78); border:1px solid rgba(244,180,60,.85); color:#fff; font-size:11px; line-height:1.25; white-space:nowrap; }
+.sunchip b { color:#f4b43c; font-size:13px; }
+.sunnow.l .sunchip { left:auto; right:44px; }
+.sunbox { position:absolute; left: calc(8px + var(--dfc-fl-l, 0px)); bottom: calc(8px + var(--dfc-fl-b, 0px)); z-index:5; display:flex; align-items:center; gap:12px; padding:6px 12px; border-radius:12px; background:rgba(20,24,30,.8); color:#fff; pointer-events:none; }
+.sunbox .sunit { display:flex; align-items:center; gap:6px; }
+.sunbox .sunit ha-icon { --mdc-icon-size:20px; color:#f4b43c; }
+.sunbox .sunit div { display:flex; flex-direction:column; line-height:1.15; }
+.sunbox .sunit span { font-size:10px; opacity:.75; }
+.sunbox .sunit b { font-size:12px; font-weight:500; white-space:nowrap; }
+.suncmp { position:absolute; right: calc(14px + var(--dfc-fl-r, 0px)); bottom: calc(14px + var(--dfc-fl-b, 0px)); z-index:5; width:46px; height:46px; border-radius:50%; background:rgba(20,24,30,.7); border:1.5px solid rgba(255,255,255,.8); pointer-events:none; }
+.suncmp svg { width:100%; height:100%; }
+/* SM-1: the moon (silver-blue, John's picture) */
+.moonp polyline { stroke:#a9c1e8; stroke-dasharray:10 7; }
+.sunh.moon i { background:#a9c1e8; }
+.moonnow svg, .mph svg { width:26px; height:26px; overflow:visible; filter: drop-shadow(0 0 7px rgba(170,200,255,.75)); }
+.moonnow { width:26px; height:26px; }
+.moonnow.wait { opacity:.45; }
+.moonnow .sunchip { left:34px; border-color: rgba(169,193,232,.85); } .moonnow.l .sunchip { left:auto; right:34px; }
+.moonnow .sunchip b { color:#a9c1e8; }
+svg circle.md { fill:#263040; stroke:none; } svg .ml { fill:#e8eefa; stroke:none; } svg circle.mo { fill:none; stroke:#dce4f5; stroke-width:1.2; }
+.moonbox .sunit ha-icon { color:#a9c1e8; }
+.mph svg { width:20px; height:20px; filter:none; display:block; }
+/* zoomed in, the sun layer has no purpose (John 17 Dec 23:04): it hides, the daylight in the rooms stays */
+.fr.zd .sunp, .fr.zd .sunh, .fr.zd .sunnow, ha-card:has(.fr.zd) .sunbox, ha-card:has(.fr.zd) .suncmp { display:none; }
+/* option B: in a corner group (Layers, the floor picker) they sit just above it, at their own side */
+.lcorner .sunbox { position:static; } .lcorner .suncmp, .fcorner .suncmp { position:relative; right:auto; bottom:auto; }
+.lcorner .sunbox { align-self:flex-start; } .lcorner .suncmp, .fcorner .suncmp { align-self:flex-end; margin-right:6px; }
+.fcorner:has(.suncmp) { display:flex; flex-direction:column-reverse; align-items:flex-end; gap:8px; }
+.suncmp polygon:first-child { fill:#fff; } .suncmp polygon:last-child { fill:#c8cdd7; }
+.suncmp span { position:absolute; left:50%; top:50%; font-size:12px; font-weight:700; line-height:1; color:#fff; text-shadow:0 0 3px rgba(20,24,30,.9); }
 .lcorner.top-right { top:8px; right:8px; } .lcorner.top-left { top:8px; left:8px; }
 .lcorner.bottom-right { bottom:8px; right:8px; } .lcorner.bottom-left { bottom:8px; left:8px; }
 .lcorner button.layers { width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; padding:0; cursor:pointer; border:1px solid var(--dfc-chipborder, rgba(0,0,0,.12)); background: var(--dfc-chipbg, rgba(255,255,255,.85)); color: var(--dfc-chipfg, var(--primary-text-color)); box-shadow:0 2px 8px rgba(0,0,0,.18); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }

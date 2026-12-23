@@ -1178,9 +1178,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         else if (go === "settings") s.dialog = { type: "settings" };
         else if (go === "approx") {
           this._setTool("place");
-          s.status = ["approx"];
-          s.viewBy[this.s.planId] = s.status;
           s.toolsOpen = true;
+          this._exShowOnly(["approx"], {}); // exactly the approximate ones
         }
         this._render();
         break;
@@ -1815,20 +1814,14 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         break;
       case "skipview":
         // 0.15 #5: a group's skipped count opens the Skipped view for that group (rooms) / all of it.
-        s.status = ["skipped", "hiddenroom"];
-        s.viewBy[s.planId] = s.status;
-        s.roomOnly = s.groupBy === "room" && id && !id.startsWith("__") ? id : null;
-        this._render();
+        this._exShowOnly(["skipped", "hiddenroom"], { roomOnly: s.groupBy === "room" && id && !id.startsWith("__") ? id : null }); // exactly the count
         break;
       case "newx":
         s.newOnly = false;
         this._render();
         break;
       case "showgone": // GN-1: they are on the plan, so the list shows the Placed view (To place would hide them)
-        s.status = ["placed", "approx"];
-        s.viewBy[s.planId] = s.status;
-        Object.assign(s, { goneOnly: true, pop: null, roomOnly: null });
-        this._render();
+        this._exShowOnly(["placed", "approx"], { goneOnly: true });
         break;
       case "gonex":
         s.goneOnly = false;
@@ -1851,9 +1844,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
         s.allFloors = false;
         this._render();
         break;
-      case "shownew":
-        Object.assign(s, { newOnly: true, pop: null });
-        this._render();
+      case "shownew": // new devices can be placed or not: the All view
+        this._exShowOnly([], { newOnly: true });
         break;
       case "group": {
         const key = el.dataset.key;

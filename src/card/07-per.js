@@ -237,6 +237,9 @@ Object.assign(DeviceFloorplanCard.prototype, {
         else if (hideOff) return [];
       }
       if (hideOff && !spec.on) return [];
+      // F-25 (John 15 Dec 23:49): off and set to Faint (the marker's own setting, else the card's Live one) is drawn
+      // faint, as the Lights overlay draws an off light; Shown stays a full marker
+      if (!q && !spec.on && (this._per(item, ov).off || (added ? "shown" : opts.show_off)) === "faint") spec.dim = true;
       return one(spec);
     }
     if (ov === "lights") {

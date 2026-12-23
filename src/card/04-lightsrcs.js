@@ -188,22 +188,47 @@ Object.assign(DeviceFloorplanCard.prototype, {
    *  garage door while open (its sensors, as the card draws it); with the rooms' shapes, so it only goes into a room
    *  defined on the other side. A closed solid door, gate or garage door stops it, also where the picture draws its
    *  doorway open. Null when there is none (the light stops at the picture's walls, as before). */
-  _lightPass(a) {
-    const pass = [], block = [], lb = a.light_bounds === "both" ? "both" : "auto";
+  /** L12 (John 19 Dec 23:48): every opening DF knows, as one list for every kind of light: the ones set up (drawn,
+   *  with their state), the windows and glass doors set up without a device (light_ops) and the ones found in the
+   *  picture that were not set up (found_ops). Each with what the light does there (L13, DW8, DW10, DW13): pass (lets
+   *  light through) and, to the outside, out (its side, as dr.out) and T (how much daylight its shutters and curtains
+   *  let in). Worked out once per change of the plan or of an opening's state. */
+  _lightOps(a) {
+    const list = [], avg = (v, n2) => (n2 > 1 ? (v[0] + v[1]) / 2 : v[0]) / 100;
     for (const o of this._opList(a)) {
-      // a passage is open floor in the picture; with room shapes as boundaries it is the way into the next room
-      if (o.k === "passage") { pass.push(o); continue; }
-      const st = this._opState(o, null), open = (st.open || []).some(Boolean);
-      if (o.k === "window" || (o.k === "door" && o.mt === "glass") || open) pass.push(o);
-      else if (!st.unk) block.push(o); // a closed solid door, gate or garage door: its doorway stops the light
+      const dr = o.dr || {}, st = this._opState(o, null), glass = o.k === "window" || (o.k === "door" && o.mt === "glass");
+      // a passage, glass, an open door; with no live state (no sensor, or it is unavailable) the state set in the
+      // Editor: Closed stops the light at a solid door, Open and Unknown let it through
+      const live = !st.plain && !st.unk, open = (st.open || []).some(Boolean);
+      const pass = o.k === "passage" || glass || (live ? open : st.ns !== "closed");
+      const out = dr.outer && o.k !== "passage" ? Number(dr.out) || 0 : 0;
+      const T = (o.sh ? avg(st.shut, o.sh.n === 2 ? 2 : 1) : 1) * (o.cv ? 0.25 + 0.75 * avg(st.cov, o.cv.n === 2 ? 2 : 1) : 1);
+      list.push({ o, st, x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, t: Number(dr.wt) || 1.2, k: o.k, pass, out, T, sig: `${o.id}:${pass ? 1 : 0}:${JSON.stringify([st.open, st.shut, st.cov])}` });
     }
-    // the windows and glass doors set up without a device (not drawn) let light through too
-    const extra = Array.isArray(a.light_ops) ? a.light_ops : [];
-    if (!pass.length && !block.length && !extra.length) return null;
+    const pseudo = (k, x1, y1, x2, y2, out, t, id) => {
+      const o = { id, k, x1, y1, x2, y2, c: [], dr: { outer: out ? 1 : 0, out, wt: t } };
+      return { o, st: opLiveState(o, {}, {}, null), x1, y1, x2, y2, t: Number(t) || 1.2, k, pass: true, out, T: 1, sig: id };
+    };
+    // the windows and glass doors set up without a device: always let light in (LI-1)
+    (Array.isArray(a.light_ops) ? a.light_ops : []).forEach((q, i) => list.push(pseudo(q.k || "window", q.x1, q.y1, q.x2, q.y2, Number(q.out) || 0, q.t, `l${i}`)));
+    // the openings found in the picture, not set up: no door confirmed, so every kind of light passes (L13); sun beams
+    // and moonlight only through the found windows (a found door's outside may be a stairwell, not the sky)
+    (Array.isArray(a.found_ops) ? a.found_ops : []).forEach((q, i) => {
+      if (Array.isArray(q) && q.length >= 5) list.push(pseudo(q[0], +q[1], +q[2], +q[3], +q[4], Number(q[5]) || 0, q[6], `f${i}`));
+    });
+    return list;
+  },
+
+  _lightPass(a) {
+    const lb = a.light_bounds === "both" ? "both" : "auto", all = this._lightOps(a);
+    if (!all.length) return null;
     const rooms = Object.values(a.areas || {}).map((x) => x.shape).filter((P) => Array.isArray(P) && P.length >= 3);
-    const seg = (o) => ({ x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, t: Number((o.dr || {}).wt) || 1.2 });
-    const key = `${lb}|${pass.map((o) => o.id).join(",")}|${block.map((o) => o.id).join(",")}|${extra.length}`;
-    const ops = rooms.length ? [...pass.map(seg), ...extra.map((o) => ({ x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, t: Number(o.t) || 1.2 }))] : [];
+    const seg = (q) => ({ x1: q.x1, y1: q.y1, x2: q.x2, y2: q.y2, t: q.t });
+    const pass = all.filter((q) => q.pass), block = all.filter((q) => !q.pass);
+    const key = `${lb}|${all.map((q) => q.sig).join(",")}`;
+    // the openings that let the light through open the walls there (with room shapes as boundaries, the way into the
+    // next room); a closed solid door stops it, also where the picture draws the doorway open
+    const ops = rooms.length ? pass.map(seg) : [];
     if (!this._lpC || this._lpC.key !== key || this._lpC.a !== a) this._lpC = { key, a, v: { key, rooms, ops, block: block.map(seg) } };
     return this._lpC.v;
   },
@@ -593,14 +618,20 @@ Object.assign(DeviceFloorplanCard.prototype, {
       if (!st || !openKind(eid, st)) return;
       out.push({ id, eid, st, kind: openKind(eid, st), as: guessOpenAs(eid, hass, d.name, d.as), x: d.x, y: d.y, area_id: d.area_id, opening: d.opening });
     };
+    // 0.15.6: an appliance's door is part of the appliance, never an opening of the house: a device that is an
+    // appliance, or one grouped with an appliance (the group's category, or a member that is one: a dishwasher
+    // grouped with its door sensor, John 21 Dec 09:11)
+    const devs = Object.values(a.devices || {}), bonds = a.bonds || {};
+    const applB = new Set(Object.keys(bonds).filter((k) => bonds[k].category === "appliances" || bonds[k].appliance || devs.some((x) => x.bond === k && (x.category === "appliances" || x.appliance))));
+    const appl = (d) => d.category === "appliances" || !!d.appliance || (d.bond && applB.has(d.bond));
     for (const [id, d] of Object.entries(a.devices || {})) {
       if (d.category === "moving") continue; // 0.12.3: a car's doors are no openings of the house
-      if (d.bond && ((a.bonds || {})[d.bond] || {}).category === "appliances") continue; // 0.15.6: an appliance's door (dryer bond) is part of it
+      if (appl(d)) continue;
       const ents = d.entities || [];
       const eid = ents.find((e) => domainOf(e) === "cover" && hass.states[e]) || ents.find((e) => openKind(e, hass.states[e]) === "contact");
       if (eid) add(id, d, eid);
     }
-    for (const [eid, d] of Object.entries(a.entities || {})) add(`entity:${eid}`, d, eid);
+    for (const [eid, d] of Object.entries(a.entities || {})) if (!appl(d)) add(`entity:${eid}`, d, eid);
     // 0.7.2: one bar per opening. A sensor without its own bar shares the bar of another one on the
     // same spot (a twin, a few pixels beside it), or of the one it was set "Next to".
     const own = (o) => o.opening && o.opening.x1 != null;
@@ -677,7 +708,7 @@ Object.assign(DeviceFloorplanCard.prototype, {
       // Twins sit beside the bar: 7 px bar + 4 px gap per step.
       const geo = `left:${x1}%;top:${y1}%;width:${len.toFixed(3)}%;transform:translateY(-50%) rotate(${ang.toFixed(2)}deg)${o.side ? ` translateY(${o.side * 11}px)` : ""}`;
       const label = `${entName(this._hass, o.eid)}: ${this._hass.formatEntityState ? this._hass.formatEntityState(o.st) : o.st.state}`;
-      const bar = (cls, inner = "", title = label) => `<button class="obar ${cls}" data-bar="${cesc(o.eid)}" aria-label="${cesc(title)}" title="${cesc(title)}" style="${geo}">${inner}</button>`;
+      const bar = (cls, inner = "", title = label) => `<button class="obar ${cls}" data-bar="${cesc(o.eid)}" aria-label="${cesc(title)}" style="${geo}">${inner}</button>`;
       if (o.as !== "shutter") {
         if (f == null || f === 0) continue;
         html += bar("door");
@@ -808,157 +839,10 @@ Object.assign(DeviceFloorplanCard.prototype, {
     return body ? `<svg class="pulse" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs>${body}</svg>` : "";
   },
 
-  /** 0.7.2: daylight per room, spreading through the home.
-   *  Sources: a window lets light in whatever its state; a shutter by how far it's open; doors don't count.
-   *  A room with sources is mostly its own light; an inner room (no sources) takes the average of the
-   *  rooms its shape touches or overlaps (gap = wall: no light). Overlap (open plan) links stronger. */
-  _daylight(a) {
-    const areas = a.areas || {};
-    const ids = Object.keys(areas).filter((k) => Array.isArray(areas[k].shape) && areas[k].shape.length >= 3);
-    if (!ids.length) return null;
-    const src = {};
-    let anyShutter = false;
-    for (const o of this._openSpots(a)) {
-      if (o.as === "door" || o.hidden) continue;
-      let aid = o.area_id && ids.includes(o.area_id) ? o.area_id : null;
-      if (!aid) aid = ids.find((k) => inPoly(o.x, o.y, areas[k].shape)) || null;
-      if (!aid && o.geo) aid = ids.find((k) => inPoly((o.geo.x1 + o.geo.x2) / 2, (o.geo.y1 + o.geo.y2) / 2, areas[k].shape)) || null;
-      if (!aid) continue;
-      let v;
-      if (o.as === "window") v = 1;
-      else {
-        v = this._openFrac(o);
-        if (v == null) continue;
-        anyShutter = true;
-      }
-      (src[aid] = src[aid] || []).push(v);
-    }
-    if (!anyShutter) return null;
-    // Links: open floor 1, a door 0.5 (0.15.9: roomLinks, from the shapes as before or from the picture's reading).
-    const links = {};
-    const RL = roomLinks(a);
-    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
-      const w = RL.w(ids[i], ids[j]);
-      if (!w) continue;
-      (links[ids[i]] = links[ids[i]] || []).push([ids[j], w]);
-      (links[ids[j]] = links[ids[j]] || []).push([ids[i], w]);
-    }
-    const own = {};
-    for (const k of ids) if (src[k]) own[k] = 1 - src[k].reduce((t, v) => t + v, 0) / src[k].length;
-    let d = {};
-    for (const k of ids) d[k] = own[k] ?? 0;
-    for (let it = 0; it < 16; it++) {
-      const nd = {};
-      for (const k of ids) {
-        const nb = links[k] || [];
-        const sw = nb.reduce((t, [, w]) => t + w, 0);
-        const sv = nb.reduce((t, [j, w]) => t + w * d[j], 0);
-        if (src[k]) {
-          const S = src[k].length; // its own windows count most
-          nd[k] = (S * own[k] + 0.6 * sv) / (S + 0.6 * sw);
-        } else nd[k] = sw ? sv / sw : 0;
-      }
-      d = nd;
-    }
-    return { ids, d };
-  },
-
-  /** #117 / 0.7.2: one shading layer by day; each spot gets one value (no doubling where shapes overlap),
-   *  soft between rooms that touch, crisp at walls and outside. */
-  _shadeHtml(a, n, ns) {
-    if (n.shutters === false || !(n.overlays || []).includes(this._overlay)) return "";
-    const day = 1 - (ns.f || 0);
-    if (day <= 0.05) return "";
-    const res = this._daylight(a);
-    if (!res) return "";
-    const areas = a.areas || {};
-    const ratio = a.image_width && a.image_height ? a.image_width / a.image_height : 1.6;
-    const pts = (sh) => sh.map((q) => `${q[0]},${q[1]}`).join(" ");
-    const MAX = 0.55; // fully dark room ≈ half dark, never black
-    const order = [...res.ids].sort((x, y) => res.d[x] - res.d[y]); // darker last: overlaps take the darker
-    let paint = "";
-    let any = false;
-    for (const k of order) {
-      const alpha = Math.max(0, Math.min(1, res.d[k])) * MAX * day;
-      if (alpha >= 0.03) any = true;
-      const L = Math.round(255 * alpha);
-      // 0.9.1: a thin stroke in the same colour closes the hairline where two glued rooms meet.
-      paint += `<polygon points="${pts(areas[k].shape)}" fill="rgb(${L},${L},${L})" stroke="rgb(${L},${L},${L})" stroke-width=".3" stroke-linejoin="round"/>`;
-    }
-    if (!any) return "";
-    let clip = res.ids.map((k) => `<polygon points="${pts(areas[k].shape)}"/>`).join("");
-    // 0.15.9: the joint between two connected rooms is shaded with them (the darker of the two, as where shapes overlap)
-    for (const [i, j, js] of roomLinks(a).all()) {
-      if (!(i in res.d) || !(j in res.d)) continue;
-      const Lj = Math.round(255 * Math.max(0, Math.min(1, Math.max(res.d[i], res.d[j]))) * MAX * day);
-      for (const P of js) { paint += `<polygon points="${pts(P)}" fill="rgb(${Lj},${Lj},${Lj})"/>`; clip += `<polygon points="${pts(P)}"/>`; }
-    }
-    const r = 1.4;
-    const b = 1.6;
-    return `<svg class="shade" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs>
-<filter id="shf" x="-10%" y="-10%" width="120%" height="120%"><feMorphology operator="dilate" radius="${r} ${(r * ratio).toFixed(2)}"/><feGaussianBlur stdDeviation="${b} ${(b * ratio).toFixed(2)}"/></filter>
-<clipPath id="shc">${clip}</clipPath>
-<mask id="shm" maskUnits="userSpaceOnUse" x="-5" y="-5" width="110" height="110"><rect x="-5" y="-5" width="110" height="110" fill="#000"/><g filter="url(#shf)">${paint}</g></mask></defs>
-<rect x="0" y="0" width="100" height="100" fill="rgb(12,18,34)" mask="url(#shm)" clip-path="url(#shc)"/></svg>`;
-  },
-
   /** F-7: how dark the night gets, in %: this browser's Night slider (Layers), else the card's setting. */
   _nightPct() {
     const v = Number(((this._lay || {})._all || {}).night);
     const d = Number(this._night().strength ?? 70);
     return Math.max(0, Math.min(100, Number.isFinite(v) && v > 0 ? v : Number.isFinite(d) ? d : 70));
-  },
-
-  _nightHtml(a) {
-    const n = this._night();
-    const ns = this._ns || { f: 0 };
-    const ov = this._overlay;
-    const on = ns.f > 0 && (n.overlays || []).includes(ov);
-    const pools = ov === "lights" || on || this._glowOnly(ov) ? this._pools(a) : [];
-    const shade = this._shadeHtml(a, n, ns);
-    if (!on && !pools.length) return shade;
-    let html = shade;
-    if (on) {
-      // F-7 (John 13 Dec 19:40): the night is one light map multiplied over the plan (no film, no haze): the room as dark
-      // as "How dark the night gets" (or the viewer's Night slider), each lamp lighting what is under it.
-      const k = (ns.f * this._nightPct()) / 100;
-      // Moonlight: a deep blue night; Dim: darker, neutral. John 15 Dec: as soft as 0.16.0's night (it was much darker),
-      // at 70 % a white floor keeps about two fifths of its light.
-      const [nc, na] = n.style === "dim" ? [[40, 40, 40], 0.97] : [[22, 28, 52], 0.85];
-      let amb = nc.map((c) => 1 - Math.min(0.97, na * k) * (1 - c / 255));
-      if (ns.tint) { const t = 0.2 * Math.sin(Math.PI * ns.f), tc = ns.tint === "dusk" ? [255, 140, 60] : [120, 160, 255]; amb = amb.map((v, j) => v * (1 - t * (1 - tc[j] / 255))); }
-      amb = amb.map((v) => Math.round(255 * Math.max(0, Math.min(1, v))));
-      // #119: with room shapes, only the inside of the home darkens; walls and outside keep their colour.
-      // Only when every room on the plan has a shape (else the unshaped rooms would stay bright).
-      const rooms = Object.values(a.areas || {}).filter((x) => x.x != null || x.shape);
-      // 0.15.9: with the joints between connected rooms (the opening through the wall at a door)
-      const shapes = rooms.every((x) => Array.isArray(x.shape) && x.shape.length >= 3) ? rooms.map((x) => x.shape).concat(roomLinks(a).all().flatMap((x) => x[2]), this._opsNightShapes(a)) : []; // NL-1: the door boxes too
-      const sm = shapes.length ? shapesSvg(shapes) : "";
-      // F-5: never the walls
-      // 0.16.1: the night shows the walls where the picture has them (look), the light stops at the clean walls
-      const LWs = this._lightWalls(a), nw = LWs.look || LWs.night;
-      const wh = nw ? wallHoleUrl(nw) : "";
-      // John 15 Dec: what the picture leaves see-through (outside the house, a courtyard) stays as it is: the night
-      // only falls where the picture has something (its own transparency is the mask; an opaque picture changes nothing)
-      const pic = typeof this._img === "string" && this._img ? `url('${cesc(this._img)}')` : "";
-      const layers = [sm, wh, pic].filter(Boolean);
-      const both = layers.length > 1 ? "-webkit-mask-composite:source-in;mask-composite:intersect;" : ""; // one value: it repeats for every layer
-      const mask = layers.length ? `-webkit-mask-image:${layers.join(",")};mask-image:${layers.join(",")};${both}` : "";
-      html += `<div class="lmap" style="background-image:${lightMapSvg(pools, amb)};${mask}"></div>`;
-      // John 15 Dec: the walls get half the night, so they sit in it instead of glowing (lamps don't light them)
-      const wo = nw ? wallHoleUrl(nw, true) : "";
-      if (wo) {
-        const wl = [wo, pic].filter(Boolean), half = amb.map((v) => Math.round(255 - (255 - v) / 2));
-        const wm = `-webkit-mask-image:${wl.join(",")};mask-image:${wl.join(",")};${wl.length > 1 ? "-webkit-mask-composite:source-in;mask-composite:intersect;" : ""}`;
-        html += `<div class="lmapw" style="background-color:rgb(${half.join(",")});${wm}"></div>`;
-      }
-      return html;
-    }
-    if (pools.length) {
-      // By day, light pools tint the floor (multiply) so they stay visible on a bright plan.
-      const g = poolSvg(pools, "glow");
-      html += `<div class="nglow day" style="background-image:${g};background-size:100% 100%"></div><div class="nglow2" style="background-image:${g};background-size:100% 100%;opacity:.35"></div>`;
-    }
-    return html;
   },
 });

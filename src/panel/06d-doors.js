@@ -353,6 +353,27 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return dr ? all.map((o) => (o.id === dr.op ? { ...o, ...dr.o, id: o.id, found: o.found } : o)) : all;
   },
 
+  /** L12 (John 19 Dec 23:48): the openings DF found in the picture that are not set up (the suggestions of this
+   *  step, less the ones the user turned down), for the light on the cards: [kind, x1, y1, x2, y2, outside side,
+   *  wall thickness % of the width]. The outside side as the openings set up have it (dr.out); 0 inside the house.
+   *  null while the picture isn't read (the last ones kept stay). */
+  _dwFoundOps() {
+    if (!this.work || !this._rdRead()) return null;
+    const r = this._rdRead(), shaped = this._dwShaped().length > 0, t = r.t ? +((r.t / r.W) * 100).toFixed(3) : 0;
+    try {
+      return this._dwAll().filter((o) => /^f/.test(String(o.id)) && !(o.id in this._dwStore()) && o.src === "read" && ["door", "window", "passage"].includes(o.k)).slice(0, 300).map((o) => {
+        // to the outside: a window on the outer line, or a door whose other side is outside the house's walls or an
+        // outdoor room (a balcony); a doorway onto a stairwell inside the building is not (no daylight comes from it)
+        const od = this._dwOutdoor(), sky = o.k === "window" || this._dwOutSide(o) !== 0 || [o.a, o.b].some((k) => k && od.has(k));
+        const outer = o.k !== "passage" && sky && (shaped ? this._dwOuter(o) : this._dwOutSide(o) !== 0);
+        const out = outer ? this._dwSideOf(o, "out") || -(this._dwSideOf(o, o.a) || 1) : 0;
+        return [o.k, ...["x1", "y1", "x2", "y2"].map((c) => +Number(o[c]).toFixed(2)), out, t];
+      });
+    } catch (_e) {
+      return null;
+    }
+  },
+
   _dwGet(id) {
     if (!id) return null;
     return this._dwAll().find((o) => o.id === id) || null;

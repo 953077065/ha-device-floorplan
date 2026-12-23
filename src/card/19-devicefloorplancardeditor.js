@@ -47,6 +47,7 @@ class DeviceFloorplanCardEditor extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._dnPv) this._dnPreview(null); // DN-1: the preview's Day / Night ends with the editor
     if (this._onPvPick) window.removeEventListener("dfc-preview-pick", this._onPvPick);
     this._onPvPick = null;
     if (this._big) {
@@ -615,7 +616,7 @@ class DeviceFloorplanCardEditor extends HTMLElement {
           <div data-form="overlaysB"></div>`)}
         ${csec("mdi:texture-box", "Rooms", "How Room names look on the plan, and in which overlays they show by default.", `<div id="roomsg"></div>`)}
         ${csec("mdi:account-group-outline", "People", "Each person at the room pin of the room they are in. Room sensor: any entity whose state is a room (Bermuda, ESPresense, a template sensor…); sensor 2 is used when 1 is unknown or not a room on this plan.", `<div id="people"></div>`)}
-        ${csec("mdi:weather-night", "Day & night", "", `<p id="nightnote"></p><div id="night"></div>`)}
+        ${csec("mdi:weather-night", "Day & night", "", `<div id="night" class="dn"></div>`)}
         ${csec("mdi:tune-variant", "Look and tap behaviour", "", `<div data-form="look"></div><button class="lk" id="chipreset"><ha-icon icon="mdi:restore"></ha-icon>Reset Info chips</button><div data-form="tap"></div>`)}
         ${csec("mdi:border-outside", "Frame", "Space around the plan (+) or trimmed margin (−), % of the image: markers and Rooms never move.", `<div data-form="frame"></div>`)}
         </div></details>
@@ -803,7 +804,7 @@ class DeviceFloorplanCardEditor extends HTMLElement {
     box.appendChild(add);
     if (list.length) {
       box.appendChild(this._form(
-        [{ name: "people_in", selector: { select: { options: this._ovOptions().filter((o) => o.value !== "people"), multiple: true, mode: "list" } } }],
+        [{ name: "people_in", selector: { select: { options: this._ovOptions().filter((o) => o.value !== "people"), multiple: true, mode: "dropdown" } } }], // DN-1: chips, like every "which overlays"
         { people_in: this._peopleWhere() },
         { people_in: "Show people in these overlays" },
         (v) => {
@@ -814,40 +815,135 @@ class DeviceFloorplanCardEditor extends HTMLElement {
     }
   }
 
-  // ---- day & night (#74)
+  // ---- day & night (#74; DN-1, John 18 Dec 00:20-00:27: three groups, only what applies, a preview on the card)
+  /** True North of the card's plans (from their sensors), or null. */
+  _planNorth() {
+    const all = planSensors(this._hass);
+    for (const id of this._planIds()) {
+      const st = all.find((x) => x.attributes.plan_id === id), v = st && st.attributes.north;
+      if (v != null && Number.isFinite(Number(v))) return Number(v);
+    }
+    return null;
+  }
+
+  /** The preview's moment on the card (Day / Live / Night): HA's preview and the editor's large preview. */
+  _dnPreview(mode) {
+    this._dnPv = mode;
+    window.dispatchEvent(new CustomEvent("dfc-dn-preview", { detail: { mode } }));
+    if (this._big && this._big.card && this._big.card._dnPreviewSet) this._big.card._dnPreviewSet(mode);
+  }
+
   _renderNight() {
     const box = this.querySelector("#night");
     if (!box) return;
-    const sun = this._hass.states["sun.sun"];
-    const note = this.querySelector("#nightnote");
-    if (note) note.textContent = sun ? "The plan gets darker after sunset, gradually with the sun, and lights that are on glow where they are. Light shapes come from the Floorplan Editor." : "Add the Sun integration (Settings → Devices & services → Add integration → Sun) for a gradual day–night change; until then the fixed times are used.";
-    if (box._built) {
-      box._f.data = { ...NIGHT_DEFAULT, ...(this._config.night || {}) };
-      return;
+    const cur = () => ({ ...NIGHT_DEFAULT, ...(this._config.night || {}) });
+    const set = (patch) => {
+      const nv = { ...cur(), ...patch };
+      for (const k of Object.keys(nv)) if (nv[k] === undefined) delete nv[k];
+      this._config = this._prune({ ...this._config, night: nv });
+      this._emit();
+      sync();
+    };
+    const sw = (k, label, icon = "") => `<div class="dnrow" data-row="${k}">${icon ? `<ha-icon icon="${icon}"></ha-icon>` : ""}<span class="dnl">${label}</span><ha-switch data-sw="${k}"></ha-switch></div>`;
+    if (!box._built) {
+      box._built = true;
+      const weathers = Object.keys(this._hass.states).filter((e) => e.startsWith("weather.")).sort();
+      box.innerHTML = `
+        <p class="dnlead">Let your home follow the natural rhythm of day and night.</p>
+        <div class="dnpv" data-grp="on"><span>Preview</span><div class="dnseg">${["day", "live", "night"].map((m) => `<button type="button" data-pv="${m}">${{ day: "Day", live: "Live", night: "Night" }[m]}</button>`).join("")}</div></div>
+        <h6 data-grp="on">Appearance</h6>
+        <div class="dnrow" data-grp="on"><ha-icon icon="mdi:weather-sunset-down"></ha-icon><span class="dnl">Night begins</span><select class="dnsel" data-k="mode">${[["sun", "Follow the sun"], ["times", "Scheduled"], ["dark", "Match HA theme"], ["always", "Always night"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></div>
+        <div class="dntimes" data-row="times"><label>Night starts<input type="time" data-k="start"></label><label>Night ends<input type="time" data-k="end"></label></div>
+        <div class="dnrow" data-grp="on"><ha-icon icon="mdi:circle-half-full"></ha-icon><span class="dnl">Darkness</span><span class="dnv" data-v="strength"></span></div>
+        <input class="dnrange" data-grp="on" type="range" min="20" max="100" step="5" data-k="strength" aria-label="Darkness">
+        <div class="dnrow" data-grp="on"><span class="dnl">Night tone</span><div class="dnseg">${[["moon", "Cool blue"], ["dim", "Neutral"]].map(([v, l]) => `<button type="button" data-tone="${v}">${l}</button>`).join("")}</div></div>
+        <div data-grp="on">${sw("dim_quiet", "Dim inactive devices")}</div>
+        ${sw("warm_dusk", "Sunrise & sunset colours")}
+        <h6>Natural light</h6>
+        <div data-grp="on">${sw("daylight", "Sunlight & moonlight", "mdi:weather-night-partly-cloudy")}
+          <p class="dnhelp">Natural light enters through your windows, following the position of the sun and moon.</p>
+          <div class="dnnorth" data-row="nonorth"><ha-icon icon="mdi:compass-outline"></ha-icon><div><b>Set your home's orientation</b><span>DF uses True North to calculate where sunlight and moonlight enter your home.</span><a href="#" data-act="north">Set True North in Floorplan Editor</a></div></div>
+          <div class="dnrow" data-row="weather"><ha-icon icon="mdi:weather-partly-cloudy"></ha-icon><span class="dnl">Weather</span><select class="dnsel" data-k="weather"><option value="">Automatic</option>${weathers.map((e) => `<option value="${cesc(e)}">${cesc((this._hass.states[e].attributes || {}).friendly_name || e)}</option>`).join("")}</select></div></div>
+        ${sw("shutters", "Doors & windows", "mdi:window-open-variant")}
+        <p class="dnhelp">Daylight comes in through your doors and windows and fades into your rooms. Closed shutters and curtains keep it out.</p>
+        <div class="dnov" data-grp="on"></div>`;
+      // Apply to overlays: the chips and their add field, as everywhere in the editor
+      const ov = box.querySelector(".dnov");
+      ov._f = this._form([{ name: "overlays", selector: { select: { options: this._ovOptions(), multiple: true, mode: "dropdown" } } }], { overlays: cur().overlays }, { overlays: "Apply to overlays" }, (v) => set({ overlays: v.overlays || [] }));
+      ov.appendChild(ov._f);
+      box.addEventListener("change", (e) => {
+        const t = e.target, k = t.dataset && t.dataset.k;
+        if (k === "mode") set({ mode: t.value });
+        else if (k === "start" || k === "end") set({ [k]: String(t.value || "").slice(0, 5) || undefined });
+        else if (k === "weather") set({ weather: t.value || undefined });
+        else if (t.dataset && t.dataset.sw) set({ [t.dataset.sw]: !!t.checked });
+      });
+      box.addEventListener("input", (e) => {
+        if (e.target.dataset && e.target.dataset.k === "strength") {
+          // read now: once the event is over, its target is no longer the slider (Home Assistant's shadow roots)
+          const v = Math.max(20, Math.min(100, Number(e.target.value) || 70));
+          box.querySelector('[data-v="strength"]').textContent = `${v}%`;
+          clearTimeout(box._st);
+          box._st = setTimeout(() => set({ strength: v }), 150);
+        }
+      });
+      box.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-pv],[data-tone],[data-act]");
+        if (!b) return;
+        if (b.dataset.pv) { this._dnPreview(b.dataset.pv === "live" ? null : b.dataset.pv); sync(); }
+        else if (b.dataset.tone) set({ style: b.dataset.tone });
+        else if (b.dataset.act === "north") {
+          e.preventDefault();
+          window.open(`${PANEL_PATH}?north=${encodeURIComponent(this._planIds()[0] || "")}`, "_self");
+        }
+      });
+      // the main switch, next to the section's title: Day & night on or off (off: only Natural light → Doors & windows remains)
+      const h4 = box.closest("details") && box.closest("details").querySelector("summary h4");
+      if (h4 && !h4.querySelector("ha-switch")) {
+        const m = document.createElement("ha-switch");
+        m.className = "dnmain";
+        m.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const n = cur();
+          if (n.mode === "off") set({ mode: n.on_mode || "sun", on_mode: undefined });
+          else set({ mode: "off", on_mode: n.mode });
+        });
+        h4.insertBefore(m, h4.querySelector(".cv"));
+        box._main = m;
+      }
     }
-    box._built = true;
-    box._f = this._form(
-      [
-        { name: "mode", selector: { select: { options: [{ value: "sun", label: "Follow the sun (gradual)" }, { value: "times", label: "Fixed times" }, { value: "dark", label: "Follow Home Assistant's dark theme" }, { value: "always", label: "Always night" }, { value: "off", label: "Off" }], mode: "dropdown" } } },
-        { name: "start", selector: { time: {} } },
-        { name: "end", selector: { time: {} } },
-        { name: "overlays", selector: { select: { options: this._ovOptions(), multiple: true, mode: "list" } } },
-        { name: "strength", selector: { number: { min: 20, max: 100, step: 5, mode: "slider", unit_of_measurement: "%" } } },
-        { name: "style", selector: { select: { options: [{ value: "moon", label: "Moonlight (deep blue)" }, { value: "dim", label: "Dim (darker, neutral)" }], mode: "dropdown" } } },
-        { name: "dim_quiet", selector: { boolean: {} } },
-        { name: "shutters", selector: { boolean: {} } },
-        { name: "warm_dusk", selector: { boolean: {} } },
-      ],
-      { ...NIGHT_DEFAULT, ...(this._config.night || {}) },
-      { mode: "Day & night", start: "Night starts (fixed times, also used without the Sun)", end: "Night ends", overlays: "Use the night look in", strength: "How dark the night gets", style: "Style", dim_quiet: "Dim quiet markers at night (active ones stay bright)", shutters: "Closed shutters darken their room by day (rooms with a shape)", warm_dusk: "Warm dusk and dawn colours (follows the sun)" },
-      (v) => {
-        const nv = { ...v };
-        for (const k of ["start", "end"]) if (nv[k]) nv[k] = String(nv[k]).slice(0, 5);
-        this._config = this._prune({ ...this._config, night: nv });
-        this._emit();
-      },
-    );
-    box.appendChild(box._f);
+    const sync = () => {
+      const n = cur(), on = n.mode !== "off", north = this._planNorth() != null;
+      if (box._main) box._main.checked = on;
+      box.classList.toggle("off", !on);
+      for (const el of box.querySelectorAll("[data-grp=on]")) el.hidden = !on;
+      const row = (k, show) => { const el = box.querySelector(`[data-row="${k}"]`); if (el) el.hidden = !show; };
+      row("times", on && n.mode === "times");
+      row("warm_dusk", on && n.mode === "sun");
+      row("nonorth", on && !north);
+      row("weather", on && north && n.daylight !== false);
+      row("shutters", true);
+      const val = (k, v) => { const el = box.querySelector(`[data-k="${k}"]`); if (el && el !== document.activeElement && el.value !== String(v ?? "")) el.value = v ?? ""; };
+      val("mode", on ? n.mode : n.on_mode || "sun");
+      val("start", n.start);
+      val("end", n.end);
+      const str = Number.isFinite(Number(n.strength)) && n.strength !== null ? Number(n.strength) : NIGHT_DEFAULT.strength; // a broken value (0.16.3) reads as the default
+      val("strength", str);
+      val("weather", n.weather || "");
+      const sv = box.querySelector('[data-v="strength"]');
+      if (sv) sv.textContent = `${str}%`;
+      for (const b of box.querySelectorAll("[data-tone]")) b.classList.toggle("on", b.dataset.tone === (n.style || "moon"));
+      for (const b of box.querySelectorAll("[data-pv]")) b.classList.toggle("on", b.dataset.pv === (this._dnPv || "live"));
+      for (const s2 of box.querySelectorAll("[data-sw]")) {
+        const k = s2.dataset.sw;
+        s2.checked = k === "daylight" ? north && n.daylight !== false : n[k] !== false && !(k === "warm_dusk" && !n.warm_dusk);
+        s2.disabled = k === "daylight" && !north;
+      }
+      const ov = box.querySelector(".dnov");
+      if (ov && ov._f) ov._f.data = { overlays: n.overlays };
+    };
+    sync();
   }
 
   _form(schema, data, labels, onChange) {

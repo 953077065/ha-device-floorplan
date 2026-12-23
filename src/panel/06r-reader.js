@@ -26,11 +26,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     if (!this.work || this._rdT) return;
     // 0.15.9: a plan with room pins keeps its walls for the light, also when Shape was never pressed; so the
     // picture is read outside Mark rooms too while such a plan has no walls yet (once per picture).
-    const need = () => !!this.work && this._rdIds().length > 0 && !this._rdWallsOk();
+    // L12: also once while the plan has no found openings kept yet (plans from before 0.16.9)
+    const wneed = () => !!this.work && this._rdIds().length > 0 && !this._rdWallsOk();
+    const need = () => wneed() || (!!this.work && this._rdIds().length > 0 && !Array.isArray((this.work.reader || {}).ops));
     const walls = () => {
       if (this._dwOuterFix()) this._scheduleSave(); // OS-1: old bars on an outer wall get "Outside", once
-      if (need() && this._rd && this._rd.read && !this._rd.wallsTried) { this._rd.wallsTried = true; if (this._rdWalls()) this._scheduleSave(); }
+      if (wneed() && this._rd && this._rd.read && !this._rd.wallsTried) { this._rd.wallsTried = true; if (this._rdWalls()) this._scheduleSave(); }
       else if (this._rdWallsSync()) this._scheduleSave(); // kept walls made with older room shapes: cleaned with today's
+      // L12: the openings found in the picture are kept with the plan for the light (saved when they changed)
+      const fo = this._dwFoundOps(), R = this.work && this.work.reader;
+      if (fo && R && (!Array.isArray(R.ops) || JSON.stringify(fo) !== JSON.stringify(R.ops))) this._scheduleSave();
     };
     // 0.15.16 (D-29): also in Doors & windows, where a new opening looks for its gap in the walls
     // 0.16.1: also in Measure, where the home's outside size is shown from its walls (_houseBox)
@@ -280,8 +285,11 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     // the reading (also when changed by hand since)
     const from = (R.from || []).filter((k) => A[k] && sh[k]);
     const links = (R.links || []).filter((l) => A[l[0]] && A[l[1]] && sh[l[0]] && sh[l[1]] && (from.includes(l[0]) || from.includes(l[1]))), walls = R.walls ? { walls: R.walls } : {};
-    this.work.reader = { mid, read, none, unsure, from, links, ...walls, ...(R.sig ? { sig: R.sig } : {}) };
-    return { mid, read, none, unsure, from, links, ...walls };
+    // L12 (John 19 Dec 23:48): the openings found in the picture that the user did not set up, kept for the light on
+    // the cards; found again while the picture is read, else the last ones kept
+    const fo = this._dwFoundOps(), ops = fo ? { ops: fo } : Array.isArray(R.ops) ? { ops: R.ops } : {};
+    this.work.reader = { mid, read, none, unsure, from, links, ...walls, ...ops, ...(R.sig ? { sig: R.sig } : {}) };
+    return { mid, read, none, unsure, from, links, ...walls, ...ops };
   },
 
   /** 0.15.9: the walls as the light uses them, kept with the plan as a short text: the picture's walls, cleaned by the

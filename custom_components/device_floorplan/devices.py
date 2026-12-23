@@ -1678,6 +1678,7 @@ def build_plan_payload(
         "kind": plan.get("kind"),
         "floor_id": plan.get("floor_id"),
         "level": data.plan_level(plan),
+        "north": plan.get("north"),  # LC-1: True North on the picture (° clockwise from up), for natural daylight
         "image_type": plan.get("image_type"),
         "image_url": data.image_url(plan),
         "image_fallback_url": data.fallback_url(plan),
@@ -1712,6 +1713,9 @@ def build_plan_payload(
         # LI-1 (John 12 Dec 10:33): the doors and windows the user set up without a device still let light through
         # (a window, a glass door): where they are and what they are, nothing drawn
         "light_ops": _card_light_ops(plan),
+        # L12 (John 19 Dec 23:48): the openings the reading found that the user did not set up: the light passes them
+        # L17: None while the Editor has not read them yet (the card then darkens no room by day, as 0.16.1)
+        "found_ops": [list(v) for v in (plan.get("reader") or {})["ops"]] if isinstance((plan.get("reader") or {}).get("ops"), list) else None,
         # Lighting boundaries (John 15 Dec; LB-2 15:52): Automatic, or Walls and room shapes; absent or the old "walls" = Automatic
         "light_bounds": "both" if plan.get("light_bounds") == "both" else "auto",
         "robots": _robots(hass, plan),
@@ -1737,7 +1741,7 @@ def _card_openings(plan: dict[str, Any]) -> dict[str, Any]:
         if not dr.get("dw"):
             continue
         out[oid] = {
-            **{k: o[k] for k in ("k", "x1", "y1", "x2", "y2", "mo", "pn", "mt", "sh", "cv", "sd", "fo") if k in o},
+            **{k: o[k] for k in ("k", "x1", "y1", "x2", "y2", "mo", "pn", "mt", "sh", "cv", "sd", "fo", "ns") if k in o},
             "h": (o.get("sw") or {}).get("h", 1),
             "c": [[c[0], c[1]] for c in (o.get("c") or []) if isinstance(c, list) and len(c) >= 2],
             "dr": dr,
@@ -1762,6 +1766,8 @@ def _card_light_ops(plan: dict[str, Any]) -> list[dict[str, Any]]:
         item["k"] = k
         if dr.get("wt"):
             item["t"] = dr["wt"]
+        # L12: its outside side, for daylight, sun beams and moonlight (0 = not to the outside)
+        item["out"] = int(dr.get("out") or 0) if dr.get("outer") else 0
         out.append(item)
     return out
 

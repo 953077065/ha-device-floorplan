@@ -115,10 +115,15 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const reach = walls && N.reach ? N.reach(walls, sh.x, sh.y, ell) : null;
       pools.push({ rgb: N.rgb(sh.color) || "255,190,110", b: 1, ell, ratio: R, shapes: !reach && start ? groups[start] : null, reach });
     }
-    const k = Math.max(0, Math.min(100, Number(N.def.strength ?? 70))) / 100;
-    const base = `rgba(10,16,38,${(0.86 * k).toFixed(3)})`;
+    // LC-1 (John 17 Dec 23:42): painted by the card's own light engine, so it looks exactly like the card's night
     const rooms = Object.keys(this.work.anchors || {}).concat(Object.keys(areas));
     const all = rooms.length && rooms.every((r) => areas[r]);
+    if (N.paint) {
+      this._ncSpec = { pools, strength: N.def.strength, style: N.def.style, shapes: all ? Object.values(areas).map((x) => x.shape) : null };
+      return `<canvas class="lnight lnc" data-x="0" data-y="0" data-w="100" data-h="100"></canvas>`;
+    }
+    const k = Math.max(0, Math.min(100, Number(N.def.strength ?? 70))) / 100;
+    const base = `rgba(10,16,38,${(0.86 * k).toFixed(3)})`;
     const sm = all ? N.shapes(Object.values(areas).map((x) => x.shape)) : "";
     const mk = pools.length ? N.pools(pools, "mask") : "";
     const layers = [sm, mk].filter(Boolean);
@@ -130,6 +135,20 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       h += `<div class="lnight g1" data-x="0" data-y="0" data-w="100" data-h="100" style="background-image:${g};background-size:100% 100%"></div><div class="lnight g2" data-x="0" data-y="0" data-w="100" data-h="100" style="background-image:${g};background-size:100% 100%;opacity:.55"></div>`;
     }
     return h;
+  },
+
+  /** LC-1: paints the night preview's canvas at its size on screen (after each layout; lamps are kept pictures). */
+  _ncPaint() {
+    const cv = this.shadowRoot && this.shadowRoot.querySelector("#layer canvas.lnc"), N = window.__dfcNight;
+    if (!cv || !N || !N.paint || !this._ncSpec) return;
+    const dpr = window.devicePixelRatio || 1, W = Math.max(64, Math.min(2560, Math.round(cv.offsetWidth * dpr))), H = Math.max(32, Math.round((W * cv.offsetHeight) / (cv.offsetWidth || 1)));
+    if (cv._ncW === W && cv._ncH === H && cv._ncS === this._ncSpec) return;
+    cv.width = W;
+    cv.height = H;
+    cv._ncW = W;
+    cv._ncH = H;
+    cv._ncS = this._ncSpec;
+    N.paint(cv, this._ncSpec);
   },
 
   /** Handles for the selected light's shape (drag on the plan). */

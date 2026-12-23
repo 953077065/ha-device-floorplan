@@ -105,31 +105,42 @@ For sensors you choose how a combined value shows: **Comfort → Bonds and phant
 
 ## Day & night
 
-At night the plan darkens and the lights that are on glow where they are, in their own colour and brightness.
+Your home follows the natural rhythm of the day: at night the plan darkens and the lights that are on glow where they are, in their own colour and brightness; by day daylight comes in through your windows and doors, the sun draws its patches on the floor, and at night the moon shines in.
 
 ![The Lights overlay at night](/screens/card-night.webp){.shot}
 
-Card editor → **Day & night**:
+Card editor → **Day & night** (the switch at the top turns it all on or off):
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Day & night** | Follow the sun | **Follow the sun**: daylight until sunset, then gradually darker until the sun is 6° below the horizon (and the other way round at dawn). **Fixed times**: night from *Night starts* to *Night ends*, with a 30-minute fade. **Follow Home Assistant's dark theme**. **Always night**. **Off**. |
-| **Night starts / ends** | 20:00 / 07:00 | For *Fixed times*, and for *Follow the sun* while the Sun integration is missing. |
-| **Use the night look in** | Plan, Live, Lights, People | Readability first: Comfort, Security, Network and Health stay in daylight unless you add them. Custom overlays can be added too. |
-| **How dark the night gets** | 70 % | |
-| **Style** | Moonlight | Deep blue, or *Dim* (darker, neutral). |
-| **Dim quiet markers at night** | On | Markers that are off or idle get softer; active ones (a lamp on, motion, an open door) stay bright. |
-| **Closed shutters darken their room by day** | On | Daylight spreads through rooms with a [shape](../using/rooms.md): a window always lets light in, a shutter by how far it's open (electric ones by position, manual ones by their contact), doors don't count. A room without windows or shutters takes the average of the rooms its shape touches or overlaps; a gap between shapes is a wall. Fully dark is about half dark, never black, and rooms blend softly into each other. See [openings](/using/openings). |
-| **Warm dusk and dawn colours** | Off | With *Follow the sun*: a warm tint at dusk and a soft blue one at dawn while it changes. |
+| **Preview** | Live | **Day**, **Live** or **Night**: how the card looks, right away, in the card editor only. Day shows your shutters and curtains open; your real devices don't move. |
+| **Night begins** | Follow the sun | **Follow the sun**: day until sunset, then gradually darker until the sun is 6° below the horizon (and the other way round at dawn). **Scheduled**: night from *Night starts* to *Night ends*, with a 30-minute fade. **Match HA theme**: night while Home Assistant uses its dark theme. **Always night**. |
+| **Darkness** | 70 % | How dark the night gets. Viewers can change it on their own screen in Layers → **Night**. |
+| **Night tone** | Cool blue | **Cool blue** or **Neutral** (darker, no colour). |
+| **Dim inactive devices** | On | Devices that are off or idle get softer at night; active ones (a lamp on, motion, an open door) stay bright. |
+| **Sunrise & sunset colours** | Off | With *Follow the sun*: a soft blue tint at sunrise and a warm one at sunset while the light changes. |
+| **Sunlight & moonlight** | On | Natural light enters through your windows, following the position of the sun and moon: soft light inside the windows, sun patches on the floor (long in the morning and evening, short at noon), moonlight at night, stronger the fuller the moon. Roller shutters and blinds shorten a sun patch, curtains and sliding shutters narrow it. Needs [True North](/using/property). |
+| **Weather** | Automatic | Clouds soften the daylight and the sun. Automatic uses your first weather entity; or pick one. |
+| **Doors & windows** | On | Daylight comes in through your doors and windows and fades into your rooms. Closed shutters and curtains keep it out. Rooms the daylight doesn't reach are darker by day, up to about half. |
+| **Apply to overlays** | Live, Lights | The overlays that show the night. Comfort, Security, Network and Health stay in daylight unless you add them. |
 
-When **every room on the plan has a [shape](../using/rooms.md)**, only the inside of the home darkens at night: walls and everything outside keep their colour, so the card stays calm next to your other cards.
+How the light finds its way:
+
+- **Walls** stop light; **openings** let it through: every door, window and passage DF found in your floorplan, and the ones you set up. A **closed solid door** stops it; windows and **glass** doors let it through, open or closed. A door without a sensor follows its **[When no sensor is connected](/using/openings#doors-and-windows-without-a-sensor)** setting.
+- **Rooms:** a room with a [shape](/using/rooms) is its shape; a room with only its pin is the floor its walls close in. Only the inside of your home changes: walls get half the night, and everything outside the home, and every see-through part of your floorplan picture, keeps its colour.
+- **Lamps** light the darkness that is there: at night, and by day in a dark room (shutters down, deep inside the home). Their glow fades out softly. The shape of each light pool comes from the Floorplan Editor ([light shapes](/using/light-shapes)); without one, a lamp is a bulb of about 1.5 m.
+- **After updating to 0.16.2:** open the Floorplan Editor once on each floor, so DF keeps the doors and windows it finds there. Until then rooms aren't darkened by day.
+
+### Sun & Moon layer
+
+In **Live** and **Comfort**, **Layers → Sun & Moon** shows the sun's path through the day (hour dots every 3 hours), where the sun is now, a compass and a card with **Sunrise**, **Sunset** and **Daylight**. At night: the moon's path, the moon in its phase, **Moonrise**, **Moonset** and **Phase**. It needs True North and your home's location; it's on by default in landscape, never in portrait, and hidden while you zoom in. Times follow your Home Assistant profile (12 / 24 h).
 
 [Doors & windows](/using/openings) show in **Live** and **Security** as they are (**Realistic**: doors swing, shutters roll, curtains draw) or as bars (**Classic**), as set in Card editor → Live → *Doors & windows show as*. At night they darken with the plan. Tap one for its window with the details and controls.
 
-Room names turn light at night and stay readable; markers and chips are never darkened by the night layer. The shape of each light pool comes from the Floorplan Editor ([light shapes](/using/light-shapes)); without one, a lamp is a bulb of about 1.5 m. In the **Lights** overlay the pools also show during the day, softer.
+Room names turn light at night and stay readable; markers and chips are never darkened by the night layer.
 
-::: info No Sun integration?
-Add it under **Settings → Devices & services → Add integration → Sun** for the gradual change. Until then the fixed times are used.
+::: info No location in Home Assistant?
+DF works out the sun and the moon from your home's location (Settings → System → General). Without it, it uses the Sun integration, and without that the times of *Scheduled*.
 :::
 
 ## People
@@ -464,7 +475,7 @@ rooms: { show_in: [plan, comfort], style: pill, size: m, names: { kitchen: Kitch
 people:
   - { entity: person.anna, room: sensor.anna_watch_area, room2: sensor.anna_phone_area }
 people_in: [security]   # also in Security; Live shows people unless people_live: false
-night: { mode: sun, start: "20:00", end: "07:00", overlays: [live, lights], strength: 70, style: moon, dim_quiet: true, shutters: true }
+night: { mode: sun, start: "20:00", end: "07:00", overlays: [live, lights], strength: 70, style: moon, dim_quiet: true, warm_dusk: false, daylight: true, weather: weather.home, shutters: true }
 custom_overlays:
   - { id: custom1, name: Downstairs, icon: mdi:stairs-down, kinds: [lights, covers] }
 tap: { cover: more-info, reading: readings }

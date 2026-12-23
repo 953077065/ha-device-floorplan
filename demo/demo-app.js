@@ -98,6 +98,27 @@ for (const [button, entity] of Object.entries(dockSensors)) {
   $(button).onclick = () => home.changeState(entity, home.hass.states[entity]?.state === 'on' ? 'off' : 'on');
 }
 syncSimulationDock(home.hass.states);
+// Light preview (LC-1, demo only): the sun over a day in Athens (38° N), the weather, all shutters
+function lcSun(hour, day) {
+  const r = Math.PI / 180, lat = 38 * r, dec = 23.44 * r * Math.sin((2 * Math.PI * (284 + day)) / 365), H = 15 * (hour - 12) * r;
+  const el = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H));
+  const az = (Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat)) / r + 180 + 360) % 360;
+  return {elevation: Math.round(el / r * 10) / 10, azimuth: Math.round(az * 10) / 10, rising: hour < 12};
+}
+function lcApply() {
+  const h = Number($('lc-time').value), d = Number($('lc-season').value), s = lcSun(h, d);
+  $('lc-time-out').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+  // the card works the sun out from the home's location and the time: the demo hands it the chosen moment (Athens time)
+  const y = 2026, guess = Date.UTC(y, 0, 1) + (d - 1) * 86400000 + h * 3600000;
+  const off = (new Date(guess).toLocaleString('en-US', {timeZone: 'Europe/Athens', hour: 'numeric', hourCycle: 'h23'}) - new Date(guess).getUTCHours() + 24) % 24;
+  window.__dfDemoT = guess - off * 3600000;
+  home.changeState('sun.sun', s.elevation > 0 ? 'above_horizon' : 'below_horizon', s);
+}
+customElements.whenDefined('device-floorplan-card').then((C) => { const f = C.prototype._sunT; C.prototype._sunT = function () { return window.__dfDemoT ?? f.call(this); }; lcApply(); });
+$('lc-time').oninput = lcApply;
+$('lc-season').onchange = lcApply;
+$('lc-weather').onchange = () => home.changeState('weather.home', $('lc-weather').value);
+$('lc-shut').oninput = () => { const v = Number($('lc-shut').value); for (const e of ['cover.living_shutter', 'cover.bedroom2_shutter']) home.changeState(e, v > 0 ? 'open' : 'closed', {current_position: v}); };
 home.subscribe(hass=>{syncSimulationDock(hass.states);if(editor)editor.hass=hass;if(currentView==='dashboard')syncDashboard();if(detailEntity&&$('details-dialog').open)renderEntity();if(cardForm)cardForm.hass=hass;if(previewCard)previewCard.hass=hass;});
 // The intro can open a ready-to-use card without replacing an existing dashboard.
 if (new URLSearchParams(location.search).get('demo') === 'live' && !home.cards.length) {

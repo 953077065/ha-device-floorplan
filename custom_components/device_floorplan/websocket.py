@@ -234,7 +234,7 @@ def ws_plan_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         # 0.15.3: rooms from the picture (Floorplan Editor): which names are the middle of their room, and the
         # outlines the reader gave. 0.15.5: none = the names Auto-Shape found no shape for. F-8 (0.16.1): sig = the
         # Editor's own note of the names the reading used; accepted (backups hold it) and not stored.
-        vol.Optional("reader"): {vol.Optional("mid"): [cv.string], vol.Optional("read"): {cv.string: [[vol.Coerce(float)]]}, vol.Optional("none"): [cv.string], vol.Optional("unsure"): {cv.string: [cv.string]}, vol.Optional("from"): [cv.string], vol.Optional("links"): [list], vol.Optional("walls"): dict, vol.Optional("sig"): cv.string},
+        vol.Optional("reader"): {vol.Optional("mid"): [cv.string], vol.Optional("read"): {cv.string: [[vol.Coerce(float)]]}, vol.Optional("none"): [cv.string], vol.Optional("unsure"): {cv.string: [cv.string]}, vol.Optional("from"): [cv.string], vol.Optional("links"): [list], vol.Optional("walls"): dict, vol.Optional("ops"): [list], vol.Optional("sig"): cv.string},
         # 0.8.2: the plan's default frame, % of the image per side (+ space around, - trim).
         vol.Optional("frame"): {vol.Optional(k): vol.Coerce(float) for k in ("t", "r", "b", "l")},
         # W = the width set by eye (% of the reference), with fit "visual".

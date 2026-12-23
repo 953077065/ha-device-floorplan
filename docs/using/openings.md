@@ -56,7 +56,24 @@ If you drew bars on your openings before, they keep working and look exactly as 
 - **Moving:** every part moves smoothly. A motor that reports its position only when it stops still moves on the plan, at the speed DF learnt from its last move; the real position always wins.
 - **The lock** is a badge on the frame: a filled lock on green when locked, an open lock on amber when unlocked, dark grey while its state isn't known. It taps like the lock's marker.
 - **Markers:** the devices of a drawn opening step aside. Each drawn door or window has its own settings in **Card editor → Edit markers**: Show on the plan in…, Shown as (Drawn / Icon), Tap, Long press.
-- **Light:** a lamp's light passes a window, a glass door or an open door into the room on the other side (it needs a room there) and stays in that room. **Closed shutters darken their room by day** (Card editor → Day & night).
+- **Light:** every kind of light (lamps, daylight, the sun and the moon) passes a window, a glass door, a passage or an open door; a closed solid door stops it. Shutters and curtains keep daylight out as far as they are closed. See [Day & night](/reference/card#day-night).
+
+## Doors and windows without a sensor
+
+Not every door or window needs a smart device. In the opening's card, **When no sensor is connected** sets how it is:
+
+| | On the dashboard | Light |
+|---|---|---|
+| **Open** | Drawn open | Passes |
+| **Closed** | Drawn closed | A solid door stops it; a window or a glass door still lets it through |
+| **Unknown** | Drawn quietly, without a state | Passes |
+
+- **Defaults:** inside doors **Open**; windows and doors to the outside **Closed**.
+- **With a sensor**, its live state always wins (**Opening state · Live sensor**). If the sensor becomes unavailable, the card shows a dashed **?** and the light follows **When sensor is unavailable**.
+- An opening without a sensor never raises an alert.
+- **Passages** are always open.
+- **Material:** a new door to the outside starts as **Glass**, unless DF recognises your entrance (its name, its room's or its sensor's name says entrance / front door / main door, or a lock is connected): then **Solid**. Inside doors start as Solid. You can always change it.
+- The **Preview** buttons (Open / Closed) only change the picture in the Editor.
 
 ## Security alerts
 

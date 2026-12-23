@@ -1386,6 +1386,17 @@ class FloorplanData:
                     plan["reader"]["walls"] = {"w": int(wl["w"]), "h": int(wl["h"]), "d": wl["d"], "of": str(wl.get("of") or "")[:80]}
                 except (KeyError, TypeError, ValueError):
                     pass
+            # L12 (John 19 Dec 23:48): the openings the reading found that the user did not set up, for the light on the
+            # cards (every kind of light passes them): [kind, x1, y1, x2, y2, outside side -1 / 0 / 1, wall thickness %]
+            fo = []
+            for v in (rd.get("ops") or [])[:300]:
+                try:
+                    if isinstance(v, list) and len(v) >= 6 and v[0] in ("door", "window", "passage"):
+                        fo.append([v[0], *[round(min(100.0, max(0.0, float(c))), 2) for c in v[1:5]], int(v[5]) if int(v[5]) in (-1, 0, 1) else 0, round(min(10.0, max(0.0, float(v[6]))), 3) if len(v) > 6 and v[6] else 0])
+                except (TypeError, ValueError):
+                    continue
+            if isinstance(rd.get("ops"), list):
+                plan["reader"]["ops"] = fo
         if "openings" in changes:
             # 0.15.12: Doors & windows (Floorplan Editor step 3, first slice): the openings the user kept, each a line
             # in % of the plan, its kind, the rooms on its two sides ("out" = outside) and the devices connected to it
@@ -1439,6 +1450,9 @@ class FloorplanData:
                     op["pn"] = o["pn"]
                 if o.get("mt") in ("solid", "glass"):
                     op["mt"] = o["mt"]
+                # DW3 / DW10 (John 20 Dec): its state when no sensor tells it (none, or the sensor unavailable)
+                if o.get("ns") in ("open", "closed", "unknown"):
+                    op["ns"] = o["ns"]
                 sh = o.get("sh")
                 if isinstance(sh, dict) and sh.get("t") in ("roller", "sliding", "hinged"):
                     op["sh"] = {"t": sh["t"], "n": 2 if sh.get("n") == 2 else 1}
@@ -2241,6 +2255,7 @@ def scale_plan(plan: dict[str, Any], sx: float, sy: float) -> None:
             if len(ln) > 3 and isinstance(ln[3], list):
                 ln[3] = [[round(b[0] * sx, 2), round(b[1] * sy, 2), round(b[2] * sx, 2), round(b[3] * sy, 2)] for b in ln[3] if len(b) >= 4]
         rd.pop("walls", None)
+        rd.pop("ops", None)  # L12: found again from the cropped picture
     for r in (plan.get("robots") or {}).values():
         m = r.get("m")
         if isinstance(m, list) and len(m) == 6:  # robot units -> plan %: x row by sx, y row by sy

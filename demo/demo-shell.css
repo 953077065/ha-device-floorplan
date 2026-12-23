@@ -63,3 +63,4 @@
 .editor-tour header small{color:var(--primary-color);font-weight:700}
 .editor-tour footer,.editor-tour footer div{display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap}
 .tour-cursor{position:fixed;z-index:10;pointer-events:none;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #00a6ce;box-shadow:0 0 0 4px #00a6ce45;transform:translate(-50%,-50%);transition:top .8s ease,left .8s ease}
+.dock-lc{display:inline-flex;align-items:center;gap:6px;font-size:12px}.dock-lc input{width:110px}.dock-lc output{min-width:3.2em;font-variant-numeric:tabular-nums}

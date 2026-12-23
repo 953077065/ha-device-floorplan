@@ -382,14 +382,25 @@ function opMask(mode, kind, sampled) {
 
 /** What an opening shows now, from its devices (c: [eid, role, …]) and the part each watches (slots: eid → p0 / p1 / pw
  *  / s0 / s1 / l). alert(eid) says whether an open part is an alert now (the card's Security rule); none = never. */
+/** DW3 / DW13: an opening's state when no live state is known: the one set in the Editor, else as plans draw it. */
+function opNs(o) {
+  if (["open", "closed", "unknown"].includes(o && o.ns)) return o.ns;
+  return o && (o.k === "door" || o.k === "gate") && !(o.dr || {}).outer ? "open" : "closed";
+}
+
 function opLiveState(o, slots, states, alert) {
   const nSh = o.sh ? (o.sh.n === 2 ? 2 : 1) : 0, nCv = o.cv ? (o.cv.n === 2 ? 2 : 1) : 0;
   const st = { open: [false, false], shut: [100, 100], shutUnk: [false, false], shAlert: [false, false], shMis: [false, false], cov: [100, 100], covUnk: [false, false] };
   // NS-1 (John 12 Dec 10:37-10:38): no device: as plans draw it, inside doors open, windows and outside doors closed,
   // no state colour (its manual shutter / covering fully open)
+  // DW3 / DW13 (John 20 Dec): the state set in the Editor ("When no sensor is connected"; with a sensor, "When sensor is
+  // unavailable"): Open, Closed or Unknown (drawn quietly, without a state). Not set: inside doors open, windows and
+  // doors to the outside closed.
+  st.ns = opNs(o);
   if (!(o.c || []).length) {
     st.plain = true;
-    if ((o.k === "door" || o.k === "gate") && !(o.dr || {}).outer) st.open = [true, true];
+    if (st.ns === "open") st.open = [true, true];
+    if (st.ns === "unknown") st.quiet = true;
     return st;
   }
   const shContact = [false, false], shHasC = [false, false];

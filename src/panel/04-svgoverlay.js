@@ -832,6 +832,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       }
     }
     if (window.__dfcPic) window.__dfcPic.sizeFlow(this.shadowRoot);
+    this._ncPaint(); // LC-1: the night preview, painted at its new size
     this._rdWarm(); // 0.15.3: the picture is read once, by itself, while Mark rooms is open
     const zl = this.shadowRoot.getElementById("zl");
     if (zl) zl.textContent = `${Math.round((this.s.g || 1) * z * 100)}%`;

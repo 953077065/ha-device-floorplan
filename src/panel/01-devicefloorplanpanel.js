@@ -213,7 +213,13 @@ class DeviceFloorplanPanel extends HTMLElement {
     try {
       await this._load();
       const params = new URLSearchParams(window.location.search);
-      if (params.get("new")) this.s.newOnly = true;
+      if (params.get("new")) this._exShowOnly([], { newOnly: true }); // the card's "new devices": exactly those
+      // DN-1: from the card editor's "Set True North in Floorplan Editor": the plan, then where its True North is set
+      if (params.has("north")) {
+        const pid = params.get("north");
+        if (pid && this.plans.some((p) => p.id === pid) && pid !== this.s.planId) this._openPlan(pid);
+        this._northGo = true;
+      }
     } catch (err) {
       this.s.error = errText(err);
     }
@@ -229,6 +235,21 @@ class DeviceFloorplanPanel extends HTMLElement {
     this._wasHere = seen;
     if (!seen) lsSet("qgNews", QG_NEWS);
     if (!seen && !this.s.error) this._showIntro();
+    else if (this._northGo && !this.s.error) {
+      this._northGo = false;
+      if (this.property && this.property.done) {
+        this._propOpen();
+        const d = this.s.dialog, i = d && d.type === "prop" ? this._propFlow(d).findIndex((x) => x[0] === "north") : -1;
+        if (i >= 0) {
+          d.max = Math.max(d.max, i);
+          d.step = i;
+        }
+      } else {
+        this.s.form = { northOpen: true };
+        this.s.dialog = { type: "settings" };
+      }
+      this._render();
+    }
   }
 
   /** The welcome dialog (first visit, or "⋮ → Show intro"). */
@@ -478,6 +499,16 @@ class DeviceFloorplanPanel extends HTMLElement {
 
   /** GN-1 (John 12 Dec 14:38): a device Home Assistant no longer provides: every entity of it is gone, or only kept
    *  from before (HA marks it restored: its integration was removed or isn't loading). */
+  /** A notice's Review shows exactly the devices it counts (John 21 Dec 12:12): every other filter and search is
+   *  cleared and the list goes to the view that holds them, so the count and the list always agree. */
+  _exShowOnly(status, only) {
+    const s = this.s;
+    Object.assign(s, { conn: [], type: [], q: "", newOnly: false, goneOnly: false, pop: null, roomOnly: null, allFloors: false }, only);
+    s.status = status;
+    s.viewBy[s.planId] = s.status;
+    this._render();
+  }
+
   _isGone(d) {
     const hs = (this._hass && this._hass.states) || {};
     const es = [d.entity_id, d.main_entity, ...(d.entities || []).map((x) => (x && x.entity_id) || x)].filter((e) => typeof e === "string");

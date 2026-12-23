@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.16.2 · Your home, in its own light
+
+### New
+- **Natural daylight:** daylight enters through windows and eligible doors and spreads through connected rooms; walls and closed solid doors block it; shutters, blinds and curtains decide how much comes in; rooms that receive less daylight are darker during the day. Room shapes are not required when DF can identify your home's boundaries from its walls and room pins. Card editor → Day & night → Natural light → **Doors & windows**. [How it works](/reference/card#day-night)
+- **Sunlight & moonlight:** sunlight enters through the windows and glass doors facing the sun, with sun patches that change direction and length through the day; shutters, blinds and curtains change their shape; moonlight by the moon's position and phase; the weather softens it. Needs True North.
+- **Sun & Moon layer** (Layers → Sun & Moon, Live and Comfort): the sun's path, sunrise, sunset and daylight hours; the moon's path, phase, moonrise and moonset; relative to your home's orientation.
+- **Doors & windows, no sensor required:** set an opening without a sensor to **Open**, **Closed** or **Unknown**; DF draws it that way and the light follows it. A sensor's live state wins; while it is unavailable, your setting counts. [How it works](/using/openings#doors-and-windows-without-a-sensor)
+- **A redesigned Day & night section** in the card editor: Preview by Day, Live or Night; when night begins; darkness and night colours; sunlight, moonlight and weather; the overlays that follow day and night.
+- **Simplified Chinese**, thanks to @953077065 (#35).
+
+### Improved
+- Light follows your home's architecture: the openings DF detects let light pass between rooms, even before you set them up.
+- Lamps light the darkness that is actually there, at night or in a room darkened by closed shutters by day; their light fades softly.
+- Natural lighting works with detected walls and room pins, without room shapes.
+- Transparent parts of the floorplan picture stay transparent by day and night.
+- Preview Day shows shutters and curtains open, without moving your real devices.
+- New doors to the outside start as glass, unless DF recognises the entrance.
+- Device Explorer: Review shows exactly the devices it counts.
+- "Warm dusk and dawn colours" is now called **Sunrise & sunset colours**.
+
+### Fixed
+- Inactive devices set to Faint were not shown faint in Live (#4).
+- Appliance door sensors (a dishwasher door) could appear as doors of the house.
+- Two labels showed when pointing at a door or window bar.
+- The Device Explorer's Review buttons kept other filters, so the list could be empty.
+
+### After updating
+Open the Floorplan Editor once on each floor, so DF keeps the doors and windows it finds there; until then rooms aren't darkened by day.
+
 ## 0.16.1 · Housekeeping and True North
 
 ### New

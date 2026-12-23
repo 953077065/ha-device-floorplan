@@ -24,6 +24,14 @@ Object.assign(DeviceFloorplanCard.prototype, {
       set("--dfc-bar-off", off);
       set("--dfc-bar-len", len);
     }
+    // SP-1: how far a floating Overlay Bar reaches into the plan on each side, so what sits in a corner stays beside it
+    const row = card.classList.contains("float") && bar.closest(".dockrow");
+    const q = row && r.width ? row.getBoundingClientRect() : null;
+    for (const [k, v] of [["--dfc-fl-b", q ? r.bottom - q.top : 0], ["--dfc-fl-l", q ? q.right - r.left : 0], ["--dfc-fl-r", q ? r.right - q.left : 0]]) {
+      const side = { "--dfc-fl-b": "dock-bottom", "--dfc-fl-l": "dock-left", "--dfc-fl-r": "dock-right" }[k];
+      const px = q && card.classList.contains(side) ? Math.max(0, Math.round(v)) : 0;
+      if (Math.abs((parseFloat(this.style.getPropertyValue(k)) || 0) - px) > 1) this.style.setProperty(k, `${px}px`);
+    }
     const nav = bar.querySelector("nav.dock");
     if (!nav) return; // the replay rail has no overlay buttons to scroll
     const upd = () => {

@@ -18,7 +18,7 @@
  * (card_id + overlay, every screen) or a link with ?overlay=<name>[&card=<card_id>].
  */
 
-const CARD_VERSION = "0.16.1";
+const CARD_VERSION = "0.16.2";
 // 0.13.2: one tip per version for admins, closed per Home Assistant user (follows them across devices).
 // A version without a tip: set it to null. "go" opens the Floorplan Editor.
 const RELEASE_TIP = { v: "0.16", get text() { return dfT("tip.text"); }, get go() { return dfT("tip.go"); } };
@@ -373,7 +373,19 @@ const vidSlot = (eid) => `dfcv-${String(eid).replace(/[^a-z0-9_]/gi, "_")}`;
 function setShadow(el, html) {
   const keep = [...el.shadowRoot.children].filter((n) => n.localName === "card-mod");
   const oldImg = el.shadowRoot.querySelector("img.plan");
+  // LC-1: what is marked data-keep (the light canvases) stays the same element across redraws, so its picture is kept;
+  // only its attributes (class, masks) follow the new markup
+  const kept = new Map();
+  for (const n of el.shadowRoot.querySelectorAll("[data-keep]")) kept.set(n.dataset.keep, n);
   el.shadowRoot.innerHTML = html;
+  for (const n of el.shadowRoot.querySelectorAll("[data-keep]")) {
+    const o = kept.get(n.dataset.keep);
+    if (!o || o.localName !== n.localName) continue;
+    // a canvas's width and height are its picture's size (set when it was painted): never taken away
+    for (const at of [...o.attributes]) if (!n.hasAttribute(at.name) && !(o.localName === "canvas" && (at.name === "width" || at.name === "height"))) o.removeAttribute(at.name);
+    for (const at of [...n.attributes]) if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+    n.replaceWith(o);
+  }
   for (const n of keep) el.shadowRoot.appendChild(n);
   // 0.7.5: the same plan image stays (no reload / blink on every redraw).
   const ni = el.shadowRoot.querySelector("img.plan");

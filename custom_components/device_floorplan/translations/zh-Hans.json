@@ -1,0 +1,123 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Device Floorplan",
+        "description": "Device Floorplan 会在侧边栏中添加一个**平面图编辑器**。你可以在那里用图纸、照片或示例创建第一个平面图，并把设备放在上面。"
+      },
+      "existing": {
+        "title": "Device Floorplan",
+        "description": "发现之前安装留下的 {count} 个平面图：**{plans}**。\n\n保留它们：它们会连同所有位置出现在侧边栏的**平面图编辑器**中。或者重新开始：",
+        "data": {
+          "start_fresh": "重新开始：删除这些平面图及其图片"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Device Floorplan 已经设置好了。",
+      "already_configured": "Device Floorplan 已经设置好了。"
+    },
+    "create_entry": {
+      "fresh": "✓ 完成。**平面图编辑器**现在在你的侧边栏中。打开它来创建你的第一个平面图。",
+      "kept": "✓ 完成。你的 {count} 个平面图已回到侧边栏的**平面图编辑器**中。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "新设备",
+        "description": "在设置好平面图之后，向 Home Assistant 添加设备时会发生什么。",
+        "data": {
+          "notify_new_devices": "添加新设备时显示通知",
+          "auto_place_new_devices": "把新设备放到平面图上它所在房间的旁边（大致位置）"
+        }
+      }
+    }
+  },
+  "services": {
+    "get_positions": {
+      "name": "获取位置",
+      "description": "返回一个平面图的设备、房间标记和比例尺。",
+      "fields": {
+        "plan": {
+          "name": "平面图",
+          "description": "平面图 ID 或名称，例如 ground_floor。"
+        }
+      }
+    },
+    "show_overlay": {
+      "name": "显示视图",
+      "description": "在每个屏幕上，把所有带此卡片 ID 的 Device Floorplan 卡片切换到某个视图和/或楼层。",
+      "fields": {
+        "card_id": {
+          "name": "卡片 ID",
+          "description": "在卡片编辑器中设置的卡片 ID。"
+        },
+        "overlay": {
+          "name": "视图",
+          "description": "plan、live、lights、comfort、security、network、health、自定义视图的 ID，或 reset（恢复卡片默认）。"
+        },
+        "floor": {
+          "name": "楼层",
+          "description": "可选：要显示的楼层的平面图 ID（或 HA 楼层 ID），用于有多个楼层的卡片。"
+        }
+      }
+    },
+    "get_layout": {
+      "name": "获取布局",
+      "description": "以事实形式描述平面图：楼层、房间、哪些房间相连（开放空间、通道、门）或只是共用一面墙、外墙，以及平面图设有北方向时的方位。指定房间时：还包括房间里有什么。",
+      "fields": {
+        "floor": {
+          "name": "楼层",
+          "description": "可选：平面图或 HA 楼层名称。"
+        },
+        "room": {
+          "name": "房间",
+          "description": "可选：房间（区域）名称；同时列出其中的设备。"
+        }
+      }
+    },
+    "locate": {
+      "name": "定位",
+      "description": "设备、实体或房间在哪里：楼层、房间以及它在房间中的位置。",
+      "fields": {
+        "target": {
+          "name": "目标",
+          "description": "设备名称、实体 ID、设备 ID 或房间。"
+        }
+      }
+    },
+    "nearest": {
+      "name": "最近",
+      "description": "同一楼层上离某个设备或房间最近的设备；楼层已测量时附带米数。",
+      "fields": {
+        "target": {
+          "name": "目标",
+          "description": "设备名称、实体 ID 或房间。"
+        },
+        "category": {
+          "name": "类别",
+          "description": "可选，例如 lights、climate、sensors。"
+        },
+        "limit": {
+          "name": "数量",
+          "description": "多少个（1–20）。"
+        }
+      }
+    },
+    "between": {
+      "name": "之间",
+      "description": "两个设备或房间之间：穿过各房间的路线、距离，以及直线经过的墙或开口。",
+      "fields": {
+        "from": {
+          "name": "从",
+          "description": "设备名称、实体 ID 或房间。"
+        },
+        "to": {
+          "name": "到",
+          "description": "设备名称、实体 ID 或房间。"
+        }
+      }
+    }
+  }
+}

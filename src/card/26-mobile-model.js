@@ -956,7 +956,8 @@ class DeviceFloorplanMobile extends HTMLElement {
       ...(["mini", "floor", "room"].includes(mode) ? { room_values: true } : {}),
       // #111 / #113: landscape: the overlay's controls beside the plan (nothing under it); Network shows Zigbee
       // until other connections are switched on (unless the Floorplan card chose its own).
-      ...(land ? { tools: "side", network: { ...(b.network || {}), connections: Array.isArray((b.network || {}).connections) && b.network.connections.length ? b.network.connections : ["zigbee"] } } : {}),
+      // SM-1 (John 17 Dec 23:42): Sun & Moon is shown in landscape (no Layers menu there), never in portrait
+      ...(land ? { sun_moon: true, tools: "side", network: { ...(b.network || {}), connections: Array.isArray((b.network || {}).connections) && b.network.connections.length ? b.network.connections : ["zigbee"] } } : {}),
     };
     const sig = JSON.stringify(cfg);
     if (el._dfmCfg !== sig) {

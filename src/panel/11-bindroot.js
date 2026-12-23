@@ -689,6 +689,8 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       this._render();
     } else if (act === "dwfo") {
       this._dwEdit("fo", t.value, null, null); // FO-1
+    } else if (act === "dwns") {
+      this._dwEdit("ns", t.value, null, t.closest("[data-dwsug]") ? this._dwOpEl(t) : null); // DW4, DW10
     } else if (act === "dwinto") {
       this._dwEdit("into", t.value, null, t.closest("[data-dwsug]") ? this._dwOpEl(t) : null); // 0.15.17; S-1
     } else if (act === "dwroom") {

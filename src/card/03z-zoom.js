@@ -66,6 +66,8 @@ Object.assign(DeviceFloorplanCard.prototype, {
     const fr = box.closest(".fr");
     if (fr) fr.classList.toggle("zd", z.z > 1.001);
     this._zoomEdgesSoon(smooth ? 300 : 0);
+    clearTimeout(this._lcZT); // LC-1: the light at the new size, once the zoom settles
+    this._lcZT = setTimeout(() => this._lcPaint(), 250);
   },
 
   /** 35 (John 12 Dec 11:14): a marker near the edge of what you see turns its name and value inward (edgeCls), by the

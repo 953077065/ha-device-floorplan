@@ -522,8 +522,11 @@ Object.assign(DeviceFloorplanCard.prototype, {
       this._lay = { ...this._lay, _all: { ...(this._lay._all || {}), night: Number(t.value) } };
       lsSet(`dfc_layers_${this._lsKey()}`, this._lay);
       // in place, so the slider keeps moving under the finger
-      if (this._a) { const tmp = document.createElement("div"); tmp.innerHTML = this._nightHtml(this._a);
-        for (const c of [".lmap", ".lmapw"]) { const el = this.shadowRoot.querySelector(c), nl = tmp.querySelector(c); if (el && nl) el.replaceWith(nl); } }
+      if (this._a) {
+        // LC-1: the night's light worked out again and its canvas painted at once (it is kept, only its light changes)
+        this._lightHtml(this._a);
+        this._lcPaint();
+      }
       return;
     }
     if (t && t.dataset && t.dataset.heatop) {

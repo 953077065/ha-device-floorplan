@@ -44,6 +44,16 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     return a && !b ? 1 : b && !a ? -1 : 0;
   },
 
+  /** R9 (DW14): is this door the home's entrance? Its name, a room's name on its sides or a connected device's name
+   *  says entrance / front door / main door (English, German, Greek, Ukrainian, Chinese), or a lock is connected. */
+  _dwEntrance(o) {
+    if ((o.c || []).some((c) => c[1] === "lock")) return true;
+    const st = (this._hass && this._hass.states) || {}, names = [this._dwName(o), ...[o.a, o.b].map((k) => (k && k !== "out" ? this._areaName(k) : ""))];
+    for (const c of o.c || []) names.push(((st[c[0]] || {}).attributes || {}).friendly_name || "");
+    const re = /entrance|entry|front ?door|main ?door|eingang|haust(ü|ue)r|wohnungst(ü|ue)r|είσοδ|εισοδ|εξώπορτ|εξωπορτ|κεντρικ(ή|η) π(ό|ο)ρτ|вхід|вхідн|парадн|入口|大门|正门|前门|入户门/i;
+    return names.some((n) => re.test(String(n || "")));
+  },
+
   /** The movement of an opening, by its kind (a stored one, or the kind's first). */
   _dwMove(o) {
     const ms = OP_MOVES[o.k] || [];
@@ -59,7 +69,9 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     else if (!ms.some((m) => m[0] === o.mo && m[1] === (o.pn || 1))) o.pn = ms.find((m) => m[0] === o.mo)[1];
     // W-1: material only for doors (a window is always glass): a sliding door starts as glass, a hinged one as solid
     if (o.k !== "door") delete o.mt;
-    else if (!o.mt) o.mt = o.mo === "sliding" ? "glass" : "solid";
+    // R9 (DW14, John 20 Dec 16:23): a door to the outside starts as Glass, unless it is the entrance (its name, its
+    // room's or its sensor's says so, or a lock is connected); inside doors as Solid. Only a starting value.
+    else if (!o.mt) o.mt = o.mo === "sliding" || (this._dwOuter(o) && !this._dwEntrance(o)) ? "glass" : "solid";
     if (o.k !== "door" && o.k !== "window") {
       delete o.sh;
       delete o.cv;
@@ -244,7 +256,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     // O-15 (John 11:55): Open and Closed only, each showing every part in that state; it starts on what the devices say
     // now (Closed when it has none)
     const live = (o.c || []).length ? this._dwState(o, "live") : null, liveOpen = !!(live && (live.open[0] || live.open[1]));
-    const pv = this.s.dwPrev && this.s.dwPrev.id === o.id ? this.s.dwPrev.v : null, mode = pv || (liveOpen ? "open" : "closed");
+    const pv = this.s.dwPrev && this.s.dwPrev.id === o.id ? this.s.dwPrev.v : null, mode = pv || (live ? (liveOpen ? "open" : "closed") : (o.ns || "open") === "closed" ? "closed" : "open"); // DW3: no sensor = its set state
     const W = 300, L = 180, T = Math.max(6, Math.min(36, this._dwTpx() * k)), x0 = (W - L) / 2;
     const sa = this._dwSideOf(o, o.a), rot = sa < 0 ? ` rotate(180 ${L / 2} 0)` : "";
     const [s1, s2] = this._dwSides(o), lab = (r) => (r === "out" || !r ? "Outside" : this._roomName(r));
@@ -255,7 +267,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
     const down = (sp.into || 1) * (sa < 0 ? -1 : 1) > 0, pad = o.sh ? 66 : 56, top = !down && reach ? Math.max(pad, reach + T / 2 + 18) : pad, bot = down && reach ? Math.max(pad, reach + T / 2 + 18) : pad;
     const H = top + bot, y0 = top;
     const tabs = [["open", "Open"], ["closed", "Closed"]].map(([v, l]) => `<button class="${mode === v ? "on" : ""}" data-act="dwprev" data-v="${v}">${l}</button>`).join("");
-    return `<div class="lchips dwptabs">${tabs}</div><svg class="dwprev" style="stroke:none" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(this._dwName(o))}"><rect width="${W}" height="${H}" rx="8" fill="#efe9df"/>
+    return `<div class="dwptop"><span>Preview</span><div class="lchips dwptabs">${tabs}</div></div><svg class="dwprev" style="stroke:none" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(this._dwName(o))}"><rect width="${W}" height="${H}" rx="8" fill="#efe9df"/>
       <rect x="0" y="${y0 - T / 2}" width="${x0}" height="${T}" fill="#3a4044"/><rect x="${x0 + L}" y="${y0 - T / 2}" width="${W - x0 - L}" height="${T}" fill="#3a4044"/>
       <g class="dwpvg" transform="translate(${x0} ${y0})${rot}">${this._dwPrevDraw(o.id, sp)}</g>
       <text x="8" y="${H - 8}" font-size="11" fill="#6b6459">${esc(lab(below))}</text><text x="8" y="15" font-size="11" fill="#6b6459">${esc(lab(above))}</text></svg>`;
@@ -299,7 +311,34 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       const le = this._dwLeftEnd(o, this._dwInside(o)), sd = o.sd || 1;
       rows = `<div class="dwfld"><span>Slides into</span><div class="lchips">${chip("dwset", "L", sd === le, "Left", 'data-f="sd"')}${chip("dwset", "R", sd !== le, "Right", 'data-f="sd"')}</div></div>`;
     }
-    return `${kinds}<div class="dwfld"><span>How it opens</span></div><div class="dwmvs">${tiles}</div>${mat}${rows}`;
+    return `${kinds}<div class="dwfld"><span>How it opens</span></div><div class="dwmvs">${tiles}</div>${mat}${rows}${this._dwNsHtml(o)}`;
+  },
+
+  /** DW3-DW11 (John 20 Dec 16:09-16:13): the opening's state on the cards and for the light when no sensor tells it:
+   *  "When no sensor is connected" (Open · Closed · Unknown, default Open); with a sensor, its live state first and the
+   *  same choice as "When sensor is unavailable". One stored value, `ns`. Passages are always open (not shown). */
+  _dwNsHtml(o) {
+    if (o.k === "passage") return "";
+    const ns = ["open", "closed", "unknown"].includes(o.ns) ? o.ns : "open";
+    const noun = { door: "door", window: "window", garage: "garage door", gate: "gate" }[o.k] || "door";
+    const glass = o.k === "window" || (o.k === "door" && o.mt === "glass");
+    const help = {
+      open: `DF treats this ${noun} as open, allowing light to pass between rooms.`,
+      closed: glass ? `DF treats this ${noun} as closed. Light still passes through its glass.` : `DF treats this ${noun} as closed, blocking light between rooms.`,
+      unknown: `DF draws this ${noun} without a state and lets light pass between rooms.`,
+    }[ns];
+    const L = [["open", "Open"], ["closed", "Closed"], ["unknown", "Unknown"]];
+    const sens = (o.c || []).map((c) => c[0]).find((e) => String(e).startsWith("binary_sensor."));
+    if (!sens) {
+      const chips = L.map(([v, l]) => `<button class="${ns === v ? "on" : ""}" data-act="dwset" data-f="ns" data-v="${v}">${l}</button>`).join("");
+      return `<div class="dwns"><h5>When no sensor is connected</h5><div class="lchips">${chips}</div><p class="fhelp">${help}</p></div>`;
+    }
+    const st = this._hass && this._hass.states[sens], nm = (st && st.attributes.friendly_name) || sens;
+    const now = !st || ["unavailable", "unknown"].includes(st.state) ? "Unavailable" : st.state === "on" ? "Open" : "Closed";
+    const opt = L.map(([v, l]) => `<option value="${v}" ${ns === v ? "selected" : ""}>${l}</option>`).join("");
+    return `<div class="dwns"><div class="dwnsh"><h5>Opening state</h5><span class="dwlive">${SVG.link}Live sensor</span></div>
+      <div class="dwnsr"><span>${esc(nm)}</span><b>${now}</b></div>
+      <div class="dwnsr"><span>When sensor is unavailable</span><select data-act="dwns" aria-label="When sensor is unavailable">${opt}</select></div></div>`;
   },
 
   /** One change made in the card (presets, movement, material, hinge, shutter, slots). Inside nothing: it opens _change. */
@@ -337,6 +376,7 @@ Object.assign(DeviceFloorplanPanel.prototype, {
       Object.assign(o, { mo: m, pn: Number(n) });
     }
     else if (f === "mt") o.mt = v;
+    else if (f === "ns") o.ns = ["open", "closed", "unknown"].includes(v) ? v : "open";
     else if (f === "into") o.sw = { into: v, h: (o.sw || { h: 1 }).h || 1, src: "hand" };
     else if (f === "hinge") {
       const sw = o.sw || (o.k === "window" ? { into: this._dwInside(o) } : this._dwSwingRead(o)), le = this._dwLeftEnd(o, sw.into);
